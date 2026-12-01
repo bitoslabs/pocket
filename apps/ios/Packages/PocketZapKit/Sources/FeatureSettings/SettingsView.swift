@@ -21,6 +21,10 @@ public struct SettingsView: View {
     @State private var isWorking = false
     @State private var backupText = ""
     @State private var restoreText = ""
+    @State private var newCategoryName = ""
+    @State private var newCategoryIcon = "🏷️"
+    @State private var newCategoryColor = "#8C8C8C"
+    @State private var newCategoryType = CategoryType.expense
 
     public init(
         model: AppModel,
@@ -51,6 +55,7 @@ public struct SettingsView: View {
                 accountCard
                 securityCard
                 relaysCard
+                categoriesCard
                 priceCard
                 syncCard
                 backupCard
@@ -398,6 +403,79 @@ public struct SettingsView: View {
         Task {
             _ = await operation()
             isWorking = false
+        }
+    }
+
+    // MARK: - Categories
+
+    private var categoriesCard: some View {
+        SettingsCard(title: "Categories") {
+            Text("Built-in categories are read-only. Custom categories sync with your account.")
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.muted)
+            ForEach(model.categories.sorted { $0.name < $1.name }) { category in
+                HStack(spacing: PocketZapSpacing.sm) {
+                    Text(category.icon)
+                    Text(category.name)
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(category.type.uppercased())
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                    Spacer()
+                    if category.isCustom {
+                        Button(role: .destructive) {
+                            Task { _ = await model.deleteCategory(category) }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                    } else {
+                        Text("built-in")
+                            .font(.caption2)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                }
+            }
+            Divider()
+            HStack(spacing: PocketZapSpacing.sm) {
+                TextField("🏷️", text: $newCategoryIcon)
+                    .frame(width: 44)
+                TextField("Name", text: $newCategoryName)
+                Picker("Type", selection: $newCategoryType) {
+                    ForEach(CategoryType.allCases) { type in
+                        Text(type.title).tag(type)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 110)
+                TextField("#8C8C8C", text: $newCategoryColor)
+                    .frame(width: 96)
+                Button("Add") {
+                    let trimmed = newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let entry = CategoryDTO(
+                        name: trimmed,
+                        icon: newCategoryIcon,
+                        color: newCategoryColor,
+                        type: newCategoryType.rawValue,
+                        isCustom: true
+                    )
+                    Task {
+                        if await model.saveCategory(entry) {
+                            newCategoryName = ""
+                        }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(
+                    newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || !model.authenticated
+                )
+            }
+            if !model.authenticated {
+                Text("Sign in to create custom categories.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
         }
     }
 

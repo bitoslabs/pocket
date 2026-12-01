@@ -8,11 +8,13 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.rustbridge.AuthInfo
+import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.CoreStatus
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.RelayStatus
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
+import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.security.SecretVault
 
 data class SettingsUiState(
@@ -33,6 +35,11 @@ data class SettingsUiState(
     val loggedOut: Boolean = false,
     val backupText: String = "",
     val restoreText: String = "",
+    val categories: List<Category> = emptyList(),
+    val newCategoryName: String = "",
+    val newCategoryIcon: String = "🏷️",
+    val newCategoryColor: String = "#8C8C8C",
+    val newCategoryType: String = "expense",
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -61,6 +68,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 val relays = repository.relays()
                 val quotes = repository.cachedPrices()
                 val syncStatus = repository.syncStatus()
+                val categories = repository.categories()
                 state = state.copy(
                     loading = false,
                     error = null,
@@ -70,6 +78,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     relays = relays,
                     quotes = quotes,
                     syncStatus = syncStatus,
+                    categories = categories,
                     storedKeyAvailable = vault.hasNsec(),
                     encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
                 )
@@ -223,6 +232,75 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 state = state.copy(syncStatus = repository.syncStatus())
             } catch (t: Throwable) {
                 state = state.copy(error = t.message ?: "Could not refresh sync status")
+            }
+        }
+    }
+
+    fun refreshCategories() {
+        viewModelScope.launch {
+            try {
+                state = state.copy(categories = repository.categories())
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not load categories")
+            }
+        }
+    }
+
+    fun setNewCategoryName(value: String) {
+        state = state.copy(newCategoryName = value)
+    }
+
+    fun setNewCategoryIcon(value: String) {
+        state = state.copy(newCategoryIcon = value)
+    }
+
+    fun setNewCategoryColor(value: String) {
+        state = state.copy(newCategoryColor = value)
+    }
+
+    fun setNewCategoryType(value: String) {
+        state = state.copy(newCategoryType = value)
+    }
+
+    fun addCategory() {
+        val name = state.newCategoryName.trim()
+        if (name.isEmpty()) {
+            state = state.copy(error = "Category name is required")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val category = Category(
+                    id = newRecordId("custom"),
+                    owner = "",
+                    name = name,
+                    icon = state.newCategoryIcon.ifBlank { "🏷️" },
+                    color = state.newCategoryColor.ifBlank { "#8C8C8C" },
+                    type = state.newCategoryType,
+                    isCustom = true,
+                )
+                repository.upsertCategory(category)
+                state = state.copy(
+                    categories = repository.categories(),
+                    newCategoryName = "",
+                    message = "Category created",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not create category")
+            }
+        }
+    }
+
+    fun deleteCategory(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteCategory(id)
+                state = state.copy(
+                    categories = repository.categories(),
+                    message = "Category deleted",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not delete category")
             }
         }
     }

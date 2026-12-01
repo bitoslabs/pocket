@@ -15,8 +15,8 @@ use egui::{Color32, RichText};
 
 use pocketzap_domain::{
     AdjustmentDirection, AssetSubtype, Budget, BudgetHealth, BudgetPeriod, BudgetProgress,
-    Category, CurrencyCode, InvestmentAsset, JournalEntry, JournalMood, LedgerAccount,
-    RecurringFrequency, RecurringRule, Transaction, TxType,
+    Category, CategoryType, CurrencyCode, InvestmentAsset, JournalEntry, JournalMood,
+    LedgerAccount, RecurringFrequency, RecurringRule, Transaction, TxType,
 };
 use pocketzap_ffi::{
     ContractError, CoreConfig, DashboardSnapshot, JournalFilter, PocketZapCore, RecurringStats,
@@ -247,6 +247,14 @@ fn account_label(accounts: &[LedgerAccount], id: &str) -> String {
         .find(|a| a.id == id)
         .map(|a| format!("{} ({})", a.name, a.currency.code()))
         .unwrap_or_else(|| id.to_string())
+}
+
+fn parse_category_type(raw: &str) -> CategoryType {
+    match raw.trim().to_lowercase().as_str() {
+        "income" => CategoryType::Income,
+        "both" => CategoryType::Both,
+        _ => CategoryType::Expense,
+    }
 }
 
 fn category_label(categories: &[Category], id: &str) -> String {
@@ -562,6 +570,10 @@ struct DesktopApp {
     sync_report: String,
     backup_text: String,
     restore_text: String,
+    new_category_name: String,
+    new_category_icon: String,
+    new_category_color: String,
+    new_category_type: String,
     id_seq: u64,
 }
 
@@ -615,6 +627,10 @@ impl DesktopApp {
             sync_report: String::new(),
             backup_text: String::new(),
             restore_text: String::new(),
+            new_category_name: String::new(),
+            new_category_icon: "🏷️".to_string(),
+            new_category_color: "#8C8C8C".to_string(),
+            new_category_type: "expense".to_string(),
             id_seq: 0,
         };
         app.refresh_all();
@@ -2958,6 +2974,98 @@ impl DesktopApp {
                     Err(error) => self.error = error.to_string(),
                 }
             }
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading("Categories");
+            ui.label("Built-in categories are read-only. Custom categories sync with your account.");
+            let categories = self.categories.clone();
+            let mut delete: Option<String> = None;
+            for category in &categories {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{} {}", category.icon, category.name));
+                    ui.label(format!("{:?}", category.category_type).to_lowercase());
+                    if category.is_custom {
+                        if ui.small_button("Delete").clicked() {
+                            delete = Some(category.id.clone());
+                        }
+                    } else {
+                        ui.label("built-in");
+                    }
+                });
+            }
+            if let Some(id) = delete {
+                match self.core.delete_category(&id, now_ms()) {
+                    Ok(()) => {
+                        self.set_ok("Category deleted");
+                        self.refresh_categories();
+                    }
+                    Err(error) => self.error = error.to_string(),
+                }
+            }
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_category_icon).desired_width(40.0),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_category_name)
+                        .desired_width(160.0)
+                        .hint_text("Name"),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.new_category_color).desired_width(90.0),
+                );
+                egui::ComboBox::from_id_salt("new_category_type")
+                    .selected_text(&self.new_category_type)
+                    .show_ui(ui, |ui| {
+                        for option in ["expense", "income", "both"] {
+                            ui.selectable_value(
+                                &mut self.new_category_type,
+                                option.to_string(),
+                                option,
+                            );
+                        }
+                    });
+                if ui.button("Add category").clicked() {
+                    let name = self.new_category_name.trim().to_string();
+                    if name.is_empty() {
+                        self.error = "Category name is required".to_string();
+                    } else {
+                        let at = now_ms();
+                        let id = self.next_id("custom");
+                        let icon = if self.new_category_icon.trim().is_empty() {
+                            "🏷️".to_string()
+                        } else {
+                            self.new_category_icon.clone()
+                        };
+                        let color = if self.new_category_color.trim().is_empty() {
+                            "#8C8C8C".to_string()
+                        } else {
+                            self.new_category_color.clone()
+                        };
+                        let category = Category {
+                            id,
+                            owner: String::new(),
+                            name,
+                            icon,
+                            color,
+                            category_type: parse_category_type(&self.new_category_type),
+                            is_custom: true,
+                            created_at: at,
+                            updated_at: at,
+                        };
+                        match self.core.upsert_category(category, at) {
+                            Ok(_) => {
+                                self.new_category_name.clear();
+                                self.set_ok("Category created");
+                                self.refresh_categories();
+                            }
+                            Err(error) => self.error = error.to_string(),
+                        }
+                    }
+                }
+            });
         });
 
         ui.add_space(8.0);

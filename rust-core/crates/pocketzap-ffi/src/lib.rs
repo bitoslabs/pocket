@@ -1721,9 +1721,12 @@ impl PocketZapCore {
     // ---- Internal helpers --------------------------------------------------
 
     fn owner_or_active(&self, owner: &str) -> Result<String, ContractError> {
+        let active = self.active_owner()?;
         let trimmed = owner.trim();
-        if trimmed.is_empty() {
-            self.active_owner()
+        // Native DTOs default `owner` to "guest". Once an account is active that
+        // must mean "current account", never "store this in the guest workspace".
+        if trimmed.is_empty() || (trimmed == GUEST_OWNER && active != GUEST_OWNER) {
+            Ok(active)
         } else {
             Ok(trimmed.to_string())
         }
@@ -2160,6 +2163,17 @@ mod tests {
         assert_eq!(core.list_journal().unwrap().len(), 1);
         let tags = core.journal_tags().unwrap();
         assert_eq!(tags.get("gratitude"), Some(&1));
+    }
+
+    #[test]
+    fn guest_owner_default_is_reassigned_to_active_account() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        let info = core.generate_account(1).unwrap();
+        let mut tx = transaction("tx_guest_default", TxType::Income, 10.0);
+        tx.owner = GUEST_OWNER.into();
+        let saved = core.upsert_transaction(tx, 100).unwrap();
+        assert_eq!(saved.owner, info.pubkey);
+        assert_eq!(core.list_transactions().unwrap().len(), 1);
     }
 
     #[test]

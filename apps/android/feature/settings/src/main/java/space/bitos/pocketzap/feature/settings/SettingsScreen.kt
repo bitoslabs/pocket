@@ -328,6 +328,76 @@ fun SettingsScreen(
                 )
             }
         }
+
+        item {
+            PzCard {
+                PzSectionTitle(
+                    "Categories",
+                    actionLabel = "Refresh",
+                    onAction = viewModel::refreshCategories,
+                )
+                Text(
+                    "Built-in categories are read-only. Custom categories sync with your account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.muted,
+                )
+                state.categories.sortedBy { it.name }.forEach { category ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(category.icon)
+                        Text(
+                            category.name,
+                            modifier = Modifier.weight(1f),
+                            color = PzColors.text,
+                        )
+                        Text(
+                            category.type.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                        )
+                        if (category.isCustom) {
+                            IconButton(onClick = { viewModel.deleteCategory(category.id) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete category")
+                            }
+                        } else {
+                            Text(
+                                "built-in",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PzColors.muted,
+                            )
+                        }
+                    }
+                }
+                PzField(
+                    value = state.newCategoryIcon,
+                    onValueChange = viewModel::setNewCategoryIcon,
+                    label = "Icon",
+                )
+                PzField(
+                    value = state.newCategoryName,
+                    onValueChange = viewModel::setNewCategoryName,
+                    label = "Category name",
+                )
+                PzField(
+                    value = state.newCategoryColor,
+                    onValueChange = viewModel::setNewCategoryColor,
+                    label = "Color",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+                    listOf("expense", "income", "both").forEach { option ->
+                        PzSecondaryButton(
+                            text = if (state.newCategoryType == option) "• $option" else option,
+                            onClick = { viewModel.setNewCategoryType(option) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                PzPrimaryButton(
+                    text = "Add category",
+                    onClick = viewModel::addCategory,
+                    enabled = state.newCategoryName.isNotBlank(),
+                )
+            }
+        }
     }
 
     state.generatedNsec?.let { nsec ->

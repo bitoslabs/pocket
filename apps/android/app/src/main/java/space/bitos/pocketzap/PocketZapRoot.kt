@@ -1,26 +1,43 @@
 package space.bitos.pocketzap
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -42,11 +59,10 @@ private data class Destination(
 )
 
 private val destinations = listOf(
-    Destination("dashboard", "Dashboard", Icons.Filled.Dashboard),
+    Destination("dashboard", "Home", Icons.Filled.Dashboard),
     Destination("ledger", "Ledger", Icons.Filled.AccountBalanceWallet),
-    Destination("journal", "Journal", Icons.Filled.Book),
-    Destination("budgets", "Budgets", Icons.Filled.Savings),
-    Destination("settings", "Settings", Icons.Filled.Settings),
+    Destination("budgets", "Goals", Icons.Filled.Savings),
+    Destination("settings", "Profile", Icons.Filled.Settings),
 )
 
 @Composable
@@ -54,13 +70,24 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    var quickAdd by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = PzColors.bg,
-        floatingActionButtonPosition = FabPosition.Center,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
+        bottomBar = {
+            PocketZapBottomBar(
+                selectedRoute = currentRoute,
+                onSelect = { route ->
+                    navController.navigate(route) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                onAdd = {
+                    quickAdd = true
                     navController.navigate("ledger") {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
@@ -69,43 +96,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         restoreState = true
                     }
                 },
-                containerColor = PzColors.accent,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(18.dp),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add transaction")
-            }
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = PzColors.surface,
-                contentColor = PzColors.text,
-                tonalElevation = 0.dp,
-            ) {
-                destinations.forEach { destination ->
-                    NavigationBarItem(
-                        selected = currentRoute == destination.route,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(destination.icon, contentDescription = destination.label) },
-                        label = { Text(destination.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = PzColors.accent,
-                            selectedTextColor = PzColors.accent,
-                            indicatorColor = PzColors.accent.copy(alpha = 0.16f),
-                            unselectedIconColor = PzColors.muted,
-                            unselectedTextColor = PzColors.muted,
-                        ),
-                    )
-                }
-            }
+            )
         },
     ) { padding ->
         NavHost(
@@ -126,10 +117,120 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                     },
                 )
             }
-            composable("ledger") { TransactionsScreen() }
+            composable("ledger") {
+                TransactionsScreen(
+                    openCreate = quickAdd,
+                    onConsumed = { quickAdd = false },
+                )
+            }
             composable("journal") { JournalScreen() }
             composable("budgets") { BudgetsScreen() }
             composable("settings") { SettingsScreen(onLoggedOut = onLoggedOut) }
         }
+    }
+}
+
+
+@Composable
+private fun PocketZapBottomBar(
+    selectedRoute: String?,
+    onSelect: (String) -> Unit,
+    onAdd: () -> Unit,
+) {
+    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 28.dp)
+                .shadow(18.dp, shape)
+                .background(PzColors.surface, shape)
+                .border(1.dp, PzColors.borderSoft, shape)
+                .navigationBarsPadding()
+                .padding(top = 10.dp, bottom = 8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                destinations.take(2).forEach { destination ->
+                    BottomBarItem(
+                        destination = destination,
+                        selected = selectedRoute == destination.route,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelect(destination.route) },
+                    )
+                }
+
+                Box(modifier = Modifier.width(76.dp))
+
+                destinations.drop(2).forEach { destination ->
+                    BottomBarItem(
+                        destination = destination,
+                        selected = selectedRoute == destination.route,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelect(destination.route) },
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .size(76.dp)
+                .background(PzColors.surface, CircleShape)
+                .border(1.dp, PzColors.borderSoft, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            FloatingActionButton(
+                onClick = onAdd,
+                modifier = Modifier.size(56.dp),
+                containerColor = PzColors.accent,
+                contentColor = Color.White,
+                shape = CircleShape,
+                elevation = FloatingActionButtonDefaults.elevation(6.dp),
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Add transaction")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBarItem(
+    destination: Destination,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val tint = if (selected) PzColors.accent else PzColors.muted
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (selected) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = destination.label,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            text = destination.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = tint,
+        )
     }
 }

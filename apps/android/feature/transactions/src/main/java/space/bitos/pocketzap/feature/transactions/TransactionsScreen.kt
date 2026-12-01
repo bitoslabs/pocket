@@ -31,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,13 +68,25 @@ import space.bitos.pocketzap.core.ui.txTypeColor
 import space.bitos.pocketzap.core.ui.txTypeLabel
 
 @Composable
-fun TransactionsScreen(viewModel: TransactionsViewModel = viewModel()) {
+fun TransactionsScreen(
+    openCreate: Boolean = false,
+    onConsumed: () -> Unit = {},
+    viewModel: TransactionsViewModel = viewModel(),
+) {
     val state = viewModel.state
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Transaction?>(null) }
     var showLedgerSetup by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Transaction?>(null) }
     val visible = viewModel.visibleTransactions()
+
+    LaunchedEffect(openCreate) {
+        if (openCreate) {
+            editing = null
+            showEditor = true
+            onConsumed()
+        }
+    }
 
     Scaffold(
         containerColor = PzColors.bg,

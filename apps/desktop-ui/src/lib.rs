@@ -169,7 +169,7 @@ const PZ_ACCENT_PRESETS: [PzAccentPreset; 9] = [
     PzAccentPreset { name: "Indigo", hex: "#6366F1" },
     PzAccentPreset { name: "Blue", hex: "#3B82F6" },
     PzAccentPreset { name: "Cyan", hex: "#22D3EE" },
-    PzAccentPreset { name: "Emerald", hex: "#22C55E" },
+    PzAccentPreset { name: "Emerald", hex: "#16A34A" },
     PzAccentPreset { name: "Amber", hex: "#F59E0B" },
     PzAccentPreset { name: "Orange", hex: "#F97316" },
     PzAccentPreset { name: "Rose", hex: "#F43F5E" },
@@ -187,8 +187,8 @@ struct PzAppearance {
 impl Default for PzAppearance {
     fn default() -> Self {
         Self {
-            mode: PzMode::Dark,
-            accent_hex: "#8B5CF6".to_string(),
+            mode: PzMode::Light,
+            accent_hex: "#16A34A".to_string(),
             font: PzFont::System,
             compact: false,
         }
@@ -714,11 +714,6 @@ fn month_bounds(at_ms: i64) -> (i64, i64) {
 // ---------------------------------------------------------------------------
 // Small formatting helpers
 // ---------------------------------------------------------------------------
-
-fn weekday_label(day_index: i64) -> String {
-    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    DAYS[(day_index + 4).rem_euclid(7) as usize].to_string()
-}
 
 fn fmt_num(value: f64) -> String {
     if !value.is_finite() {
@@ -2446,6 +2441,16 @@ impl DesktopApp {
                         );
                     }
                 });
+                let net = snapshot.period_totals.net_cash_flow;
+                ui.label(
+                    RichText::new(format!(
+                        "{} {} this month",
+                        if net >= 0.0 { "+" } else { "-" },
+                        fmt_num(net.abs())
+                    ))
+                    .size(11.0)
+                    .color(Color32::from_white_alpha(200)),
+                );
                 let others: Vec<(&String, &f64)> = snapshot
                     .balances_by_currency
                     .iter()
@@ -2496,7 +2501,7 @@ impl DesktopApp {
             pz_card_frame().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        pz_section(ui, "Analytics", "Weekly spending", Some("Last 7 days"));
+                        pz_section(ui, "Analytics", "Spending this month", Some("Last 4 weeks"));
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let (label, color) = match trend.trend.as_str() {
@@ -2509,13 +2514,19 @@ impl DesktopApp {
                 });
                 ui.add_space(6.0);
                 let today = now_ms() / MS_PER_DAY;
-                let bars: Vec<(String, f64)> = (0..7)
-                    .map(|offset| {
-                        let day = today - 6 + offset;
-                        (
-                            weekday_label(day),
-                            trend.daily_spending.get(&day.to_string()).copied().unwrap_or(0.0),
-                        )
+                let bars: Vec<(String, f64)> = (0..4)
+                    .map(|week| {
+                        let start = today - 27 + week * 7;
+                        let value = (start..start + 7)
+                            .map(|day| {
+                                trend
+                                    .daily_spending
+                                    .get(&day.to_string())
+                                    .copied()
+                                    .unwrap_or(0.0)
+                            })
+                            .sum();
+                        (format!("W{}", week + 1), value)
                     })
                     .collect();
                 let max_value = bars
@@ -2600,7 +2611,7 @@ impl DesktopApp {
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(RichText::new("View budgets").size(11.0).color(pz().accent))
+                            .button(RichText::new("View goal").size(11.0).color(pz().accent))
                             .clicked()
                         {
                             go_budgets = true;

@@ -23,7 +23,7 @@ private func pzDynamic(light: Color, dark: Color) -> Color {
 
 public enum PocketZapColors {
     public static let bg = pzDynamic(
-        light: Color(red: 0.9608, green: 0.9529, blue: 0.9843),
+        light: Color(red: 0.9647, green: 0.9725, blue: 0.9686),
         dark: Color(red: 0.0431, green: 0.0353, blue: 0.0706)
     )
     public static let surface = pzDynamic(
@@ -31,31 +31,31 @@ public enum PocketZapColors {
         dark: Color(red: 0.0824, green: 0.0627, blue: 0.1255)
     )
     public static let surface2 = pzDynamic(
-        light: Color(red: 0.9451, green: 0.9255, blue: 0.9804),
+        light: Color(red: 0.9333, green: 0.9529, blue: 0.9373),
         dark: Color(red: 0.1137, green: 0.0902, blue: 0.1608)
     )
     public static let surface3 = pzDynamic(
-        light: Color(red: 0.9020, green: 0.8667, blue: 0.9608),
+        light: Color(red: 0.8824, green: 0.9176, blue: 0.8941),
         dark: Color(red: 0.1451, green: 0.1216, blue: 0.2078)
     )
     public static let border = pzDynamic(
-        light: Color(red: 0.8510, green: 0.8157, blue: 0.9255),
+        light: Color(red: 0.8431, green: 0.8863, blue: 0.8549),
         dark: Color(red: 0.1647, green: 0.1373, blue: 0.2510)
     )
     public static let borderSoft = pzDynamic(
-        light: Color(red: 0.9098, green: 0.8824, blue: 0.9608),
+        light: Color(red: 0.9059, green: 0.9373, blue: 0.9137),
         dark: Color(red: 0.1333, green: 0.1098, blue: 0.2000)
     )
     public static let text = pzDynamic(
-        light: Color(red: 0.1059, green: 0.0863, blue: 0.1882),
+        light: Color(red: 0.0627, green: 0.1373, blue: 0.1020),
         dark: Color(red: 0.9373, green: 0.9176, blue: 0.9686)
     )
     public static let text2 = pzDynamic(
-        light: Color(red: 0.2941, green: 0.2588, blue: 0.3961),
+        light: Color(red: 0.2392, green: 0.3373, blue: 0.2784),
         dark: Color(red: 0.7255, green: 0.6902, blue: 0.8000)
     )
     public static let muted = pzDynamic(
-        light: Color(red: 0.5216, green: 0.4863, blue: 0.6196),
+        light: Color(red: 0.4196, green: 0.4980, blue: 0.4471),
         dark: Color(red: 0.4902, green: 0.4510, blue: 0.5882)
     )
     /// Driven by the native appearance settings at runtime.

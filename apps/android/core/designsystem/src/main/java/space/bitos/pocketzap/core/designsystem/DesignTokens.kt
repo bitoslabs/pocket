@@ -18,16 +18,16 @@ object PocketZapColors {
 }
 
 object PocketZapColorsLight {
-    const val bg: Long = 0xFFF5F3FBL
+    const val bg: Long = 0xFFF6F8F7L
     const val surface: Long = 0xFFFFFFFFL
-    const val surface2: Long = 0xFFF1ECFAL
-    const val surface3: Long = 0xFFE6DDF5L
-    const val border: Long = 0xFFD9D0ECL
-    const val borderSoft: Long = 0xFFE8E1F5L
-    const val text: Long = 0xFF1B1630L
-    const val text2: Long = 0xFF4B4265L
-    const val muted: Long = 0xFF857C9EL
-    const val accent: Long = 0xFF8B5CF6L
+    const val surface2: Long = 0xFFEEF3EFL
+    const val surface3: Long = 0xFFE1EAE4L
+    const val border: Long = 0xFFD7E2DAL
+    const val borderSoft: Long = 0xFFE7EFE9L
+    const val text: Long = 0xFF10231AL
+    const val text2: Long = 0xFF3D5647L
+    const val muted: Long = 0xFF6B7F72L
+    const val accent: Long = 0xFF16A34AL
     const val zap: Long = 0xFFF59E0BL
     const val income: Long = 0xFF22C55EL
     const val expense: Long = 0xFFEF4444L

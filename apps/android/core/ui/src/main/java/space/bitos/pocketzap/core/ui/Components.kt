@@ -95,23 +95,38 @@ fun PzCard(
 @Composable
 fun PzHeroCard(
     modifier: Modifier = Modifier,
+    watermark: ImageVector? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = PzShapes.hero
     val compact = LocalPocketZapCompact.current
     val elevation = if (LocalPocketZapPalette.current.dark) 20.dp else 12.dp
     CompositionLocalProvider(LocalContentColor provides Color.White) {
-        Column(
+        Box(
             modifier = modifier
                 .fillMaxWidth()
                 .shadow(elevation = elevation, shape = shape)
                 .clip(shape)
                 .background(PzGradients.hero)
-                .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
-                .padding(if (compact) 16.dp else PocketZapSpacing.lg.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PocketZapSpacing.sm.dp),
-            content = content,
-        )
+                .border(1.dp, Color.White.copy(alpha = 0.16f), shape),
+        ) {
+            if (watermark != null) {
+                Icon(
+                    imageVector = watermark,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.10f),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp)
+                        .size(104.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.padding(if (compact) 16.dp else PocketZapSpacing.lg.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PocketZapSpacing.sm.dp),
+                content = content,
+            )
+        }
     }
 }
 

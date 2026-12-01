@@ -96,7 +96,23 @@ public struct PocketZapRootView: View {
         }
     }
 
+    @ViewBuilder
     private var tabs: some View {
+        #if os(iOS)
+        VStack(spacing: 0) {
+            tabView
+                .toolbar(.hidden, for: .tabBar)
+            PocketZapBottomBar(selection: $selectedTab) {
+                pendingIntent = .newExpense
+                selectedTab = .ledger
+            }
+        }
+        #else
+        tabView
+        #endif
+    }
+
+    private var tabView: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
                 DashboardView(
@@ -154,7 +170,6 @@ public struct PocketZapRootView: View {
             .tag(AppTab.settings)
         }
         .tint(theme.accent)
-        .pocketZapTabBarChrome(scheme: theme.colorScheme)
         .id(theme.accentHex)
     }
 
@@ -218,16 +233,111 @@ public struct PocketZapRootView: View {
 }
 
 
-private extension View {
-    @ViewBuilder
-    func pocketZapTabBarChrome(scheme: ColorScheme?) -> some View {
-        #if os(iOS)
-        self
-            .toolbarBackground(PocketZapColors.surface, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(scheme, for: .tabBar)
-        #else
-        self
-        #endif
+#if os(iOS)
+private struct PocketZapBottomBar: View {
+    @Binding var selection: AppTab
+    let onAdd: () -> Void
+
+    private let order: [AppTab] = [.dashboard, .ledger, .budgets, .settings]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 28)
+            HStack(spacing: 0) {
+                item(order[0])
+                item(order[1])
+                Color.clear.frame(width: 76)
+                item(order[2])
+                item(order[3])
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .background {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 24,
+                    topTrailingRadius: 24,
+                    style: .continuous
+                )
+                .fill(PocketZapColors.surface)
+                .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: -6)
+                .ignoresSafeArea(edges: .bottom)
+            }
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(PocketZapColors.borderSoft)
+                    .frame(height: 1)
+            }
+        }
+        .overlay(alignment: .top) {
+            addButton
+        }
+    }
+
+    private func item(_ tab: AppTab) -> some View {
+        let selected = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            VStack(spacing: 3) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(selected ? PocketZapColors.accent.opacity(0.14) : .clear)
+                        .frame(width: 34, height: 30)
+                    Image(systemName: icon(for: tab))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
+                }
+                Text(label(for: tab))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label(for: tab))
+    }
+
+    private var addButton: some View {
+        Button(action: onAdd) {
+            ZStack {
+                Circle()
+                    .fill(PocketZapColors.surface)
+                    .frame(width: 64, height: 64)
+                Circle()
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                    .frame(width: 64, height: 64)
+                Image(systemName: "plus")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(PocketZapTheme.accentGradient)
+                    .clipShape(Circle())
+                    .shadow(color: PocketZapColors.accent.opacity(0.30), radius: 10, x: 0, y: 4)
+            }
+            .frame(width: 76)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add transaction")
+    }
+
+    private func label(for tab: AppTab) -> String {
+        switch tab {
+        case .dashboard: return "Home"
+        case .ledger: return "Ledger"
+        case .journal: return "Journal"
+        case .budgets: return "Goals"
+        case .settings: return "Profile"
+        }
+    }
+
+    private func icon(for tab: AppTab) -> String {
+        switch tab {
+        case .dashboard: return "house.fill"
+        case .ledger: return "list.bullet.rectangle"
+        case .journal: return "lock.doc"
+        case .budgets: return "target"
+        case .settings: return "person.crop.circle"
+        }
     }
 }
+#endif

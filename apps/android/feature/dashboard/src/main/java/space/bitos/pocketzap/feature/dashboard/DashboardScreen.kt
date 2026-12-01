@@ -26,23 +26,37 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +76,7 @@ import space.bitos.pocketzap.core.rustbridge.CategorySpending
 import space.bitos.pocketzap.core.rustbridge.CategoryTrend
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
 import space.bitos.pocketzap.core.rustbridge.PeriodTotals
+import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.ui.PzBanner
@@ -85,13 +100,13 @@ import space.bitos.pocketzap.core.ui.budgetHealthColor
 import space.bitos.pocketzap.core.ui.budgetHealthLabel
 import space.bitos.pocketzap.core.ui.formatAmount
 import space.bitos.pocketzap.core.ui.formatDate
+import space.bitos.pocketzap.core.ui.formatDateTime
 import space.bitos.pocketzap.core.ui.txTypeColor
 import space.bitos.pocketzap.core.ui.txTypeLabel
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 @Composable
 fun DashboardScreen(
@@ -100,6 +115,8 @@ fun DashboardScreen(
 ) {
     val state = viewModel.state
     val compact = LocalPocketZapCompact.current
+    var showAlerts by remember { mutableStateOf(false) }
+    val alertCount = state.budgetAlerts.size + state.upcomingRecurring.size
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -124,7 +141,16 @@ fun DashboardScreen(
             if (compact) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp,
         ),
     ) {
-        item { DashboardHeader(sync = state.snapshot?.sync, onRefresh = viewModel::load) }
+        item {
+            DashboardHeader(
+                sync = state.snapshot?.sync,
+                alertCount = alertCount,
+                initial = state.snapshot?.owner?.take(1)?.uppercase() ?: "G",
+                onRefresh = viewModel::load,
+                onOpenAlerts = { showAlerts = true },
+                onNavigate = onNavigate,
+            )
+        }
 
         if (!state.coreAvailable) {
             item {
@@ -185,17 +211,46 @@ fun DashboardScreen(
                 item { AssetsCard(snapshot, viewModel::assetName) }
             }
         }
+
+        if (showAlerts) {
+            AlertsSheet(
+                alerts = state.budgetAlerts,
+                upcoming = state.upcomingRecurring,
+                budgetNameFor = viewModel::budgetName,
+                sync = state.snapshot?.sync,
+                onDismiss = { showAlerts = false },
+                onNavigate = { route ->
+                    showAlerts = false
+                    onNavigate(route)
+                },
+            )
+        }
     }
 }
 
 @Composable
-private fun DashboardHeader(sync: SyncStatus?, onRefresh: () -> Unit) {
+private fun DashboardHeader(
+    sync: SyncStatus?,
+    alertCount: Int,
+    initial: String,
+    onRefresh: () -> Unit,
+    onOpenAlerts: () -> Unit,
+    onNavigate: (String) -> Unit,
+) {
     val themeController = LocalPocketZapThemeController.current
     val dark = when (themeController?.state?.mode) {
         PzThemeMode.System -> isSystemInDarkTheme()
         PzThemeMode.Light -> false
         PzThemeMode.Dark, null -> true
     }
+    var menuOpen by remember { mutableStateOf(false) }
+    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
+        else -> "Good evening"
+    }
+    val dateLabel = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -222,30 +277,33 @@ private fun DashboardHeader(sync: SyncStatus?, onRefresh: () -> Unit) {
             }
             Column {
                 Text(
-                    text = "PocketZap",
+                    text = greeting,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PzColors.muted,
+                )
+                Text(
+                    text = "Your financial journey",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = PzColors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        text = "${
-                            when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-                                in 5..11 -> "Good morning"
-                                in 12..17 -> "Good afternoon"
-                                else -> "Good evening"
-                            }
-                        } · ${SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
                         color = PzColors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (sync != null) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(5.dp)
                                 .background(
                                     if (sync.online) PzColors.income else PzColors.muted,
                                     CircleShape,
@@ -264,28 +322,246 @@ private fun DashboardHeader(sync: SyncStatus?, onRefresh: () -> Unit) {
                 }
             }
         }
-        if (themeController != null) {
-            IconButton(
-                onClick = {
-                    themeController.setMode(if (dark) PzThemeMode.Light else PzThemeMode.Dark)
+
+        IconButton(onClick = onOpenAlerts) {
+            BadgedBox(
+                badge = {
+                    if (alertCount > 0) {
+                        Badge(
+                            containerColor = PzColors.expense,
+                            contentColor = Color.White,
+                        ) {
+                            Text("$alertCount")
+                        }
+                    }
                 },
             ) {
                 Icon(
-                    imageVector = if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                    contentDescription = if (dark) "Switch to light mode" else "Switch to dark mode",
-                    tint = PzColors.accent,
+                    Icons.Filled.Notifications,
+                    contentDescription = "Notifications",
+                    tint = PzColors.text2,
                 )
             }
         }
-        IconButton(onClick = onRefresh) {
-            Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = PzColors.accent)
+
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(PzColors.accent.copy(alpha = 0.14f))
+                    .border(1.dp, PzColors.accent.copy(alpha = 0.35f), CircleShape)
+                    .clickable { menuOpen = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.accent,
+                )
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Alerts") },
+                    onClick = {
+                        menuOpen = false
+                        onOpenAlerts()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Refresh") },
+                    onClick = {
+                        menuOpen = false
+                        onRefresh()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (dark) "Light mode" else "Dark mode") },
+                    onClick = {
+                        menuOpen = false
+                        themeController?.setMode(
+                            if (dark) PzThemeMode.Light else PzThemeMode.Dark,
+                        )
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Settings") },
+                    onClick = {
+                        menuOpen = false
+                        onNavigate("settings")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlertsSheet(
+    alerts: List<BudgetProgress>,
+    upcoming: List<RecurringRule>,
+    budgetNameFor: (String) -> String,
+    sync: SyncStatus?,
+    onDismiss: () -> Unit,
+    onNavigate: (String) -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xl.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            Text(
+                "Notifications",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+            )
+
+            if (alerts.isEmpty() && upcoming.isEmpty()) {
+                Text(
+                    "You're all caught up.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PzColors.muted,
+                )
+            }
+
+            if (alerts.isNotEmpty()) {
+                Text(
+                    "BUDGET ALERTS",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = PzColors.accent,
+                )
+                alerts.forEach { progress ->
+                    val tint = budgetHealthColor(progress.health)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PzIconChip(Icons.Filled.Warning, tint, 32)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                budgetNameFor(progress.budgetId),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = PzColors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "${formatAmount(progress.spent)} of ${formatAmount(progress.limit)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PzColors.muted,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            PzProgressBar(
+                                progress = (progress.percentage / 100.0).toFloat(),
+                                color = tint,
+                            )
+                        }
+                        Text(
+                            "${progress.percentage.toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = tint,
+                        )
+                    }
+                }
+            }
+
+            if (upcoming.isNotEmpty()) {
+                Text(
+                    "UPCOMING",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = PzColors.accent,
+                )
+                upcoming.take(6).forEach { rule ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PzIconChip(Icons.Filled.Sync, PzColors.zap, 32)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                rule.name.ifBlank { txTypeLabel(rule.type) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = PzColors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                formatDateTime(rule.nextDue),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PzColors.muted,
+                            )
+                        }
+                        Text(
+                            formatAmount(rule.amount, null),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text2,
+                        )
+                    }
+                }
+            }
+
+            if (sync != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(
+                                if (sync.online) PzColors.income else PzColors.muted,
+                                CircleShape,
+                            ),
+                    )
+                    Text(
+                        if (sync.online) "Nostr online" else "Nostr offline",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PzColors.text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${sync.pending} pending",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onNavigate("budgets") }) {
+                    Text("Open budgets", color = PzColors.accent)
+                }
+                TextButton(onClick = { onNavigate("settings") }) {
+                    Text("Settings", color = PzColors.accent)
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun BalanceHero(snapshot: DashboardSnapshot) {
-    PzHeroCard {
+    PzHeroCard(watermark = Icons.Filled.Savings) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -333,6 +609,24 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
                     color = Color.White.copy(alpha = 0.72f),
                 )
             }
+        }
+
+        val net = snapshot.periodTotals.netCashFlow
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = if (net >= 0) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.82f),
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net))} this month",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.82f),
+            )
         }
 
         val others = snapshot.balancesByCurrency
@@ -516,15 +810,15 @@ private data class WeeklyBar(val day: Long, val label: String, val value: Double
 private fun WeeklySpendingCard(trend: CategoryTrend?) {
     val today = System.currentTimeMillis() / 86_400_000L
     val values = trend?.dailySpending ?: emptyMap()
-    val formatter = SimpleDateFormat("EEE", Locale.getDefault()).apply {
-        timeZone = TimeZone.getTimeZone("UTC")
-    }
-    val bars = (0 until 7).map { index ->
-        val day = today - 6 + index
+    val bars = (0 until 4).map { week ->
+        val start = today - 27 + week * 7
+        val value = (start until start + 7).sumOf { day ->
+            values[day.toString()] ?: 0.0
+        }
         WeeklyBar(
-            day = day,
-            label = formatter.format(Date(day * 86_400_000L)),
-            value = values[day.toString()] ?: 0.0,
+            day = week.toLong(),
+            label = "W${week + 1}",
+            value = value,
         )
     }
     val maxValue = bars.maxOfOrNull { it.value }?.coerceAtLeast(1.0) ?: 1.0
@@ -547,9 +841,9 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
             verticalAlignment = Alignment.Top,
         ) {
             PzSectionTitle(
-                title = "Weekly spending",
+                title = "Spending this month",
                 eyebrow = "Analytics",
-                subtitle = "Last 7 days · ${formatAmount(total)}",
+                subtitle = "Last 4 weeks · ${formatAmount(total)}",
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -565,7 +859,7 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
 
         if (total <= 0.0) {
             Text(
-                "No spending in the last 7 days.",
+                "No spending in the last 4 weeks.",
                 style = MaterialTheme.typography.bodySmall,
                 color = PzColors.muted,
             )
@@ -653,13 +947,24 @@ private fun BudgetGoalCard(
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "GOAL",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp,
-                    color = PzColors.accent,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Eco,
+                        contentDescription = null,
+                        tint = PzColors.accent,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    Text(
+                        "GOAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.9.sp,
+                        color = PzColors.accent,
+                    )
+                }
                 Text(
                     nameFor(progress.budgetId),
                     style = MaterialTheme.typography.titleSmall,
@@ -674,7 +979,7 @@ private fun BudgetGoalCard(
                 )
                 TextButton(onClick = { onNavigate("budgets") }) {
                     Text(
-                        "View budgets",
+                        "View goal",
                         style = MaterialTheme.typography.labelLarge,
                         color = PzColors.accent,
                     )

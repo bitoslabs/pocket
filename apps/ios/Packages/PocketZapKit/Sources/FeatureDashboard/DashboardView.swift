@@ -5,6 +5,7 @@ import RustBridge
 
 public struct DashboardView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @State private var showAlerts = false
     private let model: AppModel
     private let onOpenLedger: () -> Void
     private let onOpenSettings: () -> Void
@@ -97,6 +98,19 @@ public struct DashboardView: View {
         }
         .task { await model.bootstrap() }
         .refreshable { await model.refreshAll() }
+        .sheet(isPresented: $showAlerts) {
+            AlertsSheet(
+                model: model,
+                onOpenBudgets: {
+                    showAlerts = false
+                    onOpenBudgets()
+                },
+                onOpenSettings: {
+                    showAlerts = false
+                    onOpenSettings()
+                }
+            )
+        }
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -124,17 +138,87 @@ public struct DashboardView: View {
             .shadow(color: PocketZapTheme.heroShadow, radius: 10, x: 0, y: 4)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("PocketZap")
+                Text(greeting)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(PocketZapColors.muted)
+                Text("Your financial journey")
                     .font(.title2.bold())
                     .foregroundStyle(PocketZapColors.text)
-                Text("\(greeting), \(model.authenticated ? shortIdentity : "guest")")
-                    .font(.caption)
-                    .foregroundStyle(PocketZapColors.muted)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                HStack(spacing: 5) {
+                    Text(model.authenticated ? shortIdentity : "Guest workspace")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                    if let sync = model.syncStatus {
+                        Circle()
+                            .fill(sync.online == true ? PocketZapColors.income : PocketZapColors.muted)
+                            .frame(width: 5, height: 5)
+                        Text(
+                            (sync.pending ?? 0) > 0
+                                ? "\(sync.pending ?? 0) pending"
+                                : (sync.online == true ? "Synced" : "Offline")
+                        )
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(PocketZapColors.muted)
+                    }
+                }
             }
             Spacer(minLength: PocketZapSpacing.sm)
-            syncBadge
+            alertsButton
+            Button(action: onOpenSettings) {
+                Text(avatarInitial)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(PocketZapColors.accent)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(PocketZapColors.accent.opacity(0.14)))
+                    .overlay(
+                        Circle().strokeBorder(PocketZapColors.accent.opacity(0.35), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Account settings")
         }
+    }
+
+    private var avatarInitial: String {
+        let source = model.authenticated ? (model.owner.isEmpty ? shortIdentity : model.owner) : "guest"
+        return String(source.prefix(1)).uppercased()
+    }
+
+    private var alertCount: Int {
+        model.budgetAlerts.count + model.upcomingRecurring.count
+    }
+
+    private var alertsButton: some View {
+        Button {
+            showAlerts = true
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(PocketZapColors.text2)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(PocketZapColors.surface2))
+                    .overlay(
+                        Circle().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                    )
+                if alertCount > 0 {
+                    Text("\(min(alertCount, 99))")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .background(PocketZapColors.expense)
+                        .clipShape(Capsule())
+                        .offset(x: 2, y: -2)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Notifications")
+        .accessibilityValue("\(alertCount) items")
     }
 
     private var shortIdentity: String {
@@ -142,25 +226,6 @@ public struct DashboardView: View {
             return npub.count > 16 ? "\(npub.prefix(10))…\(npub.suffix(4))" : npub
         }
         return model.owner
-    }
-
-    private var syncBadge: some View {
-        let status = model.syncStatus
-        let online = status?.online ?? false
-        let pending = status?.pending ?? 0
-        return HStack(spacing: PocketZapSpacing.xs) {
-            Circle()
-                .fill(online ? PocketZapColors.income : PocketZapColors.muted)
-                .frame(width: 7, height: 7)
-            Text(pending > 0 ? "\(pending) pending" : (online ? "Synced" : "Offline"))
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(PocketZapColors.text2)
-        }
-        .padding(.horizontal, PocketZapSpacing.md)
-        .padding(.vertical, PocketZapSpacing.sm)
-        .background(PocketZapColors.surface2)
-        .overlay(Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
-        .clipShape(Capsule())
     }
 
     // MARK: - Hero balance
@@ -192,6 +257,16 @@ public struct DashboardView: View {
                     Text(model.primaryCurrency)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.72))
+                }
+
+                if let net = model.dashboard?.periodTotals.netCashFlow {
+                    HStack(spacing: 5) {
+                        Image(systemName: net >= 0 ? "arrow.up.right" : "arrow.down.right")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("\(net >= 0 ? "+" : "−")\(PocketZapFormat.amount(abs(net), currency: model.primaryCurrency)) this month")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.82))
                 }
 
                 if model.primaryCurrency.uppercased() == "SATS" {
@@ -228,6 +303,13 @@ public struct DashboardView: View {
                         }
                     }
                 }
+            }
+            .background(alignment: .trailing) {
+                Image(systemName: "banknote.fill")
+                    .font(.system(size: 104, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.10))
+                    .offset(x: 16, y: 4)
+                    .allowsHitTesting(false)
             }
         }
         .animation(.easeInOut(duration: 0.3), value: model.primaryBalance)
@@ -273,26 +355,21 @@ public struct DashboardView: View {
         let value: Double
     }
 
-    private var weeklyBars: [SpendingBar] {
+    private var monthlyBars: [SpendingBar] {
         let today = Int64(floor(Date().timeIntervalSince1970 / 86_400))
         let values = model.spendingTrend?.dailySpending ?? [:]
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE"
-        return (0..<7).map { index in
-            let day = today - 6 + Int64(index)
-            let date = Date(timeIntervalSince1970: TimeInterval(day * 86_400))
-            return SpendingBar(
-                id: day,
-                label: formatter.string(from: date),
-                value: values[String(day)] ?? 0
-            )
+        return (0..<4).map { week in
+            let start = today - 27 + Int64(week * 7)
+            let end = start + 7
+            let value = (start..<end).reduce(0.0) { partial, day in
+                partial + (values[String(day)] ?? 0)
+            }
+            return SpendingBar(id: Int64(week), label: "W\(week + 1)", value: value)
         }
     }
 
     private var weeklySpendingCard: some View {
-        let bars = weeklyBars
+        let bars = monthlyBars
         let maxValue = max(bars.map(\.value).max() ?? 0, 1)
         let total = bars.reduce(0) { $0 + $1.value }
         let trend = model.spendingTrend?.trend ?? "stable"
@@ -300,8 +377,8 @@ public struct DashboardView: View {
             VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
                 HStack(alignment: .top) {
                     PocketZapSectionHeader(
-                        "Weekly spending",
-                        subtitle: "Last 7 days · \(PocketZapFormat.amount(total, currency: model.primaryCurrency))",
+                        "Spending this month",
+                        subtitle: "Last 4 weeks · \(PocketZapFormat.amount(total, currency: model.primaryCurrency))",
                         eyebrow: "Analytics"
                     )
                     Spacer(minLength: PocketZapSpacing.sm)
@@ -309,7 +386,7 @@ public struct DashboardView: View {
                 }
 
                 if total <= 0 {
-                    Text("No spending in the last 7 days.")
+                    Text("No spending in the last 4 weeks.")
                         .font(.caption)
                         .foregroundStyle(PocketZapColors.muted)
                 } else {
@@ -348,7 +425,7 @@ public struct DashboardView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Weekly spending chart")
+        .accessibilityLabel("Monthly spending chart")
     }
 
     @ViewBuilder
@@ -378,10 +455,15 @@ public struct DashboardView: View {
                     .frame(width: 74, height: 74)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("GOAL")
-                            .font(.caption2.weight(.bold))
-                            .tracking(0.9)
-                            .foregroundStyle(PocketZapColors.accent)
+                        HStack(spacing: 4) {
+                            Image(systemName: "leaf.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(PocketZapColors.accent)
+                            Text("GOAL")
+                                .font(.caption2.weight(.bold))
+                                .tracking(0.9)
+                                .foregroundStyle(PocketZapColors.accent)
+                        }
                         Text(budget?.name ?? "Budget goal")
                             .font(.headline)
                             .foregroundStyle(PocketZapColors.text)
@@ -389,7 +471,7 @@ public struct DashboardView: View {
                         Text("\(PocketZapFormat.number(progress.spent, decimals: 0)) of \(PocketZapFormat.number(progress.limit, decimals: 0)) \(model.primaryCurrency)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(PocketZapColors.text2)
-                        Button("View budgets", action: onOpenBudgets)
+                        Button("View goal", action: onOpenBudgets)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(PocketZapColors.accent)
                     }
@@ -774,5 +856,143 @@ public struct DashboardView: View {
             green: Double((rgb >> 8) & 0xFF) / 255.0,
             blue: Double(rgb & 0xFF) / 255.0
         )
+    }
+}
+
+
+private struct AlertsSheet: View {
+    let model: AppModel
+    let onOpenBudgets: () -> Void
+    let onOpenSettings: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.pocketZapCompact) private var compact
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: compact ? 12 : 16) {
+                    if model.budgetAlerts.isEmpty && model.upcomingRecurring.isEmpty {
+                        PocketZapEmptyState(
+                            title: "You're all caught up",
+                            message: "Budget alerts and upcoming recurring entries appear here.",
+                            systemImage: "bell.badge"
+                        )
+                    }
+
+                    if !model.budgetAlerts.isEmpty {
+                        PocketZapCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                PocketZapSectionHeader(
+                                    "Budget alerts",
+                                    subtitle: "Approaching or over limit",
+                                    eyebrow: "Guardrails"
+                                )
+                                ForEach(model.budgetAlerts) { alert in
+                                    let budget = model.budgets.first(where: { $0.id == alert.budgetId })
+                                    let tint = alertTint(alert)
+                                    HStack(spacing: 10) {
+                                        PocketZapIconChip(
+                                            systemImage: "exclamationmark.triangle.fill",
+                                            tint: tint,
+                                            size: 32
+                                        )
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(budget?.name ?? "Budget")
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(PocketZapColors.text)
+                                            Text(
+                                                "\(PocketZapFormat.number(alert.spent, decimals: 0)) of \(PocketZapFormat.number(alert.limit, decimals: 0))"
+                                            )
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundStyle(PocketZapColors.muted)
+                                        }
+                                        Spacer(minLength: 8)
+                                        PocketZapBadge(
+                                            "\(Int(alert.percentage.rounded()))%",
+                                            tint: tint
+                                        )
+                                    }
+                                }
+                                Button("Open budgets", action: onOpenBudgets)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(PocketZapColors.accent)
+                            }
+                        }
+                    }
+
+                    if !model.upcomingRecurring.isEmpty {
+                        PocketZapCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                PocketZapSectionHeader(
+                                    "Upcoming",
+                                    subtitle: "Recurring entries in the next 30 days",
+                                    eyebrow: "Schedule"
+                                )
+                                ForEach(model.upcomingRecurring.prefix(8)) { rule in
+                                    HStack(spacing: 10) {
+                                        PocketZapIconChip(
+                                            systemImage: "arrow.triangle.2.circlepath",
+                                            tint: PocketZapColors.zap,
+                                            size: 32
+                                        )
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(rule.name.isEmpty ? rule.type.capitalized : rule.name)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(PocketZapColors.text)
+                                                .lineLimit(1)
+                                            Text(PocketZapFormat.dateTime(ms: rule.nextDue))
+                                                .font(.caption2)
+                                                .foregroundStyle(PocketZapColors.muted)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text(PocketZapFormat.amount(rule.amount, currency: model.primaryCurrency))
+                                            .font(.caption.weight(.semibold).monospacedDigit())
+                                            .foregroundStyle(PocketZapColors.text2)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if let sync = model.syncStatus {
+                        PocketZapCard {
+                            HStack(spacing: 10) {
+                                Circle()
+                                    .fill(sync.online == true ? PocketZapColors.income : PocketZapColors.muted)
+                                    .frame(width: 8, height: 8)
+                                Text(sync.online == true ? "Nostr online" : "Nostr offline")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(PocketZapColors.text)
+                                Spacer()
+                                Text("\(sync.pending ?? 0) pending")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(PocketZapColors.muted)
+                            }
+                        }
+                    }
+
+                    Button("Settings", action: onOpenSettings)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.accent)
+                }
+                .padding(PocketZapSpacing.base)
+            }
+            .background(PocketZapColors.bg)
+            .navigationTitle("Notifications")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func alertTint(_ alert: BudgetProgressDTO) -> Color {
+        switch alert.health {
+        case "danger", "over_budget": return PocketZapColors.expense
+        case "warning": return PocketZapColors.zap
+        default: return PocketZapColors.income
+        }
     }
 }

@@ -69,7 +69,7 @@ public struct PocketZapAccentPreset: Identifiable, Hashable, Sendable {
 }
 
 public enum PocketZapAccents {
-    public static let defaultHex = "#8B5CF6"
+    public static let defaultHex = "#16A34A"
 
     /// Mirrors the web accent presets.
     public static let presets: [PocketZapAccentPreset] = [
@@ -77,7 +77,7 @@ public enum PocketZapAccents {
         PocketZapAccentPreset(name: "Indigo", hex: "#6366F1"),
         PocketZapAccentPreset(name: "Blue", hex: "#3B82F6"),
         PocketZapAccentPreset(name: "Cyan", hex: "#22D3EE"),
-        PocketZapAccentPreset(name: "Emerald", hex: "#22C55E"),
+        PocketZapAccentPreset(name: "Emerald", hex: "#16A34A"),
         PocketZapAccentPreset(name: "Amber", hex: "#F59E0B"),
         PocketZapAccentPreset(name: "Orange", hex: "#F97316"),
         PocketZapAccentPreset(name: "Rose", hex: "#F43F5E"),
@@ -146,8 +146,8 @@ public final class PocketZapThemeStore: ObservableObject {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let storedMode = defaults.string(forKey: "app_theme") ?? PocketZapThemeMode.system.rawValue
-        self.mode = PocketZapThemeMode(rawValue: storedMode) ?? .system
+        let storedMode = defaults.string(forKey: "app_theme") ?? PocketZapThemeMode.light.rawValue
+        self.mode = PocketZapThemeMode(rawValue: storedMode) ?? .light
         let storedAccent = defaults.string(forKey: "app_accent") ?? PocketZapAccents.defaultHex
         self.accentHex = Color(hex: storedAccent) != nil
             ? storedAccent.uppercased()

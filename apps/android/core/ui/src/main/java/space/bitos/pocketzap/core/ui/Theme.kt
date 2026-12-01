@@ -39,7 +39,7 @@ enum class PzThemeMode(val key: String, val label: String) {
 
     companion object {
         fun fromKey(key: String?): PzThemeMode =
-            entries.firstOrNull { it.key == key } ?: System
+            entries.firstOrNull { it.key == key } ?: Light
     }
 }
 
@@ -57,14 +57,14 @@ enum class PzFontStyle(val key: String, val label: String) {
 data class PzAccentPreset(val name: String, val hex: String)
 
 object PzAccents {
-    const val DEFAULT_HEX = "#8B5CF6"
+    const val DEFAULT_HEX = "#16A34A"
 
     val presets = listOf(
         PzAccentPreset("Violet", "#8B5CF6"),
         PzAccentPreset("Indigo", "#6366F1"),
         PzAccentPreset("Blue", "#3B82F6"),
         PzAccentPreset("Cyan", "#22D3EE"),
-        PzAccentPreset("Emerald", "#22C55E"),
+        PzAccentPreset("Emerald", "#16A34A"),
         PzAccentPreset("Amber", "#F59E0B"),
         PzAccentPreset("Orange", "#F97316"),
         PzAccentPreset("Rose", "#F43F5E"),
@@ -73,7 +73,7 @@ object PzAccents {
 }
 
 data class PocketZapThemeState(
-    val mode: PzThemeMode = PzThemeMode.System,
+    val mode: PzThemeMode = PzThemeMode.Light,
     val accentHex: String = PzAccents.DEFAULT_HEX,
     val font: PzFontStyle = PzFontStyle.System,
     val compact: Boolean = false,

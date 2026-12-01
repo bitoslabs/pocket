@@ -14,6 +14,7 @@ import space.bitos.pocketzap.core.rustbridge.CategoryTrend
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
+import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.Transaction
 
 data class DashboardUiState(
@@ -28,6 +29,7 @@ data class DashboardUiState(
     val spending: List<CategorySpending> = emptyList(),
     val trend: CategoryTrend? = null,
     val budgetProgress: List<BudgetProgress> = emptyList(),
+    val upcomingRecurring: List<RecurringRule> = emptyList(),
 )
 
 class DashboardViewModel : ViewModel() {
@@ -62,6 +64,7 @@ class DashboardViewModel : ViewModel() {
                 val spending = repository.spendingByCategory(30)
                 val trend = repository.spendingTrend(30)
                 val budgetProgress = repository.allBudgetProgress()
+                val upcomingRecurring = repository.upcomingRecurring(30)
 
                 state = DashboardUiState(
                     loading = false,
@@ -75,6 +78,7 @@ class DashboardViewModel : ViewModel() {
                     spending = spending,
                     trend = trend,
                     budgetProgress = budgetProgress,
+                    upcomingRecurring = upcomingRecurring,
                 )
             } catch (t: Throwable) {
                 state = state.copy(

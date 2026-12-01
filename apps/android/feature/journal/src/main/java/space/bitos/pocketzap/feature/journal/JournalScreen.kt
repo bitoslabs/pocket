@@ -8,31 +8,40 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,29 +58,40 @@ import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
+import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.formatJournalDate
 
 @Composable
-fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
+fun JournalScreen(
+    openCreate: Boolean = false,
+    onConsumed: () -> Unit = {},
+    viewModel: JournalViewModel = viewModel(),
+) {
     val state = viewModel.state
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<JournalEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<JournalEntry?>(null) }
     val visible = viewModel.visibleEntries()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.message) {
+        state.message?.let { message ->
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+            viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(openCreate) {
+        if (openCreate) {
+            editing = null
+            showEditor = true
+            onConsumed()
+        }
+    }
 
     Scaffold(
         containerColor = PzColors.bg,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editing = null
-                    showEditor = true
-                },
-                containerColor = PzColors.accent,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "New journal entry", tint = PzColors.text)
-            }
-        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -79,23 +99,34 @@ fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
                 start = PocketZapSpacing.base.dp,
                 end = PocketZapSpacing.base.dp,
                 top = PocketZapSpacing.lg.dp,
-                bottom = 96.dp,
+                bottom = 28.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
             item {
-                Column {
-                    Text(
-                        "Journal",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = PzColors.text,
-                    )
-                    Text(
-                        "Private entries, local first and encrypted on sync.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PzColors.muted,
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Journal",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.text,
+                        )
+                        Text(
+                            "Private entries, local first and encrypted on sync.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PzColors.muted,
+                        )
+                    }
+                    TextButton(onClick = {
+                        editing = null
+                        showEditor = true
+                    }) {
+                        Text("New entry", color = PzColors.accent)
+                    }
                 }
             }
 
@@ -110,23 +141,6 @@ fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
             state.error?.let { message ->
                 item { PzBanner(message = message, isError = true) }
             }
-            state.message?.let { message ->
-                item {
-                    PzCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(message, style = MaterialTheme.typography.bodySmall, color = PzColors.income)
-                            TextButton(onClick = viewModel::clearMessage) {
-                                Text("Dismiss", color = PzColors.accent)
-                            }
-                        }
-                    }
-                }
-            }
-
             item {
                 PzField(
                     value = state.query,
@@ -165,7 +179,7 @@ fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
                         PzEmpty(
                             icon = Icons.Filled.Edit,
                             title = "No journal entries",
-                            subtitle = "Use the + button to write your first private note.",
+                            subtitle = "Tap New entry or the center + button to write your first private note.",
                         )
                     }
                 }
@@ -185,7 +199,7 @@ fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
     }
 
     if (showEditor) {
-        JournalEditorDialog(
+        JournalEditorSheet(
             initial = editing,
             onDismiss = {
                 showEditor = false
@@ -273,8 +287,9 @@ private fun JournalEntryCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JournalEditorDialog(
+private fun JournalEditorSheet(
     initial: JournalEntry?,
     onDismiss: () -> Unit,
     onSave: (JournalEntry) -> Unit,
@@ -285,74 +300,124 @@ private fun JournalEditorDialog(
         mutableStateOf(initial?.tags?.joinToString(", ") ?: initial?.tag.orEmpty())
     }
     var mood by remember(initial?.id) { mutableStateOf(initial?.mood ?: "") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val canSave = title.isNotBlank() || text.isNotBlank()
 
-    AlertDialog(
+    fun save() {
+        val tags = tagsText.split(",")
+            .map { it.trim().removePrefix("#").trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val now = System.currentTimeMillis()
+        onSave(
+            JournalEntry(
+                id = initial?.id ?: newRecordId("journal"),
+                owner = initial?.owner ?: "",
+                title = title.trim(),
+                text = text.trim(),
+                tag = tags.firstOrNull() ?: "personal",
+                tags = tags,
+                mood = mood.takeIf { it.isNotBlank() },
+                linkedTransaction = initial?.linkedTransaction,
+                eventId = initial?.eventId,
+                createdAt = initial?.createdAt?.takeIf { it > 0 } ?: (now / 1000),
+                updatedAt = now,
+            ),
+        )
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New journal entry" else "Edit journal entry") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        scrimColor = Color.Black.copy(alpha = 0.45f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                PzField(title, { title = it }, "Title")
-                PzField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = "Text",
-                    singleLine = false,
-                    minLines = 5,
-                )
-                PzField(
-                    value = tagsText,
-                    onValueChange = { tagsText = it },
-                    label = "Tags (comma separated)",
-                )
-                PzDropdown(
-                    label = "Mood",
-                    options = listOf("" to "No mood") +
-                        JournalMoods.all.map {
-                            it to "${moodEmoji(it)} ${it.replaceFirstChar { c -> c.uppercase() }}"
-                        },
-                    selectedId = mood,
-                    onSelect = { mood = it },
-                )
-                if (initial != null) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Linked transaction: ${initial.linkedTransaction ?: "none"}",
+                        if (initial == null) "New journal entry" else "Edit journal entry",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Private by default. Encrypted when synced.",
                         style = MaterialTheme.typography.bodySmall,
                         color = PzColors.muted,
                     )
                 }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val tags = tagsText.split(",")
-                    .map { it.trim().removePrefix("#").trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-                val now = System.currentTimeMillis()
-                onSave(
-                    JournalEntry(
-                        id = initial?.id ?: newRecordId("journal"),
-                        owner = initial?.owner ?: "",
-                        title = title.trim(),
-                        text = text.trim(),
-                        tag = tags.firstOrNull() ?: "personal",
-                        tags = tags,
-                        mood = mood.takeIf { it.isNotBlank() },
-                        linkedTransaction = initial?.linkedTransaction,
-                        eventId = initial?.eventId,
-                        createdAt = initial?.createdAt?.takeIf { it > 0 } ?: (now / 1000),
-                        updatedAt = now,
-                    ),
+
+            PzField(title, { title = it }, "Title")
+            PzField(
+                value = text,
+                onValueChange = { text = it },
+                label = "Text",
+                singleLine = false,
+                minLines = 5,
+            )
+            PzField(
+                value = tagsText,
+                onValueChange = { tagsText = it },
+                label = "Tags (comma separated)",
+            )
+            PzDropdown(
+                label = "Mood",
+                options = listOf("" to "No mood") +
+                    JournalMoods.all.map {
+                        it to "${moodEmoji(it)} ${it.replaceFirstChar { c -> c.uppercase() }}"
+                    },
+                selectedId = mood,
+                onSelect = { mood = it },
+            )
+            if (initial != null) {
+                Text(
+                    "Linked transaction: ${initial.linkedTransaction ?: "none"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.muted,
                 )
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
+            }
+            if (!canSave) {
+                Text(
+                    "Add a title or some text to save.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PzSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                PzPrimaryButton(
+                    text = "Save",
+                    onClick = { save() },
+                    modifier = Modifier.weight(1f),
+                    enabled = canSave,
+                )
+            }
+        }
+    }
 }
 
 private fun moodEmoji(mood: String): String = when (mood) {

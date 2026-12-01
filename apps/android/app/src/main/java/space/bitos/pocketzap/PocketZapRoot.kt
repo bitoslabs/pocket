@@ -73,6 +73,9 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     var quickAdd by remember { mutableStateOf(false) }
+    var quickAddType by remember { mutableStateOf<String?>(null) }
+    var budgetQuickAdd by remember { mutableStateOf(false) }
+    var journalQuickAdd by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
 
     LaunchedEffect(currentRoute) {
@@ -97,15 +100,29 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                     }
                 },
                 onAdd = {
-                    quickAdd = true
-                    selectedTab = "ledger"
-                    navController.navigate("ledger") {
+                    val target = when (selectedTab) {
+                        "budgets" -> "budgets"
+                        "journal" -> "journal"
+                        else -> "ledger"
+                    }
+                    when (target) {
+                        "budgets" -> budgetQuickAdd = true
+                        "journal" -> journalQuickAdd = true
+                        else -> quickAdd = true
+                    }
+                    selectedTab = target
+                    navController.navigate(target) {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
                         }
                         launchSingleTop = true
                         restoreState = true
                     }
+                },
+                addLabel = when (selectedTab) {
+                    "budgets" -> "Add budget"
+                    "journal" -> "Add journal entry"
+                    else -> "Add transaction"
                 },
             )
         },
@@ -118,7 +135,20 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
             composable("dashboard") {
                 DashboardScreen(
                     onNavigate = { route ->
+                        if (route == "journal") journalQuickAdd = true
                         navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onNewTransaction = { type ->
+                        quickAddType = type
+                        quickAdd = true
+                        selectedTab = "ledger"
+                        navController.navigate("ledger") {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
                             }
@@ -131,11 +161,25 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
             composable("ledger") {
                 TransactionsScreen(
                     openCreate = quickAdd,
-                    onConsumed = { quickAdd = false },
+                    initialCreateType = quickAddType,
+                    onConsumed = {
+                        quickAdd = false
+                        quickAddType = null
+                    },
                 )
             }
-            composable("journal") { JournalScreen() }
-            composable("budgets") { BudgetsScreen() }
+            composable("journal") {
+                JournalScreen(
+                    openCreate = journalQuickAdd,
+                    onConsumed = { journalQuickAdd = false },
+                )
+            }
+            composable("budgets") {
+                BudgetsScreen(
+                    openCreate = budgetQuickAdd,
+                    onConsumed = { budgetQuickAdd = false },
+                )
+            }
             composable("settings") { SettingsScreen(onLoggedOut = onLoggedOut) }
         }
     }
@@ -147,6 +191,7 @@ private fun PocketZapBottomBar(
     selectedRoute: String?,
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
+    addLabel: String,
 ) {
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     Box(modifier = Modifier.fillMaxWidth()) {
@@ -154,7 +199,6 @@ private fun PocketZapBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 28.dp)
-                .shadow(18.dp, shape)
                 .background(PzColors.surface, shape)
                 .border(1.dp, PzColors.borderSoft, shape)
                 .navigationBarsPadding()
@@ -200,9 +244,9 @@ private fun PocketZapBottomBar(
                 containerColor = PzColors.accent,
                 contentColor = Color.White,
                 shape = CircleShape,
-                elevation = FloatingActionButtonDefaults.elevation(6.dp),
+                elevation = FloatingActionButtonDefaults.elevation(0.dp),
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add transaction")
+                Icon(Icons.Filled.Add, contentDescription = addLabel)
             }
         }
     }

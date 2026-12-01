@@ -86,6 +86,7 @@ import space.bitos.pocketzap.core.ui.txTypeLabel
 @Composable
 fun TransactionsScreen(
     openCreate: Boolean = false,
+    initialCreateType: String? = null,
     onConsumed: () -> Unit = {},
     viewModel: TransactionsViewModel = viewModel(),
 ) {
@@ -237,6 +238,7 @@ fun TransactionsScreen(
     if (showEditor) {
         TransactionEditorSheet(
             initial = editing,
+            initialType = if (editing == null) initialCreateType else null,
             accounts = state.accounts,
             assets = state.assets,
             categories = state.categories,
@@ -340,13 +342,16 @@ private fun signFor(tx: Transaction): String = when (tx.type) {
 @Composable
 private fun TransactionEditorSheet(
     initial: Transaction?,
+    initialType: String?,
     accounts: List<LedgerAccount>,
     assets: List<InvestmentAsset>,
     categories: List<Category>,
     onDismiss: () -> Unit,
     onSave: (Transaction) -> Unit,
 ) {
-    var type by remember(initial?.id) { mutableStateOf(initial?.type ?: TxTypes.EXPENSE) }
+    var type by remember(initial?.id) {
+        mutableStateOf(initial?.type ?: initialType ?: TxTypes.EXPENSE)
+    }
     var amount by remember(initial?.id) { mutableStateOf(initial?.amount?.toString() ?: "") }
     var description by remember(initial?.id) { mutableStateOf(initial?.description ?: "") }
     var accountId by remember(initial?.id) {

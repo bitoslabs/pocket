@@ -47,6 +47,5 @@ public struct PocketZapHeroCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: PocketZapTheme.heroRadius, style: .continuous)
                     .strokeBorder(.white.opacity(0.16), lineWidth: PocketZapTheme.hairline)
             )
-            .shadow(color: PocketZapTheme.heroShadow, radius: 26, x: 0, y: 14)
     }
 }

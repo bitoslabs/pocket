@@ -75,12 +75,10 @@ fun PzCard(
 ) {
     val shape = PzShapes.card
     val compact = LocalPocketZapCompact.current
-    val elevation = if (LocalPocketZapPalette.current.dark) 14.dp else 8.dp
     CompositionLocalProvider(LocalContentColor provides PzColors.text) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .shadow(elevation = elevation, shape = shape)
                 .clip(shape)
                 .background(PzGradients.card)
                 .border(1.dp, PzColors.borderSoft, shape)
@@ -100,12 +98,10 @@ fun PzHeroCard(
 ) {
     val shape = PzShapes.hero
     val compact = LocalPocketZapCompact.current
-    val elevation = if (LocalPocketZapPalette.current.dark) 20.dp else 12.dp
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .shadow(elevation = elevation, shape = shape)
                 .clip(shape)
                 .background(PzGradients.hero)
                 .border(1.dp, Color.White.copy(alpha = 0.16f), shape),

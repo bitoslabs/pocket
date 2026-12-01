@@ -97,7 +97,6 @@ public struct TransactionsView: View {
                     .frame(width: 38, height: 38)
                     .background(PocketZapTheme.accentGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shadow(color: PocketZapTheme.heroShadow, radius: 10, x: 0, y: 4)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()

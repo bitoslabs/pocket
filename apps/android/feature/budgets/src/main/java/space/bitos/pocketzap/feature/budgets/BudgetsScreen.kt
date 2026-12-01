@@ -7,29 +7,38 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -62,6 +72,7 @@ import space.bitos.pocketzap.core.ui.PzKeyValueRow
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzProgressBar
+import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.PzSectionTitle
 import space.bitos.pocketzap.core.ui.budgetHealthColor
 import space.bitos.pocketzap.core.ui.budgetHealthLabel
@@ -70,7 +81,11 @@ import space.bitos.pocketzap.core.ui.formatDate
 import space.bitos.pocketzap.core.ui.txTypeLabel
 
 @Composable
-fun BudgetsScreen(viewModel: BudgetsViewModel = viewModel()) {
+fun BudgetsScreen(
+    openCreate: Boolean = false,
+    onConsumed: () -> Unit = {},
+    viewModel: BudgetsViewModel = viewModel(),
+) {
     val state = viewModel.state
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showBudgetEditor by remember { mutableStateOf(false) }
@@ -79,25 +94,31 @@ fun BudgetsScreen(viewModel: BudgetsViewModel = viewModel()) {
     var editingRecurring by remember { mutableStateOf<RecurringRule?>(null) }
     var pendingBudgetDelete by remember { mutableStateOf<Budget?>(null) }
     var pendingRecurringDelete by remember { mutableStateOf<RecurringRule?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.message) {
+        state.message?.let { message ->
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+            viewModel.clearMessage()
+        }
+    }
+
+    LaunchedEffect(openCreate) {
+        if (openCreate) {
+            if (tab == 0) {
+                editingBudget = null
+                showBudgetEditor = true
+            } else {
+                editingRecurring = null
+                showRecurringEditor = true
+            }
+            onConsumed()
+        }
+    }
 
     Scaffold(
         containerColor = PzColors.bg,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (tab == 0) {
-                        editingBudget = null
-                        showBudgetEditor = true
-                    } else {
-                        editingRecurring = null
-                        showRecurringEditor = true
-                    }
-                },
-                containerColor = PzColors.accent,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add", tint = PzColors.text)
-            }
-        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -105,23 +126,39 @@ fun BudgetsScreen(viewModel: BudgetsViewModel = viewModel()) {
                 start = PocketZapSpacing.base.dp,
                 end = PocketZapSpacing.base.dp,
                 top = PocketZapSpacing.lg.dp,
-                bottom = 96.dp,
+                bottom = 28.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
             item {
-                Column {
-                    Text(
-                        "Budgets",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = PzColors.text,
-                    )
-                    Text(
-                        "Track spending limits and recurring rules.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PzColors.muted,
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Budgets",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.text,
+                        )
+                        Text(
+                            "Track spending limits and recurring rules.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PzColors.muted,
+                        )
+                    }
+                    TextButton(onClick = {
+                        if (tab == 0) {
+                            editingBudget = null
+                            showBudgetEditor = true
+                        } else {
+                            editingRecurring = null
+                            showRecurringEditor = true
+                        }
+                    }) {
+                        Text(if (tab == 0) "New budget" else "New rule", color = PzColors.accent)
+                    }
                 }
             }
 
@@ -136,23 +173,6 @@ fun BudgetsScreen(viewModel: BudgetsViewModel = viewModel()) {
             state.error?.let { message ->
                 item { PzBanner(message = message, isError = true) }
             }
-            state.message?.let { message ->
-                item {
-                    PzCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(message, style = MaterialTheme.typography.bodySmall, color = PzColors.income)
-                            TextButton(onClick = viewModel::clearMessage) {
-                                Text("Dismiss", color = PzColors.accent)
-                            }
-                        }
-                    }
-                }
-            }
-
             item {
                 TabRow(
                     selectedTabIndex = tab,
@@ -290,7 +310,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel = viewModel()) {
     }
 
     if (showBudgetEditor) {
-        BudgetEditorDialog(
+        BudgetEditorSheet(
             initial = editingBudget,
             categories = state.categories,
             onDismiss = {
@@ -306,7 +326,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel = viewModel()) {
     }
 
     if (showRecurringEditor) {
-        RecurringEditorDialog(
+        RecurringEditorSheet(
             initial = editingRecurring,
             categories = state.categories,
             onDismiss = {
@@ -456,8 +476,9 @@ private fun BudgetCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BudgetEditorDialog(
+private fun BudgetEditorSheet(
     initial: Budget?,
     categories: List<Category>,
     onDismiss: () -> Unit,
@@ -478,78 +499,130 @@ private fun BudgetEditorDialog(
     }
     var rollover by remember(initial?.id) { mutableStateOf(initial?.rollover ?: false) }
     var active by remember(initial?.id) { mutableStateOf(initial?.isActive ?: true) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val categoryOptions = categories.map { it.id to it.name }
+    val parsedAmount = amount.toDoubleOrNull() ?: 0.0
+    val canSave = name.isNotBlank() && parsedAmount > 0 && categoryId.isNotBlank()
 
-    AlertDialog(
+    fun save() {
+        val now = System.currentTimeMillis()
+        onSave(
+            Budget(
+                id = initial?.id ?: newRecordId("budget"),
+                owner = initial?.owner ?: "",
+                name = name.trim(),
+                categoryId = categoryId,
+                amount = parsedAmount,
+                period = period,
+                startDate = initial?.startDate?.takeIf { it > 0 } ?: now,
+                endDate = initial?.endDate,
+                alertThreshold = (threshold.toDoubleOrNull() ?: 0.7).coerceIn(0.0, 1.0),
+                rollover = rollover,
+                isActive = active,
+                createdAt = initial?.createdAt ?: now,
+                updatedAt = now,
+            ),
+        )
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New budget" else "Edit budget") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        scrimColor = Color.Black.copy(alpha = 0.45f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                PzField(name, { name = it }, "Budget name")
-                PzDropdown(
-                    label = "Category",
-                    options = categoryOptions,
-                    selectedId = categoryId,
-                    onSelect = { categoryId = it },
-                )
-                PzField(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    label = "Amount",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                PzDropdown(
-                    label = "Period",
-                    options = BudgetPeriods.all.map {
-                        it to it.replaceFirstChar { c -> c.uppercase() }
-                    },
-                    selectedId = period,
-                    onSelect = { period = it },
-                )
-                PzField(
-                    value = threshold,
-                    onValueChange = { threshold = it },
-                    label = "Alert threshold (0.0 - 1.0)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                ToggleRow("Rollover", rollover) { rollover = it }
-                ToggleRow("Active", active) { active = it }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (initial == null) "New budget" else "Edit budget",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Set a monthly limit and an alert threshold.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val now = System.currentTimeMillis()
-                onSave(
-                    Budget(
-                        id = initial?.id ?: newRecordId("budget"),
-                        owner = initial?.owner ?: "",
-                        name = name.trim(),
-                        categoryId = categoryId,
-                        amount = amount.toDoubleOrNull() ?: 0.0,
-                        period = period,
-                        startDate = initial?.startDate?.takeIf { it > 0 } ?: now,
-                        endDate = initial?.endDate,
-                        alertThreshold = threshold.toDoubleOrNull() ?: 0.7,
-                        rollover = rollover,
-                        isActive = active,
-                        createdAt = initial?.createdAt ?: now,
-                        updatedAt = now,
-                    ),
+
+            PzField(name, { name = it }, "Budget name")
+            PzDropdown(
+                label = "Category",
+                options = categoryOptions,
+                selectedId = categoryId,
+                onSelect = { categoryId = it },
+            )
+            if (categories.isEmpty()) {
+                Text(
+                    "Create a category in Settings → Categories before adding a budget.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.zap,
                 )
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
+            }
+            PzField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = "Amount",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            PzDropdown(
+                label = "Period",
+                options = BudgetPeriods.all.map {
+                    it to it.replaceFirstChar { c -> c.uppercase() }
+                },
+                selectedId = period,
+                onSelect = { period = it },
+            )
+            PzField(
+                value = threshold,
+                onValueChange = { threshold = it },
+                label = "Alert threshold (0.0 - 1.0)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            ToggleRow("Rollover unused budget", rollover) { rollover = it }
+            ToggleRow("Active", active) { active = it }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PzSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                PzPrimaryButton(
+                    text = "Save",
+                    onClick = { save() },
+                    modifier = Modifier.weight(1f),
+                    enabled = canSave,
+                )
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RecurringEditorDialog(
+private fun RecurringEditorSheet(
     initial: RecurringRule?,
     categories: List<Category>,
     onDismiss: () -> Unit,
@@ -566,89 +639,135 @@ private fun RecurringEditorDialog(
     var interval by remember(initial?.id) { mutableStateOf((initial?.interval ?: 1).toString()) }
     var count by remember(initial?.id) { mutableStateOf(initial?.count?.toString() ?: "") }
     var active by remember(initial?.id) { mutableStateOf(initial?.isActive ?: true) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    AlertDialog(
+    val parsedAmount = amount.toDoubleOrNull() ?: 0.0
+    val intervalValue = interval.toIntOrNull() ?: 0
+    val canSave = name.isNotBlank() && parsedAmount > 0 && intervalValue >= 1
+
+    fun save() {
+        val now = System.currentTimeMillis()
+        onSave(
+            RecurringRule(
+                id = initial?.id ?: newRecordId("recurring"),
+                owner = initial?.owner ?: "",
+                name = name.trim(),
+                description = description.trim(),
+                amount = parsedAmount,
+                type = type,
+                categoryId = categoryId.ifBlank { null },
+                frequency = frequency,
+                interval = intervalValue.coerceAtLeast(1),
+                startDate = initial?.startDate?.takeIf { it > 0 } ?: now,
+                endDate = initial?.endDate,
+                count = count.toIntOrNull(),
+                isActive = active,
+                lastGenerated = initial?.lastGenerated,
+                nextDue = initial?.nextDue ?: 0L,
+                generatedCount = initial?.generatedCount ?: 0,
+                createdAt = initial?.createdAt ?: now,
+                updatedAt = now,
+            ),
+        )
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New recurring rule" else "Edit recurring rule") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        scrimColor = Color.Black.copy(alpha = 0.45f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                PzField(name, { name = it }, "Name")
-                PzField(description, { description = it }, "Description")
-                PzField(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    label = "Amount",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                PzDropdown(
-                    label = "Type",
-                    options = listOf(TxTypes.EXPENSE to "Expense", TxTypes.INCOME to "Income"),
-                    selectedId = type,
-                    onSelect = { type = it },
-                )
-                PzDropdown(
-                    label = "Category",
-                    options = listOf("" to "None") + categories.map { it.id to it.name },
-                    selectedId = categoryId,
-                    onSelect = { categoryId = it },
-                )
-                PzDropdown(
-                    label = "Frequency",
-                    options = RecurringFrequencies.all.map {
-                        it to it.replaceFirstChar { c -> c.uppercase() }
-                    },
-                    selectedId = frequency,
-                    onSelect = { frequency = it },
-                )
-                PzField(
-                    value = interval,
-                    onValueChange = { interval = it },
-                    label = "Every N periods",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                PzField(
-                    value = count,
-                    onValueChange = { count = it },
-                    label = "Occurrences (optional)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                ToggleRow("Active", active) { active = it }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (initial == null) "New recurring rule" else "Edit recurring rule",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Schedule rent, salary or other repeating entries.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val now = System.currentTimeMillis()
-                onSave(
-                    RecurringRule(
-                        id = initial?.id ?: newRecordId("recurring"),
-                        owner = initial?.owner ?: "",
-                        name = name.trim(),
-                        description = description.trim(),
-                        amount = amount.toDoubleOrNull() ?: 0.0,
-                        type = type,
-                        categoryId = categoryId.ifBlank { null },
-                        frequency = frequency,
-                        interval = interval.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                        startDate = initial?.startDate?.takeIf { it > 0 } ?: now,
-                        endDate = initial?.endDate,
-                        count = count.toIntOrNull(),
-                        isActive = active,
-                        lastGenerated = initial?.lastGenerated,
-                        nextDue = initial?.nextDue ?: 0L,
-                        generatedCount = initial?.generatedCount ?: 0,
-                        createdAt = initial?.createdAt ?: now,
-                        updatedAt = now,
-                    ),
+
+            PzField(name, { name = it }, "Name")
+            PzField(description, { description = it }, "Description (optional)")
+            PzField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = "Amount",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            PzDropdown(
+                label = "Type",
+                options = listOf(TxTypes.EXPENSE to "Expense", TxTypes.INCOME to "Income"),
+                selectedId = type,
+                onSelect = { type = it },
+            )
+            PzDropdown(
+                label = "Category",
+                options = listOf("" to "None") + categories.map { it.id to it.name },
+                selectedId = categoryId,
+                onSelect = { categoryId = it },
+            )
+            PzDropdown(
+                label = "Frequency",
+                options = RecurringFrequencies.all.map {
+                    it to it.replaceFirstChar { c -> c.uppercase() }
+                },
+                selectedId = frequency,
+                onSelect = { frequency = it },
+            )
+            PzField(
+                value = interval,
+                onValueChange = { interval = it.filter { c -> c.isDigit() } },
+                label = "Every N periods",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            PzField(
+                value = count,
+                onValueChange = { count = it.filter { c -> c.isDigit() } },
+                label = "Occurrences (optional)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            ToggleRow("Active", active) { active = it }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PzSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
                 )
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
+                PzPrimaryButton(
+                    text = "Save",
+                    onClick = { save() },
+                    modifier = Modifier.weight(1f),
+                    enabled = canSave,
+                )
+            }
+        }
+    }
 }
 
 @Composable

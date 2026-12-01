@@ -111,6 +111,7 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
     onNavigate: (String) -> Unit = {},
+    onNewTransaction: (String) -> Unit = {},
     viewModel: DashboardViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -177,7 +178,7 @@ fun DashboardScreen(
 
             item { BalanceHero(snapshot) }
 
-            item { QuickActions(onNavigate) }
+            item { QuickActions(onNavigate, onNewTransaction) }
 
             item { WeeklySpendingCard(state.trend) }
 
@@ -263,7 +264,6 @@ private fun DashboardHeader(
             Box(
                 modifier = Modifier
                     .size(42.dp)
-                    .shadow(10.dp, RoundedCornerShape(13.dp))
                     .clip(RoundedCornerShape(13.dp))
                     .background(PzGradients.accent),
                 contentAlignment = Alignment.Center,
@@ -671,7 +671,10 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
 }
 
 @Composable
-private fun QuickActions(onNavigate: (String) -> Unit) {
+private fun QuickActions(
+    onNavigate: (String) -> Unit,
+    onNewTransaction: (String) -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
@@ -681,13 +684,13 @@ private fun QuickActions(onNavigate: (String) -> Unit) {
             icon = Icons.Filled.ArrowUpward,
             tint = PzColors.expense,
             modifier = Modifier.weight(1f),
-        ) { onNavigate("ledger") }
+        ) { onNewTransaction("expense") }
         PzQuickAction(
             title = "Income",
             icon = Icons.Filled.ArrowDownward,
             tint = PzColors.income,
             modifier = Modifier.weight(1f),
-        ) { onNavigate("ledger") }
+        ) { onNewTransaction("income") }
         PzQuickAction(
             title = "Journal",
             icon = Icons.Filled.EditNote,

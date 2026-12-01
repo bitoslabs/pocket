@@ -471,22 +471,11 @@ fn pz_gap() -> f32 {
 fn pz_card_frame() -> egui::Frame {
     let palette = pz();
     let padding = if palette.compact { 12 } else { 16 };
-    let shadow = if palette.dark {
-        Color32::from_rgba_premultiplied(0, 0, 0, 90)
-    } else {
-        Color32::from_rgba_premultiplied(27, 22, 48, 26)
-    };
     egui::Frame::NONE
         .fill(palette.surface)
         .stroke(egui::Stroke::new(1.0_f32, palette.border_soft))
         .corner_radius(egui::CornerRadius::same(18))
         .inner_margin(egui::Margin::same(padding))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 10],
-            blur: 28,
-            spread: 0,
-            color: shadow,
-        })
 }
 
 fn pz_chip(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
@@ -2402,12 +2391,6 @@ impl DesktopApp {
             .stroke(egui::Stroke::new(1.0_f32, pz().accent.gamma_multiply(0.65)))
             .corner_radius(egui::CornerRadius::same(20))
             .inner_margin(egui::Margin::same(20))
-            .shadow(egui::epaint::Shadow {
-                offset: [0, 14],
-                blur: 32,
-                spread: 0,
-                color: pz().accent.gamma_multiply(0.35),
-            })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {

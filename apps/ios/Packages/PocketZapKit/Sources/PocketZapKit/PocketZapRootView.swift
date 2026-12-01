@@ -259,7 +259,6 @@ private struct PocketZapBottomBar: View {
                     style: .continuous
                 )
                 .fill(PocketZapColors.surface)
-                .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: -6)
                 .ignoresSafeArea(edges: .bottom)
             }
             .overlay(alignment: .top) {
@@ -312,7 +311,6 @@ private struct PocketZapBottomBar: View {
                     .frame(width: 54, height: 54)
                     .background(PocketZapTheme.accentGradient)
                     .clipShape(Circle())
-                    .shadow(color: PocketZapColors.accent.opacity(0.30), radius: 10, x: 0, y: 4)
             }
             .frame(width: 76)
         }

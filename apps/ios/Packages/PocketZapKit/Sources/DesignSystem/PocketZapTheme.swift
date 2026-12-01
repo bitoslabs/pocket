@@ -308,7 +308,6 @@ public extension View {
                 RoundedRectangle(cornerRadius: PocketZapTheme.cardRadius, style: .continuous)
                     .strokeBorder(PocketZapColors.borderSoft, lineWidth: PocketZapTheme.hairline)
             )
-            .shadow(color: PocketZapTheme.cardShadow, radius: 18, x: 0, y: 10)
     }
 
     /// Compact, raised surface for stat tiles and inline groups.

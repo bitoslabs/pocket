@@ -135,7 +135,6 @@ public struct DashboardView: View {
                     .foregroundStyle(.white)
             }
             .frame(width: 42, height: 42)
-            .shadow(color: PocketZapTheme.heroShadow, radius: 10, x: 0, y: 4)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(greeting)

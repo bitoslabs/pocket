@@ -9,6 +9,7 @@ import java.util.Calendar
 import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.rustbridge.Budget
 import space.bitos.pocketzap.core.rustbridge.BudgetProgress
+import space.bitos.pocketzap.core.rustbridge.CategorySpending
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
@@ -23,6 +24,7 @@ data class DashboardUiState(
     val recentTransactions: List<Transaction> = emptyList(),
     val budgetAlerts: List<BudgetProgress> = emptyList(),
     val budgets: List<Budget> = emptyList(),
+    val spending: List<CategorySpending> = emptyList(),
 )
 
 class DashboardViewModel : ViewModel() {
@@ -54,6 +56,7 @@ class DashboardViewModel : ViewModel() {
                 val recent = repository.transactions(limit = 6)
                 val alerts = repository.budgetAlerts()
                 val budgets = repository.budgets()
+                val spending = repository.spendingByCategory(30)
 
                 state = DashboardUiState(
                     loading = false,
@@ -64,6 +67,7 @@ class DashboardViewModel : ViewModel() {
                     recentTransactions = recent,
                     budgetAlerts = alerts,
                     budgets = budgets,
+                    spending = spending,
                 )
             } catch (t: Throwable) {
                 state = state.copy(

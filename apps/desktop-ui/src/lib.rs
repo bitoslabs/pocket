@@ -19,7 +19,8 @@ use pocketzap_domain::{
     LedgerAccount, RecurringFrequency, RecurringRule, Transaction, TxType,
 };
 use pocketzap_ffi::{
-    ContractError, CoreConfig, DashboardSnapshot, JournalFilter, PocketZapCore, RecurringStats,
+    CategorySpending, ContractError, CoreConfig, DashboardSnapshot, JournalFilter, PocketZapCore,
+    RecurringStats,
     SyncStatus, TransactionFilter, TransactionStats,
 };
 
@@ -542,6 +543,7 @@ struct DesktopApp {
     recurring_stats: Option<RecurringStats>,
     dashboard: Option<DashboardSnapshot>,
     stats: Option<TransactionStats>,
+    spending: Vec<CategorySpending>,
     sync: Option<SyncStatus>,
     relays: Vec<String>,
     relay_statuses: Vec<(String, bool, String)>,
@@ -599,6 +601,7 @@ impl DesktopApp {
             recurring_stats: None,
             dashboard: None,
             stats: None,
+            spending: Vec::new(),
             sync: None,
             relays: Vec::new(),
             relay_statuses: Vec::new(),
@@ -799,6 +802,10 @@ impl DesktopApp {
         let alerts = self.core.budget_alerts(now);
         if let Some(value) = self.capture(alerts) {
             self.budget_alerts = value;
+        }
+        let spending = self.core.spending_by_category(30, now);
+        if let Some(value) = self.capture(spending) {
+            self.spending = value;
         }
     }
 
@@ -1538,6 +1545,24 @@ impl DesktopApp {
                         ui.end_row();
                     }
                 });
+
+            ui.add_space(8.0);
+            ui.heading("Spending by category (30 days)");
+            if self.spending.is_empty() {
+                ui.label("No spending in the last 30 days");
+            } else {
+                for item in self.spending.iter().take(6) {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{} {}", item.icon, item.name));
+                        ui.monospace(format!("{:.2}", item.amount));
+                        ui.weak(format!("{:.0}%", item.percentage));
+                    });
+                    ui.add(
+                        egui::ProgressBar::new((item.percentage / 100.0) as f32)
+                            .desired_width(320.0),
+                    );
+                }
+            }
 
             ui.add_space(8.0);
             ui.heading("Asset positions");

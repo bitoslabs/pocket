@@ -31,6 +31,7 @@ import java.util.Date
 import java.util.Locale
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.BudgetProgress
+import space.bitos.pocketzap.core.rustbridge.CategorySpending
 import space.bitos.pocketzap.core.rustbridge.PeriodTotals
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.Transaction
@@ -150,6 +151,10 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
             }
 
             item { PeriodTotalsCard(snapshot.periodTotals) }
+
+            if (state.spending.isNotEmpty()) {
+                item { SpendingCard(state.spending) }
+            }
 
             item {
                 PzCard {
@@ -361,3 +366,45 @@ private fun displayAmount(tx: Transaction): String {
     }
     return "$sign${formatAmount(tx.amount, tx.unit)} ${tx.unit}"
 }
+
+
+@Composable
+private fun SpendingCard(spending: List<CategorySpending>) {
+    PzCard {
+        PzSectionTitle("Spending by category", actionLabel = null)
+        Text(
+            "Last 30 days",
+            style = MaterialTheme.typography.labelSmall,
+            color = PzColors.muted,
+        )
+        spending.take(6).forEach { item ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${item.icon} ${item.name}",
+                        modifier = Modifier.weight(1f),
+                        color = PzColors.text,
+                    )
+                    Text(
+                        formatAmount(item.amount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.text2,
+                    )
+                    Text(
+                        "${item.percentage.toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                PzProgressBar(
+                    progress = (item.percentage / 100.0).toFloat(),
+                    color = categoryColor(item.color),
+                )
+            }
+        }
+    }
+}
+
+private fun categoryColor(hex: String): Color =
+    runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(PzColors.accent)

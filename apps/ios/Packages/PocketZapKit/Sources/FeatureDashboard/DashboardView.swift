@@ -25,6 +25,10 @@ public struct DashboardView: View {
                 balanceCard
                 totalsCard
 
+                if !model.spendingByCategory.isEmpty {
+                    spendingCard
+                }
+
                 if !(model.dashboard?.assetPositions.isEmpty ?? true) {
                     assetPositionsCard
                 }
@@ -329,5 +333,60 @@ public struct DashboardView: View {
 
     private func healthTitle(_ progress: BudgetProgressDTO) -> String {
         progress.healthValue?.title ?? progress.health
+    }
+
+    // MARK: - Spending by category
+
+    private var spendingCard: some View {
+        PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+                PocketZapSectionHeader("Spending by category", subtitle: "Last 30 days")
+                ForEach(Array(model.spendingByCategory.prefix(6))) { item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: PocketZapSpacing.sm) {
+                            Text("\(item.icon) \(item.name)")
+                                .foregroundStyle(PocketZapColors.text)
+                            Spacer(minLength: 8)
+                            Text(PocketZapFormat.number(item.amount, decimals: 0))
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(PocketZapColors.text2)
+                            Text(String(format: "%.0f%%", item.percentage))
+                                .font(.caption2)
+                                .foregroundStyle(PocketZapColors.muted)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(PocketZapColors.surface2)
+                                Capsule()
+                                    .fill(categoryColor(item.color))
+                                    .frame(width: max(4, geometry.size.width * fraction(item.percentage)))
+                            }
+                        }
+                        .frame(height: 8)
+                    }
+                }
+            }
+        }
+    }
+
+    private func fraction(_ percentage: Double) -> CGFloat {
+        CGFloat(min(max(percentage / 100.0, 0), 1))
+    }
+
+    private func categoryColor(_ hex: String) -> Color {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") {
+            value.removeFirst()
+        }
+        guard value.count == 6, let rgb = UInt64(value, radix: 16) else {
+            return PocketZapColors.accent
+        }
+        return Color(
+            red: Double((rgb >> 16) & 0xFF) / 255.0,
+            green: Double((rgb >> 8) & 0xFF) / 255.0,
+            blue: Double(rgb & 0xFF) / 255.0
+        )
     }
 }

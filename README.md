@@ -67,3 +67,28 @@ Create a modern, premium Nostr Zap Journal web application using pure HTML, CSS,
 - CSS Grid/Flexbox for layouts
 - CSS Variables for theming
 - No runtime dependencies except VanJS (vendored in `js/vendor/van.js`, MIT) for reactive UI; no build step
+
+---
+
+## Monorepo (web + native apps + shared Rust core)
+
+| Path | What it is |
+| :--- | :--- |
+| `apps/web/` | Production zero-build PWA (the reference implementation, 100% features) |
+| `rust-core/` | Shared Rust engine: domain/ledger, SQLite WAL, Outbox + LWW sync, real BIP-340 Schnorr, NIP-04/NIP-44, live relay pool, BTC price, FFI |
+| `apps/ios/` + `apps/macos/` | Shared SwiftUI `PocketZapKit` screens over the Rust core |
+| `apps/android/` | Jetpack Compose feature modules over the Rust core (JNA) |
+| `apps/windows/` + `apps/linux/` | egui desktop app over the Rust core |
+| `shared-resources/` | Canonical icons, fonts, i18n (`en`/`th`/`lo`), design tokens |
+
+All native apps call one stable JSON contract over the C ABI
+(`pocketzap_invoke`). See `docs/native-ffi-contract.md` for every method and
+record shape, and `docs/rust-contract.md` for the engine internals.
+
+```sh
+make test-all       # web tests + Rust tests + clippy + i18n + layer boundaries
+make check-desktop  # cargo check Windows & Linux shells
+make build-apple    # build PocketZapCoreFFI.xcframework
+make build-android  # cross-compile libpocketzap_ffi.so
+make build-desktop  # host native library
+```

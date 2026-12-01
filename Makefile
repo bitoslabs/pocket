@@ -45,8 +45,8 @@ check-macos:
 	cd apps/macos && swift build
 
 check-desktop:
-	$(CARGO_BIN) check --manifest-path apps/windows/Cargo.toml
-	$(CARGO_BIN) check --manifest-path apps/linux/Cargo.toml
+	CARGO_TARGET_DIR=$(CURDIR)/.desktop-target $(CARGO_BIN) check --manifest-path apps/windows/Cargo.toml
+	CARGO_TARGET_DIR=$(CURDIR)/.desktop-target $(CARGO_BIN) check --manifest-path apps/linux/Cargo.toml
 
 sync-i18n:
 	node scripts/sync-i18n.mjs --check

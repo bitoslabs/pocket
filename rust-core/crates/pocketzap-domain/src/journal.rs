@@ -21,6 +21,7 @@ pub enum JournalMood {
 #[serde(rename_all = "camelCase")]
 pub struct JournalEntry {
     pub id: String,
+    #[serde(default)]
     pub owner: String,
     pub title: String,
     pub text: String,
@@ -36,9 +37,10 @@ pub struct JournalEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_id: Option<String>,
     /// Unix timestamp in seconds (matching Nostr `created_at`).
-    #[serde(alias = "created_at")]
+    #[serde(alias = "created_at", default)]
     pub created_at: i64,
     /// Last-write-wins merge timestamp in milliseconds.
+    #[serde(default)]
     pub updated_at: i64,
 }
 

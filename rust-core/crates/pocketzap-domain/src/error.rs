@@ -10,7 +10,10 @@ pub enum DomainError {
     #[error("cross-currency transfer is not allowed ({from} -> {to})")]
     CrossCurrencyTransfer { from: String, to: String },
     #[error("insufficient asset quantity: requested {requested}, available {available}")]
-    InsufficientAssetQuantity { requested: String, available: String },
+    InsufficientAssetQuantity {
+        requested: String,
+        available: String,
+    },
     #[error("record not found: {0}")]
     NotFound(String),
     #[error("invalid nostr d-tag: {0}")]

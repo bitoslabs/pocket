@@ -1,0 +1,365 @@
+package space.bitos.pocketzap.feature.journal
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
+import space.bitos.pocketzap.core.rustbridge.JournalEntry
+import space.bitos.pocketzap.core.rustbridge.JournalMoods
+import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.PzBanner
+import space.bitos.pocketzap.core.ui.PzCard
+import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzDivider
+import space.bitos.pocketzap.core.ui.PzDropdown
+import space.bitos.pocketzap.core.ui.PzEmpty
+import space.bitos.pocketzap.core.ui.PzField
+import space.bitos.pocketzap.core.ui.PzLoading
+import space.bitos.pocketzap.core.ui.PzPrimaryButton
+import space.bitos.pocketzap.core.ui.formatJournalDate
+
+@Composable
+fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
+    val state = viewModel.state
+    var showEditor by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<JournalEntry?>(null) }
+    var pendingDelete by remember { mutableStateOf<JournalEntry?>(null) }
+    val visible = viewModel.visibleEntries()
+
+    Scaffold(
+        containerColor = PzColors.bg,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    editing = null
+                    showEditor = true
+                },
+                containerColor = PzColors.accent,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "New journal entry", tint = PzColors.text)
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(
+                start = PocketZapSpacing.base.dp,
+                end = PocketZapSpacing.base.dp,
+                top = PocketZapSpacing.lg.dp,
+                bottom = 96.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+        ) {
+            item {
+                Column {
+                    Text(
+                        "Journal",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Private entries, local first and encrypted on sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+            }
+
+            if (!state.coreAvailable) {
+                item {
+                    PzBanner(
+                        message = "Rust core not bundled. Journal entries are unavailable until " +
+                            "libpocketzap_ffi.so is packaged.",
+                    )
+                }
+            }
+            state.error?.let { message ->
+                item { PzBanner(message = message, isError = true) }
+            }
+            state.message?.let { message ->
+                item {
+                    PzCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(message, style = MaterialTheme.typography.bodySmall, color = PzColors.income)
+                            TextButton(onClick = viewModel::clearMessage) {
+                                Text("Dismiss", color = PzColors.accent)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                PzField(
+                    value = state.query,
+                    onValueChange = viewModel::setQuery,
+                    label = "Search entries, titles and tags",
+                )
+            }
+
+            if (state.tags.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = state.filterTag == null,
+                            onClick = { viewModel.setFilterTag(null) },
+                            label = { Text("All tags") },
+                        )
+                        state.tags.entries.sortedByDescending { it.value }.forEach { (tag, count) ->
+                            FilterChip(
+                                selected = state.filterTag == tag,
+                                onClick = { viewModel.setFilterTag(tag) },
+                                label = { Text("#$tag ($count)") },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.loading) {
+                item { PzLoading() }
+            } else if (visible.isEmpty()) {
+                item {
+                    PzCard {
+                        PzEmpty(
+                            icon = Icons.Filled.Edit,
+                            title = "No journal entries",
+                            subtitle = "Use the + button to write your first private note.",
+                        )
+                    }
+                }
+            } else {
+                items(visible, key = { it.id }) { entry ->
+                    JournalEntryCard(
+                        entry = entry,
+                        onEdit = {
+                            editing = entry
+                            showEditor = true
+                        },
+                        onDelete = { pendingDelete = entry },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        JournalEditorDialog(
+            initial = editing,
+            onDismiss = {
+                showEditor = false
+                editing = null
+            },
+            onSave = { entry ->
+                viewModel.saveEntry(entry)
+                showEditor = false
+                editing = null
+            },
+        )
+    }
+
+    pendingDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete journal entry?") },
+            text = { Text("This cannot be undone locally.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteEntry(entry.id)
+                    pendingDelete = null
+                }) { Text("Delete", color = PzColors.expense) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun JournalEntryCard(
+    entry: JournalEntry,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val tags = entry.tags.ifEmpty { listOf(entry.tag).filter { it.isNotBlank() } }
+    PzCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    entry.title.ifBlank { "Untitled entry" },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.text,
+                )
+                Text(
+                    formatJournalDate(entry.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+            }
+            entry.mood?.let { mood ->
+                Text(
+                    "${moodEmoji(mood)} ${mood.replaceFirstChar { it.uppercase() }}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = PzColors.zap,
+                )
+            }
+        }
+        Text(entry.text, style = MaterialTheme.typography.bodyMedium, color = PzColors.text2)
+        if (tags.isNotEmpty()) {
+            Text(
+                tags.joinToString("  ") { "#$it" },
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.accent,
+            )
+        }
+        PzDivider()
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+            TextButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, contentDescription = null, tint = PzColors.accent)
+                Text(" Edit", color = PzColors.accent)
+            }
+            TextButton(onClick = onDelete) {
+                Icon(Icons.Filled.Delete, contentDescription = null, tint = PzColors.expense)
+                Text(" Delete", color = PzColors.expense)
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalEditorDialog(
+    initial: JournalEntry?,
+    onDismiss: () -> Unit,
+    onSave: (JournalEntry) -> Unit,
+) {
+    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
+    var text by remember(initial?.id) { mutableStateOf(initial?.text ?: "") }
+    var tagsText by remember(initial?.id) {
+        mutableStateOf(initial?.tags?.joinToString(", ") ?: initial?.tag.orEmpty())
+    }
+    var mood by remember(initial?.id) { mutableStateOf(initial?.mood ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "New journal entry" else "Edit journal entry") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            ) {
+                PzField(title, { title = it }, "Title")
+                PzField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = "Text",
+                    singleLine = false,
+                    minLines = 5,
+                )
+                PzField(
+                    value = tagsText,
+                    onValueChange = { tagsText = it },
+                    label = "Tags (comma separated)",
+                )
+                PzDropdown(
+                    label = "Mood",
+                    options = listOf("" to "No mood") +
+                        JournalMoods.all.map {
+                            it to "${moodEmoji(it)} ${it.replaceFirstChar { c -> c.uppercase() }}"
+                        },
+                    selectedId = mood,
+                    onSelect = { mood = it },
+                )
+                if (initial != null) {
+                    Text(
+                        "Linked transaction: ${initial.linkedTransaction ?: "none"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val tags = tagsText.split(",")
+                    .map { it.trim().removePrefix("#").trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                val now = System.currentTimeMillis()
+                onSave(
+                    JournalEntry(
+                        id = initial?.id ?: newRecordId("journal"),
+                        owner = initial?.owner ?: "",
+                        title = title.trim(),
+                        text = text.trim(),
+                        tag = tags.firstOrNull() ?: "personal",
+                        tags = tags,
+                        mood = mood.takeIf { it.isNotBlank() },
+                        linkedTransaction = initial?.linkedTransaction,
+                        eventId = initial?.eventId,
+                        createdAt = initial?.createdAt?.takeIf { it > 0 } ?: (now / 1000),
+                        updatedAt = now,
+                    ),
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+private fun moodEmoji(mood: String): String = when (mood) {
+    JournalMoods.GREAT -> "😄"
+    JournalMoods.GOOD -> "🙂"
+    JournalMoods.NEUTRAL -> "😐"
+    JournalMoods.STRESSED -> "😣"
+    JournalMoods.REFLECTIVE -> "🤔"
+    else -> "📝"
+}

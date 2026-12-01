@@ -125,7 +125,9 @@ pub fn balances_by_currency(
                 .or(to)
                 .map(|a| a.currency.clone())
                 .unwrap_or_else(|| tx.unit.clone());
-            let to_cur = to.map(|a| a.currency.clone()).unwrap_or_else(|| from_cur.clone());
+            let to_cur = to
+                .map(|a| a.currency.clone())
+                .unwrap_or_else(|| from_cur.clone());
             add(&from_cur, -tx.amount);
             add(&to_cur, tx.amount);
             continue;

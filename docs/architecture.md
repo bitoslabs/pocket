@@ -254,3 +254,43 @@ They stub browser-only storage/encryption, so no build step or browser is requir
 - Guest data at rest is unencrypted until the account is connected (surfaced by a dismissible "Local mode" notice on Home and in Journal).
 - Tests stub storage and cover pure logic plus the sync merge/claim paths; there are no real IndexedDB, DOM, or end-to-end tests.
 - No build/lint tooling; the app ships as plain ES modules.
+
+## Native apps (`apps/ios`, `apps/macos`, `apps/android`, `apps/windows`, `apps/linux`)
+
+The native apps are thin presentation layers over the shared engine in
+`rust-core/`. No native app reimplements ledger math, validation, owner scoping,
+Outbox coalescing, LWW merge, or Nostr wire formats.
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ SwiftUI (iOS + macOS shared PocketZapKit)                    │
+│ Jetpack Compose (Android)   egui (Windows + Linux)           │
+└───────────────────────────┬──────────────────────────────────┘
+                            │  one JSON contract
+                 ┌──────────▼───────────┐
+                 │ pocketzap_invoke(...) │  C ABI v2 (dlopen / JNA / direct)
+                 └──────────┬───────────┘
+                            │
+                 ┌──────────▼───────────┐
+                 │ pocketzap-ffi        │  typed facade + JSON dispatcher
+                 │ pocketzap-sync       │  Outbox + LWW + guest claim
+                 │ pocketzap-nostr      │  Schnorr, NIP-04/44, relays, price
+                 │ pocketzap-storage    │  SQLite WAL
+                 │ pocketzap-domain     │  ledger rules + validation
+                 └──────────────────────┘
+```
+
+- **Apple:** `apps/ios/Packages/PocketZapKit` is shared by both iOS and macOS.
+  `RustBridge` loads `libpocketzap_ffi.dylib` at runtime and calls
+  `pocketzap_invoke`; `AppSecurity` stores `nsec` in the Keychain behind
+  Face ID / Touch ID.
+- **Android:** `:core:rust-bridge` loads `libpocketzap_ffi.so` through JNA and
+  calls the same JSON contract; `:core:security` stores the secret in the
+  Android Keystore behind `BiometricPrompt`.
+- **Desktop:** `apps/desktop-ui` is an egui app shared by the Windows and Linux
+  binaries. It links `pocketzap-ffi` directly and opens SQLite under the
+  platform data directory.
+
+Build the native core libraries with `make build-apple`, `make build-android`,
+and `make build-desktop`. The exact request/response API is documented in
+`docs/native-ffi-contract.md`.

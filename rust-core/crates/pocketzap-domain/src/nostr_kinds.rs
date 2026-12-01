@@ -43,8 +43,8 @@ pub fn parse_d_tag(d_tag: &str) -> Result<(SyncEntity, String), DomainError> {
     if prefix != D_TAG_PREFIX || id.trim().is_empty() {
         return Err(DomainError::InvalidDTag(d_tag.to_string()));
     }
-    let entity = SyncEntity::parse(entity_str)
-        .ok_or_else(|| DomainError::InvalidDTag(d_tag.to_string()))?;
+    let entity =
+        SyncEntity::parse(entity_str).ok_or_else(|| DomainError::InvalidDTag(d_tag.to_string()))?;
     Ok((entity, id.to_string()))
 }
 

@@ -5,11 +5,12 @@ use crate::transaction::TxType;
 
 const MS_PER_DAY: i64 = 86_400_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum RecurringFrequency {
     Daily,
     Weekly,
+    #[default]
     Monthly,
     Yearly,
 }
@@ -19,6 +20,7 @@ pub enum RecurringFrequency {
 #[serde(rename_all = "camelCase")]
 pub struct RecurringRule {
     pub id: String,
+    #[serde(default)]
     pub owner: String,
     pub name: String,
     #[serde(default)]
@@ -28,9 +30,11 @@ pub struct RecurringRule {
     pub tx_type: TxType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
+    #[serde(default)]
     pub frequency: RecurringFrequency,
     #[serde(default = "default_interval")]
     pub interval: u32,
+    #[serde(default)]
     pub start_date: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_date: Option<i64>,
@@ -46,10 +50,13 @@ pub struct RecurringRule {
     pub is_active: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_generated: Option<i64>,
+    #[serde(default)]
     pub next_due: i64,
     #[serde(default)]
     pub generated_count: u32,
+    #[serde(default)]
     pub created_at: i64,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
@@ -64,7 +71,9 @@ fn default_true() -> bool {
 impl RecurringRule {
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.name.trim().is_empty() {
-            return Err(DomainError::Validation("recurring rule name is required".into()));
+            return Err(DomainError::Validation(
+                "recurring rule name is required".into(),
+            ));
         }
         if !self.amount.is_finite() || self.amount <= 0.0 {
             return Err(DomainError::Validation(

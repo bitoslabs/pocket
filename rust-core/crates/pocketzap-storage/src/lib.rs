@@ -33,7 +33,11 @@ pub struct StoredRecord {
 /// Unified storage contract implemented by both SQLite WAL (production) and InMemory (tests).
 pub trait StoreRepository: Send + Sync {
     fn put_record(&self, record: StoredRecord) -> Result<(), StorageError>;
-    fn get_record(&self, entity: SyncEntity, id: &str) -> Result<Option<StoredRecord>, StorageError>;
+    fn get_record(
+        &self,
+        entity: SyncEntity,
+        id: &str,
+    ) -> Result<Option<StoredRecord>, StorageError>;
     fn delete_record(&self, entity: SyncEntity, id: &str) -> Result<(), StorageError>;
     fn list_records(
         &self,

@@ -3,9 +3,7 @@
 
 use std::sync::Arc;
 
-use pocketzap_domain::{
-    OutboxEntry, OutboxOp, OutboxState, SyncEntity, SyncEnvelope, GUEST_OWNER,
-};
+use pocketzap_domain::{OutboxEntry, OutboxOp, OutboxState, SyncEntity, SyncEnvelope, GUEST_OWNER};
 use pocketzap_storage::{StorageError, StoreRepository, StoredRecord};
 use serde_json::Value;
 use thiserror::Error;
@@ -57,9 +55,10 @@ impl SyncEngine {
     /// Enqueue a local mutation, coalescing any superseded entry for the same `(entity, entity_id, owner)`.
     pub fn enqueue(&self, m: EnqueueMutation<'_>) -> Result<OutboxEntry, SyncError> {
         let existing = self.store.list_outbox()?;
-        for stale in existing.into_iter().filter(|e| {
-            e.entity == m.entity && e.entity_id == m.entity_id && e.owner == m.owner
-        }) {
+        for stale in existing
+            .into_iter()
+            .filter(|e| e.entity == m.entity && e.entity_id == m.entity_id && e.owner == m.owner)
+        {
             self.store.delete_outbox(&stale.id)?;
         }
 
@@ -95,7 +94,11 @@ impl SyncEngine {
             .collect())
     }
 
-    pub fn mark_published(&self, mut entry: OutboxEntry, event_id: String) -> Result<(), SyncError> {
+    pub fn mark_published(
+        &self,
+        mut entry: OutboxEntry,
+        event_id: String,
+    ) -> Result<(), SyncError> {
         entry.state = OutboxState::Done;
         entry.last_error = None;
         entry.event_id = Some(event_id);
@@ -241,7 +244,12 @@ mod tests {
         let r1 = engine
             .merge_remote_envelope(
                 "pk_a",
-                SyncEnvelope::upsert(SyncEntity::Journal, "j1".into(), 200, json!({"title": "new"})),
+                SyncEnvelope::upsert(
+                    SyncEntity::Journal,
+                    "j1".into(),
+                    200,
+                    json!({"title": "new"}),
+                ),
             )
             .unwrap();
         assert_eq!(r1, MergeOutcome::AppliedUpsert);
@@ -250,7 +258,12 @@ mod tests {
         let r2 = engine
             .merge_remote_envelope(
                 "pk_a",
-                SyncEnvelope::upsert(SyncEntity::Journal, "j1".into(), 100, json!({"title": "old"})),
+                SyncEnvelope::upsert(
+                    SyncEntity::Journal,
+                    "j1".into(),
+                    100,
+                    json!({"title": "old"}),
+                ),
             )
             .unwrap();
         assert_eq!(r2, MergeOutcome::IgnoredStale);
@@ -263,6 +276,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(r3, MergeOutcome::AppliedDelete);
-        assert!(store.get_record(SyncEntity::Journal, "j1").unwrap().is_none());
+        assert!(store
+            .get_record(SyncEntity::Journal, "j1")
+            .unwrap()
+            .is_none());
     }
 }

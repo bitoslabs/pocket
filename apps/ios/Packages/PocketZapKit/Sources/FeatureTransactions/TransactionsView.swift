@@ -1,6 +1,703 @@
 import SwiftUI
+import DesignSystem
+import CoreUI
+import RustBridge
 
 public struct TransactionsView: View {
-    public init() {}
-    public var body: some View { Text("Transactions & Zaps").padding() }
+    private let model: AppModel
+
+    @State private var filter: TxType? = nil
+    @State private var searchText = ""
+    @State private var sheet: TxSheet?
+
+    public init(model: AppModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            header
+            filterBar
+            searchField
+            content
+        }
+        .background(PocketZapColors.bg)
+        .task { await model.bootstrap() }
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .create:
+                TransactionEditorView(model: model, existing: nil)
+            case .edit(let transaction):
+                TransactionEditorView(model: model, existing: transaction)
+            case .account:
+                AccountEditorView(model: model)
+            case .asset:
+                AssetEditorView(model: model)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ledger")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(PocketZapColors.text)
+                if let stats = model.stats {
+                    Text("\(stats.transactionCount) transactions · balance \(PocketZapFormat.amount(stats.balance, currency: model.primaryCurrency))")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+            Spacer()
+            Menu {
+                Button {
+                    sheet = .create
+                } label: {
+                    Label("New transaction", systemImage: "plus")
+                }
+                Button {
+                    sheet = .account
+                } label: {
+                    Label("New account", systemImage: "creditcard")
+                }
+                Button {
+                    sheet = .asset
+                } label: {
+                    Label("New asset", systemImage: "chart.line.uptrend.xyaxis")
+                }
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(PocketZapColors.accent)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+        .padding(PocketZapSpacing.base)
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PocketZapSpacing.sm) {
+                filterChip(title: "All", active: filter == nil) { filter = nil }
+                ForEach(TxType.allCases) { type in
+                    filterChip(title: type.title, active: filter == type) { filter = type }
+                }
+            }
+            .padding(.horizontal, PocketZapSpacing.base)
+        }
+        .padding(.bottom, PocketZapSpacing.sm)
+    }
+
+    private func filterChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, PocketZapSpacing.md)
+                .padding(.vertical, 6)
+                .background(active ? PocketZapColors.accent : PocketZapColors.surface2)
+                .foregroundStyle(active ? Color.white : PocketZapColors.text2)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: PocketZapSpacing.sm) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(PocketZapColors.muted)
+            TextField("Search description, category, account", text: $searchText)
+                .textFieldStyle(.plain)
+                .foregroundStyle(PocketZapColors.text)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(PocketZapSpacing.sm)
+        .background(PocketZapColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
+        .padding(.horizontal, PocketZapSpacing.base)
+        .padding(.bottom, PocketZapSpacing.sm)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if !model.isAvailable {
+            ScrollView {
+                VStack(spacing: PocketZapSpacing.base) {
+                    PocketZapUnavailableBanner()
+                    PocketZapEmptyState(
+                        title: "No ledger data",
+                        message: "Ledger entries are served by the shared Rust core.",
+                        systemImage: "list.bullet.rectangle"
+                    )
+                }
+                .padding(PocketZapSpacing.base)
+            }
+        } else {
+            ScrollView {
+                LazyVStack(spacing: PocketZapSpacing.sm) {
+                    if let error = model.errorMessage {
+                        PocketZapErrorBanner(message: error) { model.clearError() }
+                    }
+                    if filteredTransactions.isEmpty {
+                        PocketZapEmptyState(
+                            title: "No matching transactions",
+                            message: "Try another filter or add a new entry.",
+                            systemImage: "list.bullet.rectangle"
+                        )
+                    }
+                    ForEach(filteredTransactions) { transaction in
+                        transactionRow(transaction)
+                            .contentShape(Rectangle())
+                            .onTapGesture { sheet = .edit(transaction) }
+                            .contextMenu {
+                                Button {
+                                    sheet = .edit(transaction)
+                                } label: {
+                                    Label("Edit", systemImage: "pencil")
+                                }
+                                Button(role: .destructive) {
+                                    Task { await model.deleteTransaction(transaction) }
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                            }
+                    }
+                }
+                .padding(.horizontal, PocketZapSpacing.base)
+                .padding(.bottom, PocketZapSpacing.xl)
+            }
+        }
+    }
+
+    private var filteredTransactions: [TransactionDTO] {
+        model.transactions
+            .filter { transaction in
+                if let filter, transaction.txType != filter { return false }
+                let needle = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard !needle.isEmpty else { return true }
+                let haystack = [
+                    transaction.description ?? "",
+                    transaction.category ?? "",
+                    accountName(transaction.accountId) ?? "",
+                    accountName(transaction.fromAccountId) ?? "",
+                    accountName(transaction.toAccountId) ?? "",
+                    assetName(transaction.assetId) ?? "",
+                ].joined(separator: " ").lowercased()
+                return haystack.contains(needle)
+            }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private func transactionRow(_ transaction: TransactionDTO) -> some View {
+        let type = transaction.txType ?? .expense
+        return HStack(alignment: .center, spacing: PocketZapSpacing.md) {
+            ZStack {
+                Circle()
+                    .fill(tint(for: type).opacity(0.16))
+                    .frame(width: 38, height: 38)
+                Image(systemName: type.systemImage)
+                    .foregroundStyle(tint(for: type))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title(for: transaction))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(PocketZapColors.text)
+                    .lineLimit(1)
+                HStack(spacing: PocketZapSpacing.xs) {
+                    PocketZapBadge(type.title, tint: tint(for: type))
+                    if let category = transaction.category, !category.isEmpty {
+                        Text(displayCategory(category))
+                            .font(.caption2)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                    Text(PocketZapFormat.dateTime(ms: transaction.createdAt))
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 3) {
+                Text("\(signPrefix(type))\(PocketZapFormat.number(transaction.amount, decimals: decimals(for: transaction.unit))) \(transaction.unit)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(tint(for: type))
+                if let account = accountName(transaction.accountId), !account.isEmpty {
+                    Text(account)
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+        }
+        .padding(PocketZapSpacing.md)
+        .background(PocketZapColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous))
+    }
+
+    private func title(for transaction: TransactionDTO) -> String {
+        if let description = transaction.description, !description.isEmpty { return description }
+        if let asset = assetName(transaction.assetId), !asset.isEmpty { return asset }
+        return transaction.txType?.title ?? "Transaction"
+    }
+
+    private func accountName(_ id: String?) -> String? {
+        guard let id else { return nil }
+        return model.accounts.first(where: { $0.id == id })?.name
+    }
+
+    private func assetName(_ id: String?) -> String? {
+        guard let id else { return nil }
+        return model.assets.first(where: { $0.id == id })?.name
+    }
+
+    private func displayCategory(_ id: String) -> String {
+        model.categories.first(where: { $0.id == id })?.name ?? id
+    }
+
+    private func tint(for type: TxType) -> Color {
+        switch type {
+        case .income, .investmentReturn: return PocketZapColors.income
+        case .expense, .investment: return PocketZapColors.expense
+        case .transfer, .adjustment: return PocketZapColors.text2
+        }
+    }
+
+    private func signPrefix(_ type: TxType) -> String {
+        switch type {
+        case .income, .investmentReturn: return "+"
+        case .expense, .investment: return "−"
+        default: return ""
+        }
+    }
+
+    private func decimals(for currency: String) -> Int {
+        ["SATS", "LAK", "JPY", "VND", "KHR"].contains(currency.uppercased()) ? 0 : 2
+    }
+}
+
+private enum TxSheet: Identifiable {
+    case create
+    case edit(TransactionDTO)
+    case account
+    case asset
+
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .edit(let transaction): return "edit-\(transaction.id)"
+        case .account: return "account"
+        case .asset: return "asset"
+        }
+    }
+}
+
+// MARK: - Transaction editor
+
+struct TransactionEditorView: View {
+    let model: AppModel
+    let existing: TransactionDTO?
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var type: TxType = .expense
+    @State private var amountText = ""
+    @State private var currency = "SATS"
+    @State private var descriptionText = ""
+    @State private var categoryId = ""
+    @State private var accountId = ""
+    @State private var fromAccountId = ""
+    @State private var toAccountId = ""
+    @State private var assetId = ""
+    @State private var quantityText = ""
+    @State private var direction: AdjustmentDirection = .in
+    @State private var date = Date()
+    @State private var isSaving = false
+    @State private var sheet: EditorSheet?
+
+    init(model: AppModel, existing: TransactionDTO?) {
+        self.model = model
+        self.existing = existing
+        if let existing {
+            _type = State(initialValue: existing.txType ?? .expense)
+            _amountText = State(initialValue: String(existing.amount))
+            _currency = State(initialValue: existing.unit)
+            _descriptionText = State(initialValue: existing.description ?? "")
+            _categoryId = State(initialValue: existing.category ?? "")
+            _accountId = State(initialValue: existing.accountId ?? "")
+            _fromAccountId = State(initialValue: existing.fromAccountId ?? "")
+            _toAccountId = State(initialValue: existing.toAccountId ?? "")
+            _assetId = State(initialValue: existing.assetId ?? "")
+            _quantityText = State(initialValue: existing.assetQuantity.map { String($0) } ?? "")
+            _direction = State(initialValue: AdjustmentDirection(rawValue: existing.direction ?? "") ?? .in)
+            _date = State(initialValue: Date(timeIntervalSince1970: TimeInterval(existing.createdAt) / 1000))
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Transaction") {
+                    Picker("Type", selection: $type) {
+                        ForEach(TxType.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    TextField("Amount", text: $amountText)
+                    Picker("Currency", selection: $currency) {
+                        ForEach(currencyOptions, id: \.self) { code in
+                            Text(code).tag(code)
+                        }
+                    }
+                    TextField("Description", text: $descriptionText)
+                    DatePicker("Date", selection: $date, displayedComponents: .date)
+                }
+
+                switch type {
+                case .income, .expense:
+                    Section("Classification") {
+                        Picker("Account", selection: $accountId) {
+                            Text("Unassigned").tag("")
+                            ForEach(accountOptions) { account in
+                                Text("\(account.name) · \(account.currency)").tag(account.id)
+                            }
+                        }
+                        Picker("Category", selection: $categoryId) {
+                            Text("Uncategorized").tag("")
+                            ForEach(categoryOptions) { category in
+                                Text("\(category.icon) \(category.name)").tag(category.id)
+                            }
+                        }
+                    }
+                case .transfer:
+                    Section("Transfer accounts") {
+                        Picker("From", selection: $fromAccountId) {
+                            Text("Select account").tag("")
+                            ForEach(accountOptions) { account in
+                                Text("\(account.name) · \(account.currency)").tag(account.id)
+                            }
+                        }
+                        Picker("To", selection: $toAccountId) {
+                            Text("Select account").tag("")
+                            ForEach(transferTargets) { account in
+                                Text("\(account.name) · \(account.currency)").tag(account.id)
+                            }
+                        }
+                        if transferValidationMessage != nil {
+                            Text(transferValidationMessage ?? "")
+                                .font(.caption)
+                                .foregroundStyle(PocketZapColors.expense)
+                        }
+                    }
+                case .investment, .investmentReturn:
+                    Section("Investment") {
+                        Picker("Account", selection: $accountId) {
+                            Text("Unassigned").tag("")
+                            ForEach(accountOptions) { account in
+                                Text("\(account.name) · \(account.currency)").tag(account.id)
+                            }
+                        }
+                        Picker("Asset", selection: $assetId) {
+                            Text("Select asset").tag("")
+                            ForEach(model.assets) { asset in
+                                Text(asset.symbol.isEmpty ? asset.name : "\(asset.name) · \(asset.symbol)").tag(asset.id)
+                            }
+                        }
+                        TextField("Quantity", text: $quantityText)
+                        Button {
+                            sheet = .asset
+                        } label: {
+                            Label("Create asset", systemImage: "plus")
+                        }
+                    }
+                case .adjustment:
+                    Section("Adjustment") {
+                        Picker("Direction", selection: $direction) {
+                            ForEach(AdjustmentDirection.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                        Picker("Account", selection: $accountId) {
+                            Text("Unassigned").tag("")
+                            ForEach(accountOptions) { account in
+                                Text("\(account.name) · \(account.currency)").tag(account.id)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Button {
+                        sheet = .account
+                    } label: {
+                        Label("Create account", systemImage: "creditcard")
+                    }
+                }
+
+                if let error = model.errorMessage {
+                    Section {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(PocketZapColors.expense)
+                    }
+                }
+            }
+            .navigationTitle(existing == nil ? "New Transaction" : "Edit Transaction")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .disabled(!isValid || isSaving)
+                }
+            }
+            .sheet(item: $sheet) { destination in
+                switch destination {
+                case .account:
+                    AccountEditorView(model: model)
+                case .asset:
+                    AssetEditorView(model: model)
+                }
+            }
+            .onAppear(perform: applyDefaults)
+        }
+    }
+
+    private var accountOptions: [LedgerAccountDTO] {
+        model.accounts
+    }
+
+    private var currencyOptions: [String] {
+        let base = ["SATS", "LAK", "THB", "USD", "BTC"]
+        return Array(Set(base + model.accounts.map { $0.currency })).sorted()
+    }
+
+    private var categoryOptions: [CategoryDTO] {
+        model.categories.filter { category in
+            if category.type == CategoryType.both.rawValue { return true }
+            if type == .income { return category.type == CategoryType.income.rawValue }
+            return category.type == CategoryType.expense.rawValue
+        }
+    }
+
+    private var transferTargets: [LedgerAccountDTO] {
+        guard let from = model.accounts.first(where: { $0.id == fromAccountId }) else {
+            return model.accounts
+        }
+        return model.accounts.filter { $0.currency == from.currency }
+    }
+
+    private var transferValidationMessage: String? {
+        guard type == .transfer else { return nil }
+        guard let from = model.accounts.first(where: { $0.id == fromAccountId }),
+              let to = model.accounts.first(where: { $0.id == toAccountId }) else { return nil }
+        if from.id == to.id { return "Source and destination must differ." }
+        if from.currency != to.currency { return "Cross-currency transfers are not supported." }
+        return nil
+    }
+
+    private var parsedAmount: Double? {
+        Double(amountText.replacingOccurrences(of: ",", with: "."))
+    }
+
+    private var parsedQuantity: Double? {
+        Double(quantityText.replacingOccurrences(of: ",", with: "."))
+    }
+
+    private var isValid: Bool {
+        guard let amount = parsedAmount, amount > 0 else { return false }
+        switch type {
+        case .transfer:
+            return !fromAccountId.isEmpty && !toAccountId.isEmpty && transferValidationMessage == nil
+        case .investment, .investmentReturn:
+            return !assetId.isEmpty && (parsedQuantity ?? 0) > 0
+        default:
+            return true
+        }
+    }
+
+    private func applyDefaults() {
+        guard existing == nil else { return }
+        if accountId.isEmpty, let first = model.accounts.first {
+            accountId = first.id
+            if !model.accounts.contains(where: { $0.currency == currency }) {
+                currency = first.currency
+            }
+        }
+        if fromAccountId.isEmpty, let first = model.accounts.first { fromAccountId = first.id }
+        if toAccountId.isEmpty, let second = model.accounts.dropFirst().first { toAccountId = second.id }
+        if categoryId.isEmpty, let first = categoryOptions.first { categoryId = first.id }
+        date = Date()
+    }
+
+    private func save() {
+        guard let amount = parsedAmount else { return }
+        var transaction = existing ?? TransactionDTO(
+            type: type.rawValue,
+            amount: amount,
+            unit: currency
+        )
+        transaction.type = type.rawValue
+        transaction.amount = amount
+        transaction.unit = currency
+        transaction.description = descriptionText.isEmpty ? nil : descriptionText
+        transaction.createdAt = Int64(date.timeIntervalSince1970 * 1000)
+        transaction.updatedAt = zapNowMs()
+
+        transaction.category = nil
+        transaction.accountId = nil
+        transaction.fromAccountId = nil
+        transaction.toAccountId = nil
+        transaction.assetId = nil
+        transaction.assetQuantity = nil
+        transaction.direction = nil
+
+        switch type {
+        case .income, .expense:
+            transaction.accountId = accountId.isEmpty ? nil : accountId
+            transaction.category = categoryId.isEmpty ? nil : categoryId
+        case .transfer:
+            transaction.fromAccountId = fromAccountId
+            transaction.toAccountId = toAccountId
+        case .investment, .investmentReturn:
+            transaction.accountId = accountId.isEmpty ? nil : accountId
+            transaction.assetId = assetId
+            transaction.assetQuantity = parsedQuantity
+        case .adjustment:
+            transaction.accountId = accountId.isEmpty ? nil : accountId
+            transaction.direction = direction.rawValue
+        }
+
+        isSaving = true
+        Task {
+            let saved = await model.saveTransaction(transaction)
+            isSaving = false
+            if saved { dismiss() }
+        }
+    }
+}
+
+// MARK: - Account editor
+
+struct AccountEditorView: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var currency = "SATS"
+    @State private var openingBalanceText = ""
+    @State private var isDefault = false
+    @State private var isSaving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Account") {
+                    TextField("Name", text: $name)
+                    Picker("Currency", selection: $currency) {
+                        ForEach(["SATS", "LAK", "THB", "USD", "EUR", "JPY", "BTC"], id: \.self) { code in
+                            Text(code).tag(code)
+                        }
+                    }
+                    TextField("Opening balance", text: $openingBalanceText)
+                    Toggle("Make default account", isOn: $isDefault)
+                }
+            }
+            .navigationTitle("New Account")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        let account = LedgerAccountDTO(
+            name: name.trimmingCharacters(in: .whitespaces),
+            currency: currency,
+            openingBalance: Double(openingBalanceText) ?? 0,
+            isDefault: isDefault
+        )
+        isSaving = true
+        Task {
+            let saved = await model.saveAccount(account)
+            isSaving = false
+            if saved { dismiss() }
+        }
+    }
+}
+
+// MARK: - Asset editor
+
+struct AssetEditorView: View {
+    let model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var subtype: AssetSubtype = .bitcoin
+    @State private var symbol = ""
+    @State private var isSaving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Asset") {
+                    TextField("Name", text: $name)
+                    Picker("Subtype", selection: $subtype) {
+                        ForEach(AssetSubtype.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    TextField("Symbol", text: $symbol)
+                }
+            }
+            .navigationTitle("New Asset")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        let asset = InvestmentAssetDTO(
+            name: name.trimmingCharacters(in: .whitespaces),
+            subtype: subtype.rawValue,
+            symbol: symbol.trimmingCharacters(in: .whitespaces).uppercased()
+        )
+        isSaving = true
+        Task {
+            let saved = await model.saveAsset(asset)
+            isSaving = false
+            if saved { dismiss() }
+        }
+    }
+}
+
+private enum EditorSheet: Identifiable {
+    case account
+    case asset
+    var id: String {
+        switch self {
+        case .account: return "account"
+        case .asset: return "asset"
+        }
+    }
 }

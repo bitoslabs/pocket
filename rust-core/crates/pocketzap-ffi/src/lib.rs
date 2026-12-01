@@ -1,5 +1,10 @@
 //! `pocketzap-ffi`: Typed cross-platform Contract Facade consumed by iOS, macOS,
 //! Android, Windows, and Linux native apps.
+//!
+//! Every web feature is reachable either through the typed Rust methods below or
+//! through [`PocketZapCore::invoke_json`], a single stable JSON request/response
+//! entry point exposed over the C ABI (`pocketzap_invoke`) so Swift, Kotlin, and
+//! the desktop shells share one wire contract.
 
 pub mod c_api;
 
@@ -8,17 +13,24 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use pocketzap_domain::{
-    asset_positions, balances_by_currency, cash_balance, default_categories,
-    evaluate_budget_progress, period_totals_in_range, AssetPosition, Budget, BudgetProgress,
-    Category, DomainError, InvestmentAsset, JournalEntry, LedgerAccount, OutboxOp, OwnerScope,
-    PeriodTotals, RecurringRule, SyncEntity, SyncStatusSnapshot, Transaction, GUEST_OWNER,
+    asset_positions, balances_by_currency, budget_progress_at, cash_balance, default_categories,
+    evaluate_budget_progress, fiat_to_sats, parse_d_tag, period_totals_in_range, sats_to_fiat,
+    AssetPosition, Budget, BudgetHealth, BudgetPeriod, BudgetProgress, Category, CategoryType,
+    CurrencyCode, DomainError, InvestmentAsset, JournalEntry, LedgerAccount, OutboxOp, OwnerScope,
+    PeriodTotals, RecurringRule, SyncEntity, SyncStatusSnapshot, Transaction, TxType, GUEST_OWNER,
 };
-use pocketzap_nostr::DEFAULT_RELAYS;
+use pocketzap_nostr::{
+    build_signed_sync_event, decrypt_sync_envelope, fetch_btc_rate, now_ms, now_secs,
+    parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme, NostrSigner, PriceError,
+    PriceQuote, RelayPool, RelayStatus, DEFAULT_RELAYS,
+};
 use pocketzap_storage::{
     InMemoryStoreRepository, SqliteStoreRepository, StorageError, StoreRepository, StoredRecord,
 };
 use pocketzap_sync::{EnqueueMutation, SyncEngine, SyncError};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -29,8 +41,14 @@ pub enum ContractError {
     Storage(#[from] StorageError),
     #[error(transparent)]
     Sync(#[from] SyncError),
+    #[error(transparent)]
+    Crypto(#[from] CryptoError),
+    #[error(transparent)]
+    Price(#[from] PriceError),
     #[error("serialization error: {0}")]
     Serde(#[from] serde_json::Error),
+    #[error("no signing key is loaded")]
+    NoSigner,
     #[error("internal lock error: {0}")]
     Internal(String),
 }
@@ -55,12 +73,115 @@ pub struct DashboardSnapshot {
     pub sync: SyncStatusSnapshot,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub online: bool,
+    pub authenticated: bool,
+    pub status: String,
+    pub pending: usize,
+    pub last_synced_at: i64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlushReport {
+    pub published: usize,
+    pub failed: usize,
+    pub pending: usize,
+    pub last_synced_at: i64,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullReport {
+    pub fetched: usize,
+    pub merged: usize,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionStats {
+    pub total_income: f64,
+    pub total_expenses: f64,
+    pub balance: f64,
+    pub invested: f64,
+    pub returned: f64,
+    pub net_cash_flow: f64,
+    pub transaction_count: usize,
+    pub income_count: usize,
+    pub expense_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategorySpending {
+    pub category_id: String,
+    pub name: String,
+    pub icon: String,
+    pub color: String,
+    pub amount: f64,
+    pub count: usize,
+    pub percentage: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryTrend {
+    pub category_id: String,
+    pub total: f64,
+    pub average: f64,
+    pub transaction_count: usize,
+    pub daily_average: f64,
+    pub trend: String,
+    pub daily_spending: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecurringStats {
+    pub total: usize,
+    pub active: usize,
+    pub inactive: usize,
+    pub upcoming30_days: usize,
+    pub total_generated: u32,
+    pub monthly_total: f64,
+    pub yearly_total: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TransactionFilter {
+    #[serde(rename = "type")]
+    pub tx_type: Option<String>,
+    pub category: Option<String>,
+    pub start_date: Option<i64>,
+    pub end_date: Option<i64>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JournalFilter {
+    pub tag: Option<String>,
+    pub search: Option<String>,
+    pub start_date: Option<i64>,
+    pub end_date: Option<i64>,
+    pub limit: Option<usize>,
+}
+
 /// Root shared engine handle instantiated once per native app process.
 pub struct PocketZapCore {
     store: Arc<dyn StoreRepository>,
     sync: SyncEngine,
     owner: RwLock<OwnerScope>,
     relays: RwLock<Vec<String>>,
+    signer: RwLock<Option<NostrSigner>>,
+    rates: RwLock<BTreeMap<String, PriceQuote>>,
+    last_synced_at: RwLock<i64>,
 }
 
 impl PocketZapCore {
@@ -72,20 +193,40 @@ impl PocketZapCore {
             _ => Arc::new(InMemoryStoreRepository::default()),
         };
 
-        let relays = if config.relay_urls.is_empty() {
-            DEFAULT_RELAYS.iter().map(|s| (*s).to_string()).collect()
-        } else {
+        let sync = SyncEngine::new(store.clone());
+
+        let stored_relays: Option<Vec<String>> = store
+            .get_meta("relays")?
+            .and_then(|raw| serde_json::from_str(&raw).ok());
+        let relays = if !config.relay_urls.is_empty() {
             config.relay_urls
+        } else if let Some(existing) = stored_relays.filter(|r| !r.is_empty()) {
+            existing
+        } else {
+            DEFAULT_RELAYS.iter().map(|s| (*s).to_string()).collect()
         };
 
-        let sync = SyncEngine::new(store.clone());
+        let rates: BTreeMap<String, PriceQuote> = store
+            .get_meta("btc_rates")?
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let last_synced_at = store
+            .get_meta("last_synced_at")?
+            .and_then(|raw| raw.parse::<i64>().ok())
+            .unwrap_or(0);
+
         Ok(Self {
             store,
             sync,
             owner: RwLock::new(OwnerScope::Guest),
             relays: RwLock::new(relays),
+            signer: RwLock::new(None),
+            rates: RwLock::new(rates),
+            last_synced_at: RwLock::new(last_synced_at),
         })
     }
+
+    // ---- Workspace / owner -------------------------------------------------
 
     pub fn active_owner(&self) -> Result<String, ContractError> {
         let guard = self
@@ -95,10 +236,15 @@ impl PocketZapCore {
         Ok(guard.as_str().to_string())
     }
 
-    pub fn set_active_owner(&self, owner: &str, claim_guest: bool, now_ms: i64) -> Result<usize, ContractError> {
+    pub fn set_active_owner(
+        &self,
+        owner: &str,
+        claim_guest: bool,
+        at_ms: i64,
+    ) -> Result<usize, ContractError> {
         let scope = OwnerScope::from_owner_str(owner);
         let claimed = if claim_guest && !scope.is_guest() {
-            self.sync.claim_guest_records(scope.as_str(), now_ms)?
+            self.sync.claim_guest_records(scope.as_str(), at_ms)?
         } else {
             0
         };
@@ -110,6 +256,8 @@ impl PocketZapCore {
         Ok(claimed)
     }
 
+    // ---- Relay configuration ----------------------------------------------
+
     pub fn relays(&self) -> Result<Vec<String>, ContractError> {
         let guard = self
             .relays
@@ -118,11 +266,190 @@ impl PocketZapCore {
         Ok(guard.clone())
     }
 
+    pub fn set_relays(&self, relays: Vec<String>) -> Result<Vec<String>, ContractError> {
+        let cleaned: Vec<String> = relays
+            .into_iter()
+            .map(|r| r.trim().to_string())
+            .filter(|r| r.starts_with("wss://") || r.starts_with("ws://"))
+            .collect();
+        let final_relays = if cleaned.is_empty() {
+            DEFAULT_RELAYS.iter().map(|s| (*s).to_string()).collect()
+        } else {
+            cleaned
+        };
+        {
+            let mut guard = self
+                .relays
+                .write()
+                .map_err(|_| ContractError::Internal("relays write lock".into()))?;
+            *guard = final_relays.clone();
+        }
+        self.store
+            .put_meta("relays", &serde_json::to_string(&final_relays)?)?;
+        Ok(final_relays)
+    }
+
+    pub fn add_relay(&self, url: &str) -> Result<Vec<String>, ContractError> {
+        let clean = url.trim().to_string();
+        if !clean.starts_with("wss://") && !clean.starts_with("ws://") {
+            return Err(DomainError::Validation("relay must start with wss://".into()).into());
+        }
+        let mut relays = self.relays()?;
+        if !relays.contains(&clean) {
+            relays.push(clean);
+        }
+        self.set_relays(relays)
+    }
+
+    pub fn remove_relay(&self, url: &str) -> Result<Vec<String>, ContractError> {
+        let relays: Vec<String> = self.relays()?.into_iter().filter(|r| r != url).collect();
+        self.set_relays(relays)
+    }
+
+    pub fn probe_relays(&self) -> Result<Vec<RelayStatus>, ContractError> {
+        let pool = RelayPool::new(self.relays()?);
+        Ok(pool.probe())
+    }
+
+    // ---- Auth / crypto -----------------------------------------------------
+
+    pub fn generate_account(&self, at_ms: i64) -> Result<AccountInfo, ContractError> {
+        let signer = NostrSigner::generate();
+        let info = signer.generated_account_info();
+        let owner = info.pubkey.clone();
+        {
+            let mut guard = self
+                .signer
+                .write()
+                .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+            *guard = Some(signer);
+        }
+        self.set_active_owner(&owner, false, at_ms)?;
+        Ok(info)
+    }
+
+    pub fn import_account(
+        &self,
+        secret: &str,
+        claim_guest: bool,
+        at_ms: i64,
+    ) -> Result<AccountInfo, ContractError> {
+        let signer = NostrSigner::from_secret(secret)?;
+        let info = signer.account_info();
+        let owner = info.pubkey.clone();
+        {
+            let mut guard = self
+                .signer
+                .write()
+                .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+            *guard = Some(signer);
+        }
+        self.set_active_owner(&owner, claim_guest, at_ms)?;
+        Ok(info)
+    }
+
+    pub fn logout(&self, at_ms: i64) -> Result<(), ContractError> {
+        {
+            let mut guard = self
+                .signer
+                .write()
+                .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+            *guard = None;
+        }
+        self.set_active_owner(GUEST_OWNER, false, at_ms)?;
+        Ok(())
+    }
+
+    pub fn is_authenticated(&self) -> Result<bool, ContractError> {
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        Ok(guard.is_some())
+    }
+
+    pub fn account_info(&self) -> Result<Value, ContractError> {
+        let owner = self.active_owner()?;
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        match guard.as_ref() {
+            Some(signer) => Ok(json!({
+                "owner": owner,
+                "authenticated": true,
+                "pubkey": signer.public_key_hex(),
+                "npub": signer.npub(),
+            })),
+            None => Ok(json!({
+                "owner": owner,
+                "authenticated": false,
+            })),
+        }
+    }
+
+    pub fn sign_event(&self, template: &Value) -> Result<Value, ContractError> {
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+        let signed = signer.sign_event_json(template)?;
+        Ok(serde_json::from_str(&signed)?)
+    }
+
+    pub fn encrypt(
+        &self,
+        recipient_hex: &str,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, ContractError> {
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+        Ok(signer.encrypt(recipient_hex, plaintext, scheme)?)
+    }
+
+    pub fn decrypt(
+        &self,
+        sender_hex: &str,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, ContractError> {
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+        Ok(signer.decrypt(sender_hex, ciphertext, scheme)?)
+    }
+
     // ---- Accounts & Assets -------------------------------------------------
 
-    pub fn upsert_account(&self, account: LedgerAccount, now_ms: i64) -> Result<LedgerAccount, ContractError> {
+    pub fn upsert_account(
+        &self,
+        mut account: LedgerAccount,
+        at_ms: i64,
+    ) -> Result<LedgerAccount, ContractError> {
+        account.owner = self.owner_or_active(&account.owner)?;
+        if account.created_at == 0 {
+            account.created_at = at_ms;
+        }
+        account.updated_at = account.updated_at.max(at_ms).max(account.created_at);
         account.validate()?;
-        self.save_and_queue(SyncEntity::Account, &account.id, &account.owner, account.updated_at, &account, now_ms)?;
+        if self.list_accounts()?.is_empty() {
+            account.is_default = true;
+        }
+        self.save_and_queue(
+            SyncEntity::Account,
+            &account.id,
+            &account.owner,
+            account.updated_at,
+            &account,
+            at_ms,
+        )?;
         Ok(account)
     }
 
@@ -130,9 +457,44 @@ impl PocketZapCore {
         self.list_typed(SyncEntity::Account)
     }
 
-    pub fn upsert_asset(&self, asset: InvestmentAsset, now_ms: i64) -> Result<InvestmentAsset, ContractError> {
+    pub fn delete_account(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        let removed = self
+            .list_accounts()?
+            .into_iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| DomainError::NotFound(format!("account:{id}")))?;
+        self.delete_and_queue(SyncEntity::Account, id, at_ms)?;
+        if removed.is_default {
+            if let Some(mut next) = self.list_accounts()?.into_iter().next() {
+                if !next.is_default {
+                    next.is_default = true;
+                    next.updated_at = at_ms;
+                    self.upsert_account(next, at_ms)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn upsert_asset(
+        &self,
+        mut asset: InvestmentAsset,
+        at_ms: i64,
+    ) -> Result<InvestmentAsset, ContractError> {
+        asset.owner = self.owner_or_active(&asset.owner)?;
+        if asset.created_at == 0 {
+            asset.created_at = at_ms;
+        }
+        asset.updated_at = asset.updated_at.max(at_ms).max(asset.created_at);
         asset.validate()?;
-        self.save_and_queue(SyncEntity::Asset, &asset.id, &asset.owner, asset.updated_at, &asset, now_ms)?;
+        self.save_and_queue(
+            SyncEntity::Asset,
+            &asset.id,
+            &asset.owner,
+            asset.updated_at,
+            &asset,
+            at_ms,
+        )?;
         Ok(asset)
     }
 
@@ -140,56 +502,336 @@ impl PocketZapCore {
         self.list_typed(SyncEntity::Asset)
     }
 
+    pub fn delete_asset(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Asset, id)?;
+        self.delete_and_queue(SyncEntity::Asset, id, at_ms)
+    }
+
     // ---- Transactions ------------------------------------------------------
 
-    pub fn upsert_transaction(&self, tx: Transaction, now_ms: i64) -> Result<Transaction, ContractError> {
+    pub fn upsert_transaction(
+        &self,
+        mut tx: Transaction,
+        at_ms: i64,
+    ) -> Result<Transaction, ContractError> {
+        tx.owner = self.owner_or_active(&tx.owner)?;
+        if tx.created_at == 0 {
+            tx.created_at = at_ms;
+        }
+        if tx.updated_at == 0 {
+            tx.updated_at = at_ms;
+        }
+        tx.updated_at = tx.updated_at.max(at_ms);
         let accounts = self.list_accounts()?;
         tx.validate(&accounts)?;
-        self.save_and_queue(SyncEntity::Transaction, &tx.id, &tx.owner, tx.updated_at, &tx, now_ms)?;
+        self.validate_transaction_rules(&tx, &accounts)?;
+        self.save_and_queue(
+            SyncEntity::Transaction,
+            &tx.id,
+            &tx.owner,
+            tx.updated_at,
+            &tx,
+            at_ms,
+        )?;
         Ok(tx)
     }
 
-    pub fn delete_transaction(&self, id: &str, now_ms: i64) -> Result<(), ContractError> {
-        self.delete_and_queue(SyncEntity::Transaction, id, now_ms)
+    pub fn delete_transaction(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Transaction, id)?;
+        self.delete_and_queue(SyncEntity::Transaction, id, at_ms)
     }
 
     pub fn list_transactions(&self) -> Result<Vec<Transaction>, ContractError> {
-        self.list_typed(SyncEntity::Transaction)
+        let mut txs = self.list_typed::<Transaction>(SyncEntity::Transaction)?;
+        txs.sort_by_key(|t| std::cmp::Reverse(t.created_at));
+        Ok(txs)
+    }
+
+    pub fn filter_transactions(
+        &self,
+        filter: &TransactionFilter,
+    ) -> Result<Vec<Transaction>, ContractError> {
+        let mut txs = self.list_transactions()?;
+        if let Some(tx_type) = filter.tx_type.as_deref().filter(|s| !s.is_empty()) {
+            txs.retain(|t| tx_type_name(t.tx_type) == tx_type);
+        }
+        if let Some(category) = filter.category.as_deref().filter(|s| !s.is_empty()) {
+            txs.retain(|t| t.category.as_deref() == Some(category));
+        }
+        if let Some(start) = filter.start_date {
+            txs.retain(|t| t.created_at >= start);
+        }
+        if let Some(end) = filter.end_date {
+            txs.retain(|t| t.created_at <= end);
+        }
+        if let Some(limit) = filter.limit {
+            txs.truncate(limit);
+        }
+        Ok(txs)
+    }
+
+    pub fn transaction_stats(&self, at_ms: i64) -> Result<TransactionStats, ContractError> {
+        let txs = self.list_transactions()?;
+        let accounts = self.list_accounts()?;
+        let (start, end) = month_range_ms(at_ms);
+        let totals = period_totals_in_range(&txs, start, end);
+        let total_income: f64 = txs
+            .iter()
+            .filter(|t| t.tx_type == TxType::Income)
+            .map(|t| t.amount)
+            .sum();
+        let total_expenses: f64 = txs
+            .iter()
+            .filter(|t| t.tx_type == TxType::Expense)
+            .map(|t| t.amount)
+            .sum();
+        Ok(TransactionStats {
+            total_income,
+            total_expenses,
+            balance: cash_balance(&txs, &accounts),
+            invested: totals.invested,
+            returned: totals.returned,
+            net_cash_flow: totals.net_cash_flow,
+            transaction_count: txs.len(),
+            income_count: txs.iter().filter(|t| t.tx_type == TxType::Income).count(),
+            expense_count: txs.iter().filter(|t| t.tx_type == TxType::Expense).count(),
+        })
+    }
+
+    pub fn spending_by_category(
+        &self,
+        days: u32,
+        at_ms: i64,
+    ) -> Result<Vec<CategorySpending>, ContractError> {
+        let start = at_ms - i64::from(days) * 86_400_000;
+        let txs = self.list_transactions()?;
+        let mut totals: BTreeMap<String, (f64, usize)> = BTreeMap::new();
+        for tx in txs
+            .iter()
+            .filter(|t| t.tx_type == TxType::Expense && t.created_at >= start)
+        {
+            let key = tx
+                .category
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("uncategorized")
+                .to_string();
+            let entry = totals.entry(key).or_insert((0.0, 0));
+            entry.0 += tx.amount;
+            entry.1 += 1;
+        }
+        let categories = self.list_categories()?;
+        let grand: f64 = totals.values().map(|(amount, _)| *amount).sum();
+        let mut out: Vec<CategorySpending> = totals
+            .into_iter()
+            .map(|(id, (amount, count))| {
+                let category = categories.iter().find(|c| c.id == id);
+                CategorySpending {
+                    category_id: id.clone(),
+                    name: category
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| "Uncategorized".into()),
+                    icon: category
+                        .map(|c| c.icon.clone())
+                        .unwrap_or_else(|| "📌".into()),
+                    color: category
+                        .map(|c| c.color.clone())
+                        .unwrap_or_else(|| "#8C8C8C".into()),
+                    amount,
+                    count,
+                    percentage: if grand > 0.0 {
+                        amount / grand * 100.0
+                    } else {
+                        0.0
+                    },
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            b.amount
+                .partial_cmp(&a.amount)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        Ok(out)
+    }
+
+    pub fn category_trends(
+        &self,
+        category_id: &str,
+        days: u32,
+        at_ms: i64,
+    ) -> Result<CategoryTrend, ContractError> {
+        let start = at_ms - i64::from(days.max(1)) * 86_400_000;
+        let txs: Vec<Transaction> = self.filter_transactions(&TransactionFilter {
+            tx_type: Some("expense".into()),
+            category: Some(category_id.to_string()),
+            start_date: Some(start),
+            end_date: None,
+            limit: None,
+        })?;
+        let total: f64 = txs.iter().map(|t| t.amount).sum();
+        let mut daily: BTreeMap<String, f64> = BTreeMap::new();
+        for tx in &txs {
+            let bucket = tx.created_at.div_euclid(86_400_000).to_string();
+            *daily.entry(bucket).or_insert(0.0) += tx.amount;
+        }
+        let values: Vec<f64> = daily.values().copied().collect();
+        Ok(CategoryTrend {
+            category_id: category_id.to_string(),
+            total,
+            average: if txs.is_empty() {
+                0.0
+            } else {
+                total / txs.len() as f64
+            },
+            transaction_count: txs.len(),
+            daily_average: total / f64::from(days.max(1)),
+            trend: calculate_trend(&values),
+            daily_spending: daily,
+        })
     }
 
     // ---- Journal -----------------------------------------------------------
 
-    pub fn upsert_journal(&self, entry: JournalEntry, now_ms: i64) -> Result<JournalEntry, ContractError> {
+    pub fn upsert_journal(
+        &self,
+        mut entry: JournalEntry,
+        at_ms: i64,
+    ) -> Result<JournalEntry, ContractError> {
+        entry.owner = self.owner_or_active(&entry.owner)?;
+        if entry.created_at == 0 {
+            entry.created_at = at_ms / 1000;
+        }
+        if entry.updated_at == 0 {
+            entry.updated_at = at_ms;
+        }
+        entry.updated_at = entry.updated_at.max(at_ms);
         entry.validate()?;
-        self.save_and_queue(SyncEntity::Journal, &entry.id, &entry.owner, entry.updated_at, &entry, now_ms)?;
+        self.save_and_queue(
+            SyncEntity::Journal,
+            &entry.id,
+            &entry.owner,
+            entry.updated_at,
+            &entry,
+            at_ms,
+        )?;
         Ok(entry)
     }
 
-    pub fn delete_journal(&self, id: &str, now_ms: i64) -> Result<(), ContractError> {
-        self.delete_and_queue(SyncEntity::Journal, id, now_ms)
+    pub fn delete_journal(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Journal, id)?;
+        self.delete_and_queue(SyncEntity::Journal, id, at_ms)
     }
 
     pub fn list_journal(&self) -> Result<Vec<JournalEntry>, ContractError> {
-        self.list_typed(SyncEntity::Journal)
+        let mut entries = self.list_typed::<JournalEntry>(SyncEntity::Journal)?;
+        entries.sort_by_key(|e| std::cmp::Reverse(e.created_at));
+        Ok(entries)
     }
 
-    // ---- Categories, Budgets, Recurring ------------------------------------
+    pub fn filter_journal(
+        &self,
+        filter: &JournalFilter,
+    ) -> Result<Vec<JournalEntry>, ContractError> {
+        let mut entries = self.list_journal()?;
+        if let Some(tag) = filter.tag.as_deref().filter(|s| !s.is_empty()) {
+            entries.retain(|e| e.tags.iter().any(|t| t == tag) || e.tag == tag);
+        }
+        if let Some(search) = filter.search.as_deref().filter(|s| !s.is_empty()) {
+            let needle = search.to_lowercase();
+            entries.retain(|e| {
+                e.title.to_lowercase().contains(&needle) || e.text.to_lowercase().contains(&needle)
+            });
+        }
+        // `JournalEntry.created_at` is Unix seconds, but all filter bounds in
+        // the native contract are Unix milliseconds. Normalize before comparing.
+        if let Some(start) = filter.start_date {
+            entries.retain(|e| e.created_at.saturating_mul(1000) >= start);
+        }
+        if let Some(end) = filter.end_date {
+            entries.retain(|e| e.created_at.saturating_mul(1000) <= end);
+        }
+        if let Some(limit) = filter.limit {
+            entries.truncate(limit);
+        }
+        Ok(entries)
+    }
+
+    pub fn journal_tags(&self) -> Result<BTreeMap<String, usize>, ContractError> {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for entry in self.list_journal()? {
+            let tags = if entry.tags.is_empty() {
+                vec![entry.tag.clone()]
+            } else {
+                entry.tags.clone()
+            };
+            for tag in tags.into_iter().filter(|t| !t.is_empty()) {
+                *counts.entry(tag).or_insert(0) += 1;
+            }
+        }
+        Ok(counts)
+    }
+
+    // ---- Categories --------------------------------------------------------
 
     pub fn list_categories(&self) -> Result<Vec<Category>, ContractError> {
-        let mut all = default_categories();
-        all.extend(self.list_typed::<Category>(SyncEntity::Category)?);
-        Ok(all)
+        let mut merged: BTreeMap<String, Category> = default_categories()
+            .into_iter()
+            .map(|c| (c.id.clone(), c))
+            .collect();
+        for custom in self.list_typed::<Category>(SyncEntity::Category)? {
+            merged.insert(custom.id.clone(), custom);
+        }
+        Ok(merged.into_values().collect())
     }
 
-    pub fn upsert_category(&self, category: Category, now_ms: i64) -> Result<Category, ContractError> {
+    pub fn upsert_category(
+        &self,
+        mut category: Category,
+        at_ms: i64,
+    ) -> Result<Category, ContractError> {
+        category.owner = self.owner_or_active(&category.owner)?;
+        if category.created_at == 0 {
+            category.created_at = at_ms;
+        }
+        category.updated_at = category.updated_at.max(at_ms).max(category.created_at);
         category.validate()?;
-        self.save_and_queue(SyncEntity::Category, &category.id, &category.owner, category.updated_at, &category, now_ms)?;
+        self.save_and_queue(
+            SyncEntity::Category,
+            &category.id,
+            &category.owner,
+            category.updated_at,
+            &category,
+            at_ms,
+        )?;
         Ok(category)
     }
 
-    pub fn upsert_budget(&self, budget: Budget, now_ms: i64) -> Result<Budget, ContractError> {
+    pub fn delete_category(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Category, id)?;
+        self.delete_and_queue(SyncEntity::Category, id, at_ms)
+    }
+
+    // ---- Budgets -----------------------------------------------------------
+
+    pub fn upsert_budget(&self, mut budget: Budget, at_ms: i64) -> Result<Budget, ContractError> {
+        budget.owner = self.owner_or_active(&budget.owner)?;
+        if budget.created_at == 0 {
+            budget.created_at = at_ms;
+        }
+        if budget.start_date == 0 {
+            budget.start_date = at_ms;
+        }
+        budget.updated_at = budget.updated_at.max(at_ms).max(budget.created_at);
         budget.validate()?;
-        self.save_and_queue(SyncEntity::Budget, &budget.id, &budget.owner, budget.updated_at, &budget, now_ms)?;
+        self.save_and_queue(
+            SyncEntity::Budget,
+            &budget.id,
+            &budget.owner,
+            budget.updated_at,
+            &budget,
+            at_ms,
+        )?;
         Ok(budget)
     }
 
@@ -197,7 +839,57 @@ impl PocketZapCore {
         self.list_typed(SyncEntity::Budget)
     }
 
-    pub fn evaluate_budget(&self, budget_id: &str, spent: f64) -> Result<BudgetProgress, ContractError> {
+    pub fn delete_budget(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Budget, id)?;
+        self.delete_and_queue(SyncEntity::Budget, id, at_ms)
+    }
+
+    pub fn budget_progress(&self, id: &str, at_ms: i64) -> Result<BudgetProgress, ContractError> {
+        let budget = self
+            .list_budgets()?
+            .into_iter()
+            .find(|b| b.id == id)
+            .ok_or_else(|| DomainError::NotFound(format!("budget:{id}")))?;
+        let txs = self.list_transactions()?;
+        Ok(budget_progress_at(&budget, &txs, at_ms))
+    }
+
+    pub fn all_budget_progress(&self, at_ms: i64) -> Result<Vec<BudgetProgress>, ContractError> {
+        let txs = self.list_transactions()?;
+        let mut out = Vec::new();
+        for budget in self.list_budgets()? {
+            let active = budget.is_active && budget.end_date.is_none_or(|end| end >= at_ms);
+            if active {
+                out.push(budget_progress_at(&budget, &txs, at_ms));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn budget_alerts(&self, at_ms: i64) -> Result<Vec<BudgetProgress>, ContractError> {
+        let mut alerts: Vec<BudgetProgress> = self
+            .all_budget_progress(at_ms)?
+            .into_iter()
+            .filter(|p| {
+                matches!(
+                    p.health,
+                    BudgetHealth::Warning | BudgetHealth::Danger | BudgetHealth::OverBudget
+                )
+            })
+            .collect();
+        alerts.sort_by(|a, b| {
+            b.percentage
+                .partial_cmp(&a.percentage)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        Ok(alerts)
+    }
+
+    pub fn evaluate_budget(
+        &self,
+        budget_id: &str,
+        spent: f64,
+    ) -> Result<BudgetProgress, ContractError> {
         let budget = self
             .list_budgets()?
             .into_iter()
@@ -206,9 +898,33 @@ impl PocketZapCore {
         Ok(evaluate_budget_progress(&budget, spent))
     }
 
-    pub fn upsert_recurring(&self, rule: RecurringRule, now_ms: i64) -> Result<RecurringRule, ContractError> {
+    // ---- Recurring ---------------------------------------------------------
+
+    pub fn upsert_recurring(
+        &self,
+        mut rule: RecurringRule,
+        at_ms: i64,
+    ) -> Result<RecurringRule, ContractError> {
+        rule.owner = self.owner_or_active(&rule.owner)?;
+        if rule.created_at == 0 {
+            rule.created_at = at_ms;
+        }
+        if rule.start_date == 0 {
+            rule.start_date = at_ms;
+        }
+        if rule.next_due == 0 {
+            rule.next_due = rule.start_date;
+        }
+        rule.updated_at = rule.updated_at.max(at_ms).max(rule.created_at);
         rule.validate()?;
-        self.save_and_queue(SyncEntity::Recurring, &rule.id, &rule.owner, rule.updated_at, &rule, now_ms)?;
+        self.save_and_queue(
+            SyncEntity::Recurring,
+            &rule.id,
+            &rule.owner,
+            rule.updated_at,
+            &rule,
+            at_ms,
+        )?;
         Ok(rule)
     }
 
@@ -216,7 +932,132 @@ impl PocketZapCore {
         self.list_typed(SyncEntity::Recurring)
     }
 
-    // ---- Dashboard & Sync Snapshot -----------------------------------------
+    pub fn delete_recurring(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Recurring, id)?;
+        self.delete_and_queue(SyncEntity::Recurring, id, at_ms)
+    }
+
+    /// Generate every transaction that has become due, matching
+    /// `recurring-service.js::_generatePendingTransactions`.
+    pub fn generate_due_recurring(&self, at_ms: i64) -> Result<usize, ContractError> {
+        let rules = self.list_recurring()?;
+        let mut generated = 0usize;
+        for original in rules {
+            if !original.is_active {
+                continue;
+            }
+            let previous_generated_count = original.generated_count;
+            let mut rule = original;
+            let mut guard = 0u32;
+            while rule.next_due <= at_ms
+                && rule.end_date.is_none_or(|end| rule.next_due <= end)
+                && rule.count.is_none_or(|c| rule.generated_count < c)
+            {
+                guard += 1;
+                if guard > 10_000 {
+                    break;
+                }
+                let tx = Transaction {
+                    id: format!("{}_{}", rule.id, rule.next_due),
+                    owner: rule.owner.clone(),
+                    tx_type: rule.tx_type,
+                    amount: rule.amount,
+                    unit: CurrencyCode::Sats,
+                    fiat_amount: None,
+                    fiat_currency: None,
+                    sats_amount: None,
+                    description: Some(rule.name.clone()),
+                    category: rule.category_id.clone(),
+                    direction: None,
+                    account_id: None,
+                    from_account_id: None,
+                    to_account_id: None,
+                    asset_id: None,
+                    asset_quantity: None,
+                    sender: None,
+                    sender_pubkey: None,
+                    recipient: None,
+                    bolt11: None,
+                    preimage: None,
+                    event_id: None,
+                    relay: None,
+                    is_manual: true,
+                    created_at: rule.next_due,
+                    updated_at: at_ms,
+                };
+                self.save_and_queue(
+                    SyncEntity::Transaction,
+                    &tx.id,
+                    &tx.owner,
+                    tx.updated_at,
+                    &tx,
+                    at_ms,
+                )?;
+                rule.last_generated = Some(rule.next_due);
+                rule.generated_count += 1;
+                rule.next_due = rule.advance_due_ms(rule.next_due);
+                generated += 1;
+            }
+            if rule.generated_count != previous_generated_count {
+                rule.updated_at = at_ms;
+                self.save_and_queue(
+                    SyncEntity::Recurring,
+                    &rule.id,
+                    &rule.owner,
+                    rule.updated_at,
+                    &rule,
+                    at_ms,
+                )?;
+            }
+        }
+        Ok(generated)
+    }
+
+    pub fn upcoming_recurring(
+        &self,
+        days: u32,
+        at_ms: i64,
+    ) -> Result<Vec<RecurringRule>, ContractError> {
+        let horizon = at_ms + i64::from(days) * 86_400_000;
+        let mut out: Vec<RecurringRule> = self
+            .list_recurring()?
+            .into_iter()
+            .filter(|r| {
+                r.is_active
+                    && r.next_due >= at_ms
+                    && r.next_due <= horizon
+                    && r.end_date.is_none_or(|end| r.next_due <= end)
+                    && r.count.is_none_or(|c| r.generated_count < c)
+            })
+            .collect();
+        out.sort_by_key(|r| r.next_due);
+        Ok(out)
+    }
+
+    pub fn recurring_stats(&self, at_ms: i64) -> Result<RecurringStats, ContractError> {
+        let rules = self.list_recurring()?;
+        let active: Vec<&RecurringRule> = rules.iter().filter(|r| r.is_active).collect();
+        let upcoming = self.upcoming_recurring(30, at_ms)?.len();
+        Ok(RecurringStats {
+            total: rules.len(),
+            active: active.len(),
+            inactive: rules.len() - active.len(),
+            upcoming30_days: upcoming,
+            total_generated: rules.iter().map(|r| r.generated_count).sum(),
+            monthly_total: active
+                .iter()
+                .filter(|r| r.frequency == pocketzap_domain::RecurringFrequency::Monthly)
+                .map(|r| r.amount)
+                .sum(),
+            yearly_total: active
+                .iter()
+                .filter(|r| r.frequency == pocketzap_domain::RecurringFrequency::Yearly)
+                .map(|r| r.amount)
+                .sum(),
+        })
+    }
+
+    // ---- Dashboard & Sync --------------------------------------------------
 
     pub fn dashboard_snapshot(
         &self,
@@ -226,7 +1067,8 @@ impl PocketZapCore {
         let owner = self.active_owner()?;
         let txs = self.list_transactions()?;
         let accounts = self.list_accounts()?;
-        let pending = self.sync.due_pending(&owner, i64::MAX)?.len();
+        let pending = self.pending_count()?;
+        let authenticated = self.is_authenticated()?;
 
         Ok(DashboardSnapshot {
             owner: owner.clone(),
@@ -235,16 +1077,594 @@ impl PocketZapCore {
             period_totals: period_totals_in_range(&txs, period_start_ms, period_end_ms),
             asset_positions: asset_positions(&txs),
             sync: SyncStatusSnapshot {
-                online: owner != GUEST_OWNER,
+                online: authenticated,
                 status: "idle".into(),
                 pending,
-                last_synced_at: 0,
+                last_synced_at: self.last_synced(),
                 error: String::new(),
             },
         })
     }
 
+    pub fn sync_status(&self) -> Result<SyncStatus, ContractError> {
+        let authenticated = self.is_authenticated()?;
+        Ok(SyncStatus {
+            online: authenticated,
+            authenticated,
+            status: "idle".into(),
+            pending: self.pending_count()?,
+            last_synced_at: self.last_synced(),
+            error: String::new(),
+        })
+    }
+
+    pub fn pending_count(&self) -> Result<usize, ContractError> {
+        let owner = self.active_owner()?;
+        let entries = self.store.list_outbox()?;
+        Ok(entries
+            .into_iter()
+            .filter(|e| e.owner == owner && e.state == pocketzap_domain::OutboxState::Pending)
+            .count())
+    }
+
+    fn last_synced(&self) -> i64 {
+        self.last_synced_at.read().map(|v| *v).unwrap_or(0)
+    }
+
+    /// Publish every due outbox entry as an encrypted, signed NIP-78 event.
+    pub fn sync_flush(&self, at_ms: i64) -> Result<FlushReport, ContractError> {
+        let owner = self.active_owner()?;
+        if owner == GUEST_OWNER {
+            return Ok(FlushReport {
+                pending: self.pending_count()?,
+                ..Default::default()
+            });
+        }
+
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+
+        let due = self.sync.due_pending(&owner, at_ms)?;
+        let pool = RelayPool::new(self.relays()?);
+        let mut report = FlushReport::default();
+
+        for entry in due {
+            let event_json = build_signed_sync_event(&entry, signer, now_secs())?;
+            let event: Value = serde_json::from_str(&event_json)?;
+            let results = pool.publish_event(&event);
+            if results.iter().any(|r| r.ok) {
+                let event_id = event
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                self.sync.mark_published(entry, event_id)?;
+                report.published += 1;
+            } else {
+                let message = results
+                    .first()
+                    .map(|r| r.message.clone())
+                    .unwrap_or_else(|| "no relay accepted the event".into());
+                self.sync.mark_failed(entry, message.clone(), at_ms)?;
+                report.failed += 1;
+                report.error = message;
+            }
+        }
+
+        if report.published > 0 && report.failed == 0 {
+            self.set_last_synced(at_ms)?;
+        }
+        report.pending = self.pending_count()?;
+        report.last_synced_at = self.last_synced();
+        Ok(report)
+    }
+
+    /// Pull remote NIP-78 records and merge them last-write-wins.
+    pub fn sync_pull(&self, at_ms: i64) -> Result<PullReport, ContractError> {
+        let owner = self.active_owner()?;
+        if owner == GUEST_OWNER {
+            return Ok(PullReport::default());
+        }
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+
+        let cursor_key = format!("sync_cursor_{owner}");
+        let since = self
+            .store
+            .get_meta(&cursor_key)?
+            .and_then(|raw| raw.parse::<i64>().ok())
+            .unwrap_or(0);
+        let mut filter = json!({
+            "kinds": [30078],
+            "authors": [owner],
+            "limit": 500
+        });
+        if since > 0 {
+            filter["since"] = json!(since);
+        }
+
+        let pool = RelayPool::new(self.relays()?);
+        let events = pool.fetch_events(&filter);
+        let mut report = PullReport {
+            fetched: events.len(),
+            ..Default::default()
+        };
+
+        for event in events {
+            let d_tag = event
+                .get("tags")
+                .and_then(Value::as_array)
+                .and_then(|tags| {
+                    tags.iter().find_map(|tag| {
+                        let row = tag.as_array()?;
+                        if row.first().and_then(Value::as_str) == Some("d") {
+                            row.get(1).and_then(Value::as_str).map(str::to_string)
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let Some(d_tag) = d_tag else { continue };
+            if parse_d_tag(&d_tag).is_err() {
+                continue;
+            }
+            let content = event
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let envelope = decrypt_sync_envelope(signer, content, EncryptionScheme::Nip04)
+                .or_else(|_| decrypt_sync_envelope(signer, content, EncryptionScheme::Nip44));
+            match envelope {
+                Ok(envelope) => {
+                    self.sync.merge_remote_envelope(&owner, envelope)?;
+                    report.merged += 1;
+                }
+                Err(_) => continue,
+            }
+        }
+
+        self.store
+            .put_meta(&cursor_key, &(at_ms / 1000).to_string())?;
+        Ok(report)
+    }
+
+    /// Pull inbound kind 9735 zap receipts that mention the active account.
+    pub fn sync_pull_zaps(&self, at_ms: i64) -> Result<PullReport, ContractError> {
+        let owner = self.active_owner()?;
+        if owner == GUEST_OWNER {
+            return Ok(PullReport::default());
+        }
+        let filter = json!({
+            "kinds": [9735],
+            "#p": [owner],
+            "limit": 500
+        });
+        let pool = RelayPool::new(self.relays()?);
+        let events = pool.fetch_events(&filter);
+        let existing: std::collections::HashSet<String> = self
+            .list_transactions()?
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+
+        let mut report = PullReport {
+            fetched: events.len(),
+            ..Default::default()
+        };
+        for event in events {
+            let event_id = event
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if event_id.is_empty() || existing.contains(&event_id) {
+                continue;
+            }
+            let created_at = event.get("created_at").and_then(Value::as_i64).unwrap_or(0);
+            let tags: Vec<Vec<String>> = event
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|row| row.as_array())
+                        .map(|row| {
+                            row.iter()
+                                .filter_map(|v| v.as_str().map(str::to_string))
+                                .collect::<Vec<String>>()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(mut tx) = parse_zap_receipt(&event_id, created_at, &tags, &owner) {
+                tx.owner = owner.clone();
+                self.save_local(
+                    SyncEntity::Transaction,
+                    &tx.id,
+                    &tx.owner,
+                    tx.updated_at,
+                    &tx,
+                )?;
+                report.merged += 1;
+            }
+        }
+        let _ = at_ms;
+        Ok(report)
+    }
+
+    /// Reset backoff on pending entries and revive failed ones, then flush.
+    pub fn sync_retry_now(&self, at_ms: i64) -> Result<FlushReport, ContractError> {
+        let owner = self.active_owner()?;
+        let mut entries = self.store.list_outbox()?;
+        for entry in entries.iter_mut() {
+            if entry.owner != owner {
+                continue;
+            }
+            if entry.state == pocketzap_domain::OutboxState::Failed {
+                entry.state = pocketzap_domain::OutboxState::Pending;
+                entry.attempts = 0;
+                entry.next_attempt_at = Some(0);
+            } else if entry.state == pocketzap_domain::OutboxState::Pending {
+                entry.next_attempt_at = Some(0);
+            }
+            self.store.put_outbox(entry.clone())?;
+        }
+        self.sync_flush(at_ms)
+    }
+
+    // ---- Price -------------------------------------------------------------
+
+    pub fn refresh_price(&self, currency: &str) -> Result<PriceQuote, ContractError> {
+        let quote = fetch_btc_rate(currency)?;
+        {
+            let mut guard = self
+                .rates
+                .write()
+                .map_err(|_| ContractError::Internal("rates write lock".into()))?;
+            guard.insert(quote.currency.clone(), quote.clone());
+            self.store
+                .put_meta("btc_rates", &serde_json::to_string(&*guard)?)?;
+        }
+        Ok(quote)
+    }
+
+    pub fn cached_rates(&self) -> Result<Vec<PriceQuote>, ContractError> {
+        let guard = self
+            .rates
+            .read()
+            .map_err(|_| ContractError::Internal("rates read lock".into()))?;
+        Ok(guard.values().cloned().collect())
+    }
+
+    pub fn convert_sats_to_fiat(sats: i64, btc_rate: f64) -> Result<f64, ContractError> {
+        sats_to_fiat(sats, btc_rate)
+            .ok_or_else(|| DomainError::Validation("invalid BTC rate".into()).into())
+    }
+
+    pub fn convert_fiat_to_sats(fiat: f64, btc_rate: f64) -> Result<i64, ContractError> {
+        fiat_to_sats(fiat, btc_rate)
+            .ok_or_else(|| DomainError::Validation("invalid BTC rate".into()).into())
+    }
+
+    // ---- JSON dispatcher ---------------------------------------------------
+
+    /// Stable JSON entry point used by the C ABI and all native bridges.
+    /// Request: `{ "method": "transactions.upsert", "params": { ... } }`.
+    pub fn invoke_json(&self, request: &str) -> String {
+        match self.invoke_value(request) {
+            Ok(data) => json!({ "ok": true, "data": data }).to_string(),
+            Err(err) => json!({ "ok": false, "error": err.to_string() }).to_string(),
+        }
+    }
+
+    fn invoke_value(&self, request: &str) -> Result<Value, ContractError> {
+        let request: Value = serde_json::from_str(request)?;
+        let method = request
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let params = request.get("params").cloned().unwrap_or(Value::Null);
+        let at_ms = params
+            .get("nowMs")
+            .and_then(Value::as_i64)
+            .unwrap_or_else(now_ms);
+
+        let data = match method {
+            "core.status" => json!({
+                "owner": self.active_owner()?,
+                "authenticated": self.is_authenticated()?,
+                "relays": self.relays()?,
+                "pending": self.pending_count()?,
+            }),
+            "auth.info" => self.account_info()?,
+            "auth.generate" => serde_json::to_value(self.generate_account(at_ms)?)?,
+            "auth.import" => {
+                let secret = require_str(&params, "secret")?;
+                let claim = params
+                    .get("claimGuest")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                serde_json::to_value(self.import_account(secret, claim, at_ms)?)?
+            }
+            "auth.logout" => {
+                self.logout(at_ms)?;
+                Value::Null
+            }
+            "auth.signEvent" => self.sign_event(&params)?,
+            "auth.encrypt" => {
+                let recipient = require_str(&params, "recipient")?;
+                let plaintext = require_str(&params, "plaintext")?;
+                let scheme = scheme_from(&params);
+                Value::String(self.encrypt(recipient, plaintext, scheme)?)
+            }
+            "auth.decrypt" => {
+                let sender = require_str(&params, "sender")?;
+                let ciphertext = require_str(&params, "ciphertext")?;
+                let scheme = scheme_from(&params);
+                Value::String(self.decrypt(sender, ciphertext, scheme)?)
+            }
+            "relays.list" => serde_json::to_value(self.relays()?)?,
+            "relays.add" => {
+                let url = require_str(&params, "url")?;
+                serde_json::to_value(self.add_relay(url)?)?
+            }
+            "relays.remove" => {
+                let url = require_str(&params, "url")?;
+                serde_json::to_value(self.remove_relay(url)?)?
+            }
+            "relays.probe" => serde_json::to_value(self.probe_relays()?)?,
+            "dashboard.snapshot" => {
+                let start = params
+                    .get("periodStartMs")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                let end = params
+                    .get("periodEndMs")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX);
+                serde_json::to_value(self.dashboard_snapshot(start, end)?)?
+            }
+            "accounts.list" => serde_json::to_value(self.list_accounts()?)?,
+            "accounts.upsert" => {
+                let account: LedgerAccount = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_account(account, at_ms)?)?
+            }
+            "accounts.delete" => {
+                self.delete_account(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "assets.list" => serde_json::to_value(self.list_assets()?)?,
+            "assets.upsert" => {
+                let asset: InvestmentAsset = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_asset(asset, at_ms)?)?
+            }
+            "assets.delete" => {
+                self.delete_asset(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "transactions.list" => {
+                let filter: TransactionFilter =
+                    serde_json::from_value(params.clone()).unwrap_or_default();
+                serde_json::to_value(self.filter_transactions(&filter)?)?
+            }
+            "transactions.upsert" => {
+                let tx: Transaction = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_transaction(tx, at_ms)?)?
+            }
+            "transactions.delete" => {
+                self.delete_transaction(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "transactions.stats" => serde_json::to_value(self.transaction_stats(at_ms)?)?,
+            "transactions.spendingByCategory" => {
+                let days = params.get("days").and_then(Value::as_u64).unwrap_or(30) as u32;
+                serde_json::to_value(self.spending_by_category(days, at_ms)?)?
+            }
+            "transactions.categoryTrends" => {
+                let category_id = require_str(&params, "categoryId")?;
+                let days = params.get("days").and_then(Value::as_u64).unwrap_or(30) as u32;
+                serde_json::to_value(self.category_trends(category_id, days, at_ms)?)?
+            }
+            "journal.list" => {
+                let filter: JournalFilter =
+                    serde_json::from_value(params.clone()).unwrap_or_default();
+                serde_json::to_value(self.filter_journal(&filter)?)?
+            }
+            "journal.upsert" => {
+                let entry: JournalEntry = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_journal(entry, at_ms)?)?
+            }
+            "journal.delete" => {
+                self.delete_journal(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "journal.tags" => serde_json::to_value(self.journal_tags()?)?,
+            "categories.list" => serde_json::to_value(self.list_categories()?)?,
+            "categories.upsert" => {
+                let category: Category = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_category(category, at_ms)?)?
+            }
+            "categories.delete" => {
+                self.delete_category(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "budgets.list" => serde_json::to_value(self.list_budgets()?)?,
+            "budgets.upsert" => {
+                let budget: Budget = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_budget(budget, at_ms)?)?
+            }
+            "budgets.delete" => {
+                self.delete_budget(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "budgets.progress" => {
+                serde_json::to_value(self.budget_progress(require_str(&params, "id")?, at_ms)?)?
+            }
+            "budgets.allProgress" => serde_json::to_value(self.all_budget_progress(at_ms)?)?,
+            "budgets.alerts" => serde_json::to_value(self.budget_alerts(at_ms)?)?,
+            "recurring.list" => serde_json::to_value(self.list_recurring()?)?,
+            "recurring.upsert" => {
+                let rule: RecurringRule = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_recurring(rule, at_ms)?)?
+            }
+            "recurring.delete" => {
+                self.delete_recurring(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "recurring.generateDue" => json!(self.generate_due_recurring(at_ms)?),
+            "recurring.upcoming" => {
+                let days = params.get("days").and_then(Value::as_u64).unwrap_or(30) as u32;
+                serde_json::to_value(self.upcoming_recurring(days, at_ms)?)?
+            }
+            "recurring.stats" => serde_json::to_value(self.recurring_stats(at_ms)?)?,
+            "sync.status" => serde_json::to_value(self.sync_status()?)?,
+            "sync.flush" => serde_json::to_value(self.sync_flush(at_ms)?)?,
+            "sync.pull" => serde_json::to_value(self.sync_pull(at_ms)?)?,
+            "sync.pullZaps" => serde_json::to_value(self.sync_pull_zaps(at_ms)?)?,
+            "sync.retryNow" => serde_json::to_value(self.sync_retry_now(at_ms)?)?,
+            "price.refresh" => {
+                let currency = require_str(&params, "currency")?;
+                serde_json::to_value(self.refresh_price(currency)?)?
+            }
+            "price.cached" => serde_json::to_value(self.cached_rates()?)?,
+            "price.satsToFiat" => {
+                let sats = params.get("sats").and_then(Value::as_i64).unwrap_or(0);
+                let rate = params.get("rate").and_then(Value::as_f64).unwrap_or(0.0);
+                json!(Self::convert_sats_to_fiat(sats, rate)?)
+            }
+            "price.fiatToSats" => {
+                let fiat = params.get("fiat").and_then(Value::as_f64).unwrap_or(0.0);
+                let rate = params.get("rate").and_then(Value::as_f64).unwrap_or(0.0);
+                json!(Self::convert_fiat_to_sats(fiat, rate)?)
+            }
+            other => {
+                return Err(DomainError::Validation(format!("unknown method: {other}")).into());
+            }
+        };
+        Ok(data)
+    }
+
     // ---- Internal helpers --------------------------------------------------
+
+    fn owner_or_active(&self, owner: &str) -> Result<String, ContractError> {
+        let trimmed = owner.trim();
+        if trimmed.is_empty() {
+            self.active_owner()
+        } else {
+            Ok(trimmed.to_string())
+        }
+    }
+
+    fn ensure_exists(&self, entity: SyncEntity, id: &str) -> Result<(), ContractError> {
+        if self.store.get_record(entity, id)?.is_none() {
+            return Err(DomainError::NotFound(format!("{}:{id}", entity.as_str())).into());
+        }
+        Ok(())
+    }
+
+    fn validate_transaction_rules(
+        &self,
+        tx: &Transaction,
+        accounts: &[LedgerAccount],
+    ) -> Result<(), ContractError> {
+        if matches!(tx.tx_type, TxType::Income | TxType::Expense) {
+            if let Some(category_id) = tx.category.as_deref().filter(|s| !s.trim().is_empty()) {
+                let categories = self.list_categories()?;
+                let category = categories
+                    .iter()
+                    .find(|c| c.id == category_id)
+                    .ok_or_else(|| DomainError::Validation("invalid category".into()))?;
+                let expected = if tx.tx_type == TxType::Income {
+                    CategoryType::Income
+                } else {
+                    CategoryType::Expense
+                };
+                if category.category_type != expected
+                    && category.category_type != CategoryType::Both
+                {
+                    return Err(DomainError::Validation(format!(
+                        "category {} cannot be used for {:?} transactions",
+                        category.name, tx.tx_type
+                    ))
+                    .into());
+                }
+            }
+        }
+
+        match tx.tx_type {
+            TxType::Transfer => {}
+            TxType::Investment => {
+                let account_id = tx.from_account_id.as_deref().ok_or_else(|| {
+                    DomainError::Validation("investment needs a cash account".into())
+                })?;
+                self.assert_account_currency(tx, account_id, accounts)?;
+            }
+            TxType::InvestmentReturn => {
+                let account_id = tx
+                    .to_account_id
+                    .as_deref()
+                    .ok_or_else(|| DomainError::Validation("return needs a cash account".into()))?;
+                self.assert_account_currency(tx, account_id, accounts)?;
+                if let (Some(asset_id), Some(qty)) = (tx.asset_id.as_deref(), tx.asset_quantity) {
+                    if qty > 0.0 {
+                        let held = self.available_asset_quantity(asset_id, &tx.id)?;
+                        if qty > held + 1e-9 {
+                            return Err(DomainError::InsufficientAssetQuantity {
+                                requested: qty.to_string(),
+                                available: held.to_string(),
+                            }
+                            .into());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn assert_account_currency(
+        &self,
+        tx: &Transaction,
+        account_id: &str,
+        accounts: &[LedgerAccount],
+    ) -> Result<(), ContractError> {
+        let Some(account) = accounts.iter().find(|a| a.id == account_id) else {
+            return Ok(());
+        };
+        if tx.unit != account.currency {
+            return Err(
+                DomainError::Validation("amount must be in the account currency".into()).into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn available_asset_quantity(
+        &self,
+        asset_id: &str,
+        exclude_id: &str,
+    ) -> Result<f64, ContractError> {
+        let txs = self.list_transactions()?;
+        let mut held = 0.0;
+        for tx in txs.iter().filter(|t| t.id != exclude_id) {
+            if tx.asset_id.as_deref() != Some(asset_id) {
+                continue;
+            }
+            let qty = tx.asset_quantity.unwrap_or(0.0);
+            match tx.tx_type {
+                TxType::Investment => held += qty,
+                TxType::InvestmentReturn => held -= qty,
+                _ => {}
+            }
+        }
+        Ok(held)
+    }
 
     fn save_and_queue<T: Serialize>(
         &self,
@@ -253,7 +1673,7 @@ impl PocketZapCore {
         owner: &str,
         updated_at: i64,
         value: &T,
-        now_ms: i64,
+        at_ms: i64,
     ) -> Result<(), ContractError> {
         let payload = serde_json::to_value(value)?;
         self.store.put_record(StoredRecord {
@@ -270,12 +1690,36 @@ impl PocketZapCore {
             owner,
             payload: Some(payload),
             updated_at,
-            now_ms,
+            now_ms: at_ms,
         })?;
         Ok(())
     }
 
-    fn delete_and_queue(&self, entity: SyncEntity, id: &str, now_ms: i64) -> Result<(), ContractError> {
+    fn save_local<T: Serialize>(
+        &self,
+        entity: SyncEntity,
+        id: &str,
+        owner: &str,
+        updated_at: i64,
+        value: &T,
+    ) -> Result<(), ContractError> {
+        let payload = serde_json::to_value(value)?;
+        self.store.put_record(StoredRecord {
+            entity,
+            id: id.to_string(),
+            owner: owner.to_string(),
+            updated_at,
+            payload,
+        })?;
+        Ok(())
+    }
+
+    fn delete_and_queue(
+        &self,
+        entity: SyncEntity,
+        id: &str,
+        at_ms: i64,
+    ) -> Result<(), ContractError> {
         let owner = self.active_owner()?;
         self.store.delete_record(entity, id)?;
         self.sync.enqueue(EnqueueMutation {
@@ -284,13 +1728,13 @@ impl PocketZapCore {
             op: OutboxOp::Delete,
             owner: &owner,
             payload: None,
-            updated_at: now_ms,
-            now_ms,
+            updated_at: at_ms,
+            now_ms: at_ms,
         })?;
         Ok(())
     }
 
-    fn list_typed<T: for<'de> Deserialize<'de>>(&self, entity: SyncEntity) -> Result<Vec<T>, ContractError> {
+    fn list_typed<T: DeserializeOwned>(&self, entity: SyncEntity) -> Result<Vec<T>, ContractError> {
         let owner = self.active_owner()?;
         let rows = self.store.list_records(entity, &owner)?;
         let mut out = Vec::with_capacity(rows.len());
@@ -299,67 +1743,140 @@ impl PocketZapCore {
         }
         Ok(out)
     }
+
+    fn set_last_synced(&self, at_ms: i64) -> Result<(), ContractError> {
+        {
+            let mut guard = self
+                .last_synced_at
+                .write()
+                .map_err(|_| ContractError::Internal("last synced write lock".into()))?;
+            *guard = at_ms;
+        }
+        self.store.put_meta("last_synced_at", &at_ms.to_string())?;
+        Ok(())
+    }
+}
+
+// The core is shared across Swift actors / Kotlin coroutines / desktop threads.
+const _: fn() = || {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<PocketZapCore>();
+};
+
+fn tx_type_name(tx_type: TxType) -> &'static str {
+    match tx_type {
+        TxType::Income => "income",
+        TxType::Expense => "expense",
+        TxType::Transfer => "transfer",
+        TxType::Investment => "investment",
+        TxType::InvestmentReturn => "investment_return",
+        TxType::Adjustment => "adjustment",
+    }
+}
+
+fn scheme_from(params: &Value) -> EncryptionScheme {
+    match params.get("scheme").and_then(Value::as_str) {
+        Some("nip44") => EncryptionScheme::Nip44,
+        _ => EncryptionScheme::Nip04,
+    }
+}
+
+fn require_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, ContractError> {
+    params
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| DomainError::Validation(format!("missing `{key}`")).into())
+}
+
+fn calculate_trend(values: &[f64]) -> String {
+    if values.len() < 2 {
+        return "stable".into();
+    }
+    let mid = values.len() / 2;
+    let first: f64 = values[..mid].iter().sum::<f64>() / mid as f64;
+    let second_len = values.len() - mid;
+    let second: f64 = values[mid..].iter().sum::<f64>() / second_len as f64;
+    if first <= f64::EPSILON {
+        return "stable".into();
+    }
+    let change = (second - first) / first * 100.0;
+    if change > 10.0 {
+        "increasing".into()
+    } else if change < -10.0 {
+        "decreasing".into()
+    } else {
+        "stable".into()
+    }
+}
+
+/// UTC month window containing `at_ms`, expressed as `[start, end)`.
+fn month_range_ms(at_ms: i64) -> (i64, i64) {
+    pocketzap_domain::period_range_ms(BudgetPeriod::Monthly, 0, None, at_ms)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pocketzap_domain::{CurrencyCode, TxType};
+    use pocketzap_domain::{JournalEntry, JournalMood};
+
+    fn account() -> LedgerAccount {
+        LedgerAccount {
+            id: "acc_1".into(),
+            owner: GUEST_OWNER.into(),
+            name: "Lightning".into(),
+            currency: CurrencyCode::Sats,
+            opening_balance: 1_000.0,
+            is_default: true,
+            created_at: 10,
+            updated_at: 10,
+        }
+    }
+
+    fn transaction(id: &str, tx_type: TxType, amount: f64) -> Transaction {
+        Transaction {
+            id: id.into(),
+            owner: GUEST_OWNER.into(),
+            tx_type,
+            amount,
+            unit: CurrencyCode::Sats,
+            fiat_amount: None,
+            fiat_currency: None,
+            sats_amount: Some(amount as i64),
+            description: Some("test".into()),
+            category: None,
+            direction: None,
+            account_id: Some("acc_1".into()),
+            from_account_id: None,
+            to_account_id: None,
+            asset_id: None,
+            asset_quantity: None,
+            sender: None,
+            sender_pubkey: None,
+            recipient: None,
+            bolt11: None,
+            preimage: None,
+            event_id: None,
+            relay: None,
+            is_manual: true,
+            created_at: 1_700_000_000_000,
+            updated_at: 1_700_000_000_000,
+        }
+    }
 
     #[test]
     fn end_to_end_guest_to_account_claim_and_dashboard() {
         let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
         assert_eq!(core.active_owner().unwrap(), GUEST_OWNER);
-
-        core.upsert_account(
-            LedgerAccount {
-                id: "acc_1".into(),
-                owner: GUEST_OWNER.into(),
-                name: "Lightning".into(),
-                currency: CurrencyCode::Sats,
-                opening_balance: 1_000.0,
-                is_default: true,
-                created_at: 10,
-                updated_at: 10,
-            },
-            10,
-        )
-        .unwrap();
-
+        core.upsert_account(account(), 10).unwrap();
         core.upsert_transaction(
-            Transaction {
-                id: "tx_1".into(),
-                owner: GUEST_OWNER.into(),
-                tx_type: TxType::Income,
-                amount: 210.0,
-                unit: CurrencyCode::Sats,
-                fiat_amount: None,
-                fiat_currency: None,
-                sats_amount: Some(210),
-                description: Some("Morning zap".into()),
-                category: Some("tips".into()),
-                direction: None,
-                account_id: Some("acc_1".into()),
-                from_account_id: None,
-                to_account_id: None,
-                asset_id: None,
-                asset_quantity: None,
-                sender: None,
-                sender_pubkey: None,
-                recipient: None,
-                bolt11: None,
-                preimage: None,
-                event_id: None,
-                relay: None,
-                is_manual: true,
-                created_at: 1_700_000_000_000,
-                updated_at: 1_700_000_000_000,
-            },
+            transaction("tx_1", TxType::Income, 210.0),
             1_700_000_000_000,
         )
         .unwrap();
 
-        let claimed = core.set_active_owner("npub_alice", true, 1_700_000_005_000).unwrap();
+        let claimed = core
+            .set_active_owner("npub_alice", true, 1_700_000_005_000)
+            .unwrap();
         assert_eq!(claimed, 2);
 
         let snap = core
@@ -369,5 +1886,165 @@ mod tests {
         assert_eq!(snap.primary_cash_balance, 1_210.0);
         assert_eq!(snap.period_totals.income, 210.0);
         assert_eq!(snap.sync.pending, 2);
+    }
+
+    #[test]
+    fn invoke_json_dispatches_crud() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        let created = core.invoke_json(
+            r#"{"method":"accounts.upsert","params":{"id":"a1","owner":"guest","name":"Cash","currency":"SATS","openingBalance":500,"isDefault":true,"createdAt":1,"updatedAt":1}}"#,
+        );
+        let parsed: Value = serde_json::from_str(&created).unwrap();
+        assert_eq!(parsed["ok"], Value::Bool(true));
+
+        let listed = core.invoke_json(r#"{"method":"accounts.list"}"#);
+        let parsed: Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(parsed["data"].as_array().unwrap().len(), 1);
+
+        let bad = core.invoke_json(r#"{"method":"nope"}"#);
+        let parsed: Value = serde_json::from_str(&bad).unwrap();
+        assert_eq!(parsed["ok"], Value::Bool(false));
+    }
+
+    #[test]
+    fn rejects_cross_currency_transfer() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        core.upsert_account(account(), 10).unwrap();
+        core.upsert_account(
+            LedgerAccount {
+                id: "acc_thb".into(),
+                owner: GUEST_OWNER.into(),
+                name: "THB".into(),
+                currency: CurrencyCode::Thb,
+                opening_balance: 0.0,
+                is_default: false,
+                created_at: 10,
+                updated_at: 10,
+            },
+            10,
+        )
+        .unwrap();
+        let mut tx = transaction("tx_transfer", TxType::Transfer, 100.0);
+        tx.account_id = None;
+        tx.from_account_id = Some("acc_1".into());
+        tx.to_account_id = Some("acc_thb".into());
+        assert!(core.upsert_transaction(tx, 20).is_err());
+    }
+
+    #[test]
+    fn budget_progress_uses_category_and_period() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        core.upsert_account(account(), 10).unwrap();
+        core.upsert_budget(
+            Budget {
+                id: "b1".into(),
+                owner: GUEST_OWNER.into(),
+                name: "Food".into(),
+                category_id: "food".into(),
+                amount: 1000.0,
+                period: BudgetPeriod::Monthly,
+                start_date: 0,
+                end_date: None,
+                alert_threshold: 0.7,
+                rollover: false,
+                is_active: true,
+                created_at: 1,
+                updated_at: 1,
+            },
+            1_700_000_000_000,
+        )
+        .unwrap();
+        let mut spend = transaction("tx_spend", TxType::Expense, 800.0);
+        spend.category = Some("food".into());
+        spend.created_at = 1_700_000_000_000;
+        core.upsert_transaction(spend, 1_700_000_000_000).unwrap();
+        let progress = core.budget_progress("b1", 1_700_000_000_000).unwrap();
+        assert_eq!(progress.spent, 800.0);
+        assert_eq!(progress.health, BudgetHealth::Warning);
+    }
+
+    #[test]
+    fn journal_roundtrip_and_tags() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        core.upsert_journal(
+            JournalEntry {
+                id: "j1".into(),
+                owner: GUEST_OWNER.into(),
+                title: "Morning".into(),
+                text: "Felt good".into(),
+                tag: "personal".into(),
+                tags: vec!["personal".into(), "gratitude".into()],
+                mood: Some(JournalMood::Good),
+                linked_transaction: None,
+                event_id: None,
+                created_at: 1_700_000_000,
+                updated_at: 1_700_000_000_000,
+            },
+            1_700_000_000_000,
+        )
+        .unwrap();
+        assert_eq!(core.list_journal().unwrap().len(), 1);
+        let tags = core.journal_tags().unwrap();
+        assert_eq!(tags.get("gratitude"), Some(&1));
+    }
+
+    #[test]
+    fn recurring_generation_creates_due_transactions() {
+        use pocketzap_domain::{RecurringFrequency, RecurringRule};
+
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        core.upsert_account(account(), 10).unwrap();
+        let day = 86_400_000i64;
+        core.upsert_recurring(
+            RecurringRule {
+                id: "r1".into(),
+                owner: GUEST_OWNER.into(),
+                name: "Rent".into(),
+                description: String::new(),
+                amount: 500.0,
+                tx_type: TxType::Expense,
+                category_id: Some("bills".into()),
+                frequency: RecurringFrequency::Daily,
+                interval: 1,
+                start_date: 1_000,
+                end_date: None,
+                count: Some(3),
+                day_of_week: None,
+                day_of_month: None,
+                month_of_year: None,
+                is_active: true,
+                last_generated: None,
+                next_due: 1_000,
+                generated_count: 0,
+                created_at: 10,
+                updated_at: 10,
+            },
+            10,
+        )
+        .unwrap();
+
+        let generated = core.generate_due_recurring(1_000 + 2 * day + 1).unwrap();
+        assert_eq!(generated, 3);
+        assert_eq!(core.list_transactions().unwrap().len(), 3);
+        let mut rules = core.list_recurring().unwrap();
+        let rule = rules.remove(0);
+        assert_eq!(rule.generated_count, 3);
+    }
+
+    #[test]
+    fn generated_account_can_sign_events() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        let info = core.generate_account(1).unwrap();
+        assert!(info.nsec.is_some());
+        let signed = core
+            .sign_event(&json!({
+                "kind": 30078,
+                "created_at": 1_700_000_000,
+                "tags": [["d", "zapjournal:journal:j1"]],
+                "content": "encrypted"
+            }))
+            .unwrap();
+        assert!(signed.get("sig").is_some());
+        assert_eq!(signed["pubkey"], Value::String(info.pubkey));
     }
 }

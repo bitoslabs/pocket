@@ -51,13 +51,17 @@ pub enum AssetSubtype {
 #[serde(rename_all = "camelCase")]
 pub struct LedgerAccount {
     pub id: String,
+    #[serde(default)]
     pub owner: String,
     pub name: String,
     pub currency: CurrencyCode,
+    #[serde(default)]
     pub opening_balance: f64,
     #[serde(default)]
     pub is_default: bool,
+    #[serde(default)]
     pub created_at: i64,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
@@ -80,12 +84,15 @@ impl LedgerAccount {
 #[serde(rename_all = "camelCase")]
 pub struct InvestmentAsset {
     pub id: String,
+    #[serde(default)]
     pub owner: String,
     pub name: String,
     pub subtype: AssetSubtype,
     #[serde(default)]
     pub symbol: String,
+    #[serde(default)]
     pub created_at: i64,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
@@ -103,6 +110,7 @@ impl InvestmentAsset {
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub id: String,
+    #[serde(default)]
     pub owner: String,
     #[serde(rename = "type")]
     pub tx_type: TxType,
@@ -151,8 +159,9 @@ pub struct Transaction {
     #[serde(default)]
     pub is_manual: bool,
     /// Unix timestamp (seconds or milliseconds; normalized by `to_ms`).
-    #[serde(alias = "created_at")]
+    #[serde(alias = "created_at", default)]
     pub created_at: i64,
+    #[serde(default)]
     pub updated_at: i64,
 }
 
@@ -169,9 +178,10 @@ impl Transaction {
         }
 
         if self.tx_type == TxType::Transfer {
-            let from_id = self.from_account_id.as_deref().ok_or_else(|| {
-                DomainError::Validation("transfer requires fromAccountId".into())
-            })?;
+            let from_id = self
+                .from_account_id
+                .as_deref()
+                .ok_or_else(|| DomainError::Validation("transfer requires fromAccountId".into()))?;
             let to_id = self
                 .to_account_id
                 .as_deref()

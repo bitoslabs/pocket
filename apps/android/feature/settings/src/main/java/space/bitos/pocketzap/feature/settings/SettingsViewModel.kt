@@ -1,0 +1,287 @@
+package space.bitos.pocketzap.feature.settings
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import space.bitos.pocketzap.core.rustbridge.AuthInfo
+import space.bitos.pocketzap.core.rustbridge.CoreStatus
+import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
+import space.bitos.pocketzap.core.rustbridge.PriceQuote
+import space.bitos.pocketzap.core.rustbridge.RelayStatus
+import space.bitos.pocketzap.core.rustbridge.SyncStatus
+import space.bitos.pocketzap.core.security.SecretVault
+
+data class SettingsUiState(
+    val loading: Boolean = true,
+    val coreAvailable: Boolean = true,
+    val error: String? = null,
+    val message: String? = null,
+    val authInfo: AuthInfo = AuthInfo(),
+    val coreStatus: CoreStatus = CoreStatus(),
+    val relays: List<String> = emptyList(),
+    val relayStatuses: List<RelayStatus> = emptyList(),
+    val priceCurrency: String = "USD",
+    val quotes: List<PriceQuote> = emptyList(),
+    val syncStatus: SyncStatus = SyncStatus(),
+    val generatedNsec: String? = null,
+    val storedKeyAvailable: Boolean = false,
+    val encryptedStorageAvailable: Boolean = true,
+    val loggedOut: Boolean = false,
+)
+
+class SettingsViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = PocketZapRepository()
+    private val vault = SecretVault.create(application)
+
+    var state by mutableStateOf(
+        SettingsUiState(
+            coreAvailable = repository.isCoreAvailable,
+            storedKeyAvailable = vault.hasNsec(),
+            encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
+        ),
+    )
+        private set
+
+    init {
+        load()
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            state = state.copy(loading = true, error = null)
+            try {
+                val authInfo = repository.authInfo()
+                val coreStatus = repository.coreStatus()
+                val relays = repository.relays()
+                val quotes = repository.cachedPrices()
+                val syncStatus = repository.syncStatus()
+                state = state.copy(
+                    loading = false,
+                    error = null,
+                    coreAvailable = repository.isCoreAvailable,
+                    authInfo = authInfo,
+                    coreStatus = coreStatus,
+                    relays = relays,
+                    quotes = quotes,
+                    syncStatus = syncStatus,
+                    storedKeyAvailable = vault.hasNsec(),
+                    encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
+                )
+            } catch (t: Throwable) {
+                state = state.copy(
+                    loading = false,
+                    error = t.message ?: "Could not load settings",
+                    coreAvailable = repository.isCoreAvailable,
+                )
+            }
+        }
+    }
+
+    fun clearMessage() {
+        state = state.copy(message = null, error = null)
+    }
+
+    fun dismissGeneratedNsec() {
+        state = state.copy(generatedNsec = null)
+    }
+
+    fun setPriceCurrency(currency: String) {
+        state = state.copy(priceCurrency = currency.uppercase())
+    }
+
+    fun importNsec(secret: String) {
+        if (secret.isBlank()) {
+            state = state.copy(error = "Paste an nsec or hex secret key first")
+            return
+        }
+        viewModelScope.launch {
+            state = state.copy(error = null)
+            try {
+                repository.importAccount(secret.trim(), claimGuest = true)
+                vault.saveNsec(secret.trim())
+                val authInfo = repository.authInfo()
+                val coreStatus = repository.coreStatus()
+                state = state.copy(
+                    authInfo = authInfo,
+                    coreStatus = coreStatus,
+                    storedKeyAvailable = true,
+                    message = "Identity imported and stored in the Keystore vault",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not import identity")
+            }
+        }
+    }
+
+    fun generateAccount() {
+        viewModelScope.launch {
+            state = state.copy(error = null)
+            try {
+                val credentials = repository.generateAccount()
+                val nsec = credentials.nsec
+                if (nsec.isNullOrBlank()) {
+                    state = state.copy(error = "Core did not return a new nsec")
+                    return@launch
+                }
+                vault.saveNsec(nsec)
+                val authInfo = repository.authInfo()
+                val coreStatus = repository.coreStatus()
+                state = state.copy(
+                    authInfo = authInfo,
+                    coreStatus = coreStatus,
+                    generatedNsec = nsec,
+                    storedKeyAvailable = true,
+                    message = "New identity generated. Store the nsec before leaving this screen.",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not generate identity")
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            try {
+                repository.logout()
+            } catch (_: Throwable) {
+                // Local logout still clears the vault even if the core signer is absent.
+            }
+            vault.clear()
+            state = state.copy(
+                authInfo = AuthInfo(),
+                coreStatus = CoreStatus(),
+                generatedNsec = null,
+                storedKeyAvailable = false,
+                loggedOut = true,
+                message = "Logged out and removed the local nsec",
+            )
+        }
+    }
+
+    fun consumeLogout() {
+        state = state.copy(loggedOut = false)
+    }
+
+    fun addRelay(url: String) {
+        if (url.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val relays = repository.addRelay(url.trim())
+                state = state.copy(relays = relays, message = "Relay added")
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not add relay")
+            }
+        }
+    }
+
+    fun removeRelay(url: String) {
+        viewModelScope.launch {
+            try {
+                val relays = repository.removeRelay(url)
+                state = state.copy(relays = relays, message = "Relay removed")
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not remove relay")
+            }
+        }
+    }
+
+    fun probeRelays() {
+        viewModelScope.launch {
+            try {
+                val statuses = repository.probeRelays()
+                state = state.copy(
+                    relayStatuses = statuses,
+                    message = "Probed ${statuses.size} relay(s)",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not probe relays")
+            }
+        }
+    }
+
+    fun refreshPrice() {
+        viewModelScope.launch {
+            try {
+                repository.refreshPrice(state.priceCurrency.ifBlank { "USD" })
+                val quotes = repository.cachedPrices()
+                state = state.copy(quotes = quotes, message = "BTC price refreshed")
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not refresh BTC price")
+            }
+        }
+    }
+
+    fun refreshSyncStatus() {
+        viewModelScope.launch {
+            try {
+                state = state.copy(syncStatus = repository.syncStatus())
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not refresh sync status")
+            }
+        }
+    }
+
+    fun flush() {
+        viewModelScope.launch {
+            try {
+                val report = repository.syncFlush()
+                state = state.copy(
+                    syncStatus = repository.syncStatus(),
+                    message = "Flush: ${report.published} published, ${report.failed} failed, " +
+                        "${report.pending} pending" +
+                        if (report.error.isBlank()) "" else " · ${report.error}",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Flush failed")
+            }
+        }
+    }
+
+    fun pull() {
+        viewModelScope.launch {
+            try {
+                val report = repository.syncPull()
+                state = state.copy(
+                    syncStatus = repository.syncStatus(),
+                    message = "Pull: ${report.fetched} fetched, ${report.merged} merged" +
+                        if (report.error.isBlank()) "" else " · ${report.error}",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Pull failed")
+            }
+        }
+    }
+
+    fun pullZaps() {
+        viewModelScope.launch {
+            try {
+                val report = repository.syncPullZaps()
+                state = state.copy(
+                    syncStatus = repository.syncStatus(),
+                    message = "Zap pull: ${report.fetched} fetched, ${report.merged} merged" +
+                        if (report.error.isBlank()) "" else " · ${report.error}",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Zap pull failed")
+            }
+        }
+    }
+
+    fun retryNow() {
+        viewModelScope.launch {
+            try {
+                val report = repository.syncRetryNow()
+                state = state.copy(
+                    syncStatus = repository.syncStatus(),
+                    message = "Retry: ${report.published} published, ${report.failed} failed",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Retry failed")
+            }
+        }
+    }
+}

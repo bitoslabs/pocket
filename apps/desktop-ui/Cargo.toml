@@ -1,0 +1,19 @@
+[package]
+name = "pocketzap-desktop-ui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Shared egui/eframe desktop UI for PocketZap on Windows, Linux, and other native shells."
+
+[lib]
+name = "pocketzap_desktop_ui"
+path = "src/lib.rs"
+
+[dependencies]
+pocketzap-ffi = { path = "../../rust-core/crates/pocketzap-ffi" }
+pocketzap-domain = { path = "../../rust-core/crates/pocketzap-domain" }
+serde_json = "1"
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["wayland", "x11"] }

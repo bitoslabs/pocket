@@ -1,17 +1,318 @@
 import Foundation
 
-/// Swift DTOs mirroring `rust-core/crates/pocketzap-domain` & `pocketzap-ffi`.
-public struct DashboardSnapshotDTO: Codable, Sendable {
-    public let owner: String
-    public let primaryCashBalance: Double
-    public let balancesByCurrency: [String: Double]
-}
-
+/// One JSON request/response facade over the shared Rust engine.
+///
+/// Every native feature is implemented through the single C ABI function
+/// `pocketzap_invoke(const PocketZapCore*, const char*)`. This protocol exposes
+/// the raw dispatcher plus typed convenience methods mirroring
+/// `docs/native-ffi-contract.md`.
 public protocol PocketZapCoreClient: Sendable {
-    func activeOwner() async -> String
+    /// Whether the underlying Rust core could be loaded. When `false` the app
+    /// renders an empty read-only state instead of duplicating ledger logic.
+    var isAvailable: Bool { get async }
+
+    /// Raw JSON dispatcher.
+    /// - Parameters:
+    ///   - method: e.g. `"transactions.upsert"`.
+    ///   - params: JSON-compatible object.
+    /// - Returns: The `data` field of a successful `{"ok":true,"data":...}` response.
+    func invoke(method: String, params: sending [String: Any]) async throws -> sending Any
 }
 
-public actor StubPocketZapCoreClient: PocketZapCoreClient {
-    public init() {}
-    public func activeOwner() async -> String { "guest" }
+// MARK: - Typed conveniences
+
+public extension PocketZapCoreClient {
+    // Dashboard ---------------------------------------------------------------
+
+    func dashboardSnapshot(periodStartMs: Int64, periodEndMs: Int64) async throws -> DashboardSnapshotDTO {
+        try await invokeDecoded(
+            DashboardSnapshotDTO.self,
+            method: "dashboard.snapshot",
+            params: ["periodStartMs": periodStartMs, "periodEndMs": periodEndMs]
+        )
+    }
+
+    // Accounts ----------------------------------------------------------------
+
+    func listAccounts() async throws -> [LedgerAccountDTO] {
+        try await invokeDecoded([LedgerAccountDTO].self, method: "accounts.list")
+    }
+
+    func upsertAccount(_ account: LedgerAccountDTO) async throws -> LedgerAccountDTO {
+        try await invokeDecoded(LedgerAccountDTO.self, method: "accounts.upsert", params: try zapEncode(account))
+    }
+
+    func deleteAccount(id: String) async throws {
+        try await invokeVoid(method: "accounts.delete", params: ["id": id])
+    }
+
+    // Assets ------------------------------------------------------------------
+
+    func listAssets() async throws -> [InvestmentAssetDTO] {
+        try await invokeDecoded([InvestmentAssetDTO].self, method: "assets.list")
+    }
+
+    func upsertAsset(_ asset: InvestmentAssetDTO) async throws -> InvestmentAssetDTO {
+        try await invokeDecoded(InvestmentAssetDTO.self, method: "assets.upsert", params: try zapEncode(asset))
+    }
+
+    func deleteAsset(id: String) async throws {
+        try await invokeVoid(method: "assets.delete", params: ["id": id])
+    }
+
+    // Transactions ------------------------------------------------------------
+
+    func listTransactions(
+        type: String? = nil,
+        category: String? = nil,
+        startDate: Int64? = nil,
+        endDate: Int64? = nil,
+        limit: Int? = nil
+    ) async throws -> [TransactionDTO] {
+        var params: [String: Any] = [:]
+        if let type { params["type"] = type }
+        if let category { params["category"] = category }
+        if let startDate { params["startDate"] = startDate }
+        if let endDate { params["endDate"] = endDate }
+        if let limit { params["limit"] = limit }
+        return try await invokeDecoded([TransactionDTO].self, method: "transactions.list", params: params)
+    }
+
+    func upsertTransaction(_ transaction: TransactionDTO) async throws -> TransactionDTO {
+        try await invokeDecoded(TransactionDTO.self, method: "transactions.upsert", params: try zapEncode(transaction))
+    }
+
+    func deleteTransaction(id: String) async throws {
+        try await invokeVoid(method: "transactions.delete", params: ["id": id])
+    }
+
+    func transactionStats() async throws -> TransactionStatsDTO {
+        try await invokeDecoded(TransactionStatsDTO.self, method: "transactions.stats")
+    }
+
+    func spendingByCategory(days: Int = 30) async throws -> [CategorySpendingDTO] {
+        try await invokeDecoded([CategorySpendingDTO].self, method: "transactions.spendingByCategory", params: ["days": days])
+    }
+
+    // Journal -----------------------------------------------------------------
+
+    func listJournal(
+        tag: String? = nil,
+        search: String? = nil,
+        startDate: Int64? = nil,
+        endDate: Int64? = nil,
+        limit: Int? = nil
+    ) async throws -> [JournalEntryDTO] {
+        var params: [String: Any] = [:]
+        if let tag, !tag.isEmpty { params["tag"] = tag }
+        if let search, !search.isEmpty { params["search"] = search }
+        if let startDate { params["startDate"] = startDate }
+        if let endDate { params["endDate"] = endDate }
+        if let limit { params["limit"] = limit }
+        return try await invokeDecoded([JournalEntryDTO].self, method: "journal.list", params: params)
+    }
+
+    func upsertJournal(_ entry: JournalEntryDTO) async throws -> JournalEntryDTO {
+        try await invokeDecoded(JournalEntryDTO.self, method: "journal.upsert", params: try zapEncode(entry))
+    }
+
+    func deleteJournal(id: String) async throws {
+        try await invokeVoid(method: "journal.delete", params: ["id": id])
+    }
+
+    func journalTags() async throws -> [String: Int] {
+        try await invokeDecoded([String: Int].self, method: "journal.tags")
+    }
+
+    // Categories --------------------------------------------------------------
+
+    func listCategories() async throws -> [CategoryDTO] {
+        try await invokeDecoded([CategoryDTO].self, method: "categories.list")
+    }
+
+    func upsertCategory(_ category: CategoryDTO) async throws -> CategoryDTO {
+        try await invokeDecoded(CategoryDTO.self, method: "categories.upsert", params: try zapEncode(category))
+    }
+
+    func deleteCategory(id: String) async throws {
+        try await invokeVoid(method: "categories.delete", params: ["id": id])
+    }
+
+    // Budgets -----------------------------------------------------------------
+
+    func listBudgets() async throws -> [BudgetDTO] {
+        try await invokeDecoded([BudgetDTO].self, method: "budgets.list")
+    }
+
+    func upsertBudget(_ budget: BudgetDTO) async throws -> BudgetDTO {
+        try await invokeDecoded(BudgetDTO.self, method: "budgets.upsert", params: try zapEncode(budget))
+    }
+
+    func deleteBudget(id: String) async throws {
+        try await invokeVoid(method: "budgets.delete", params: ["id": id])
+    }
+
+    func budgetProgress(id: String) async throws -> BudgetProgressDTO {
+        try await invokeDecoded(BudgetProgressDTO.self, method: "budgets.progress", params: ["id": id])
+    }
+
+    func allBudgetProgress() async throws -> [BudgetProgressDTO] {
+        try await invokeDecoded([BudgetProgressDTO].self, method: "budgets.allProgress")
+    }
+
+    func budgetAlerts() async throws -> [BudgetProgressDTO] {
+        try await invokeDecoded([BudgetProgressDTO].self, method: "budgets.alerts")
+    }
+
+    // Recurring ---------------------------------------------------------------
+
+    func listRecurring() async throws -> [RecurringRuleDTO] {
+        try await invokeDecoded([RecurringRuleDTO].self, method: "recurring.list")
+    }
+
+    func upsertRecurring(_ rule: RecurringRuleDTO) async throws -> RecurringRuleDTO {
+        try await invokeDecoded(RecurringRuleDTO.self, method: "recurring.upsert", params: try zapEncode(rule))
+    }
+
+    func deleteRecurring(id: String) async throws {
+        try await invokeVoid(method: "recurring.delete", params: ["id": id])
+    }
+
+    func generateDueRecurring() async throws -> Int {
+        try await invokeDecoded(Int.self, method: "recurring.generateDue")
+    }
+
+    func upcomingRecurring(days: Int = 30) async throws -> [RecurringRuleDTO] {
+        try await invokeDecoded([RecurringRuleDTO].self, method: "recurring.upcoming", params: ["days": days])
+    }
+
+    func recurringStats() async throws -> RecurringStatsDTO {
+        try await invokeDecoded(RecurringStatsDTO.self, method: "recurring.stats")
+    }
+
+    // Price -------------------------------------------------------------------
+
+    func refreshPrice(currency: String) async throws -> PriceQuoteDTO {
+        try await invokeDecoded(PriceQuoteDTO.self, method: "price.refresh", params: ["currency": currency])
+    }
+
+    func cachedPrices() async throws -> [PriceQuoteDTO] {
+        try await invokeDecoded([PriceQuoteDTO].self, method: "price.cached")
+    }
+
+    func satsToFiat(sats: Int64, rate: Double) async throws -> Double {
+        try await invokeDecoded(Double.self, method: "price.satsToFiat", params: ["sats": sats, "rate": rate])
+    }
+
+    func fiatToSats(fiat: Double, rate: Double) async throws -> Int64 {
+        try await invokeDecoded(Int64.self, method: "price.fiatToSats", params: ["fiat": fiat, "rate": rate])
+    }
+
+    // Auth --------------------------------------------------------------------
+
+    func authInfo() async throws -> AuthInfoDTO {
+        try await invokeDecoded(AuthInfoDTO.self, method: "auth.info")
+    }
+
+    func generateAccount() async throws -> AuthInfoDTO {
+        try await invokeDecoded(AuthInfoDTO.self, method: "auth.generate")
+    }
+
+    func importAccount(secret: String, claimGuest: Bool = true) async throws -> AuthInfoDTO {
+        try await invokeDecoded(
+            AuthInfoDTO.self,
+            method: "auth.import",
+            params: ["secret": secret, "claimGuest": claimGuest]
+        )
+    }
+
+    func logout() async throws {
+        try await invokeVoid(method: "auth.logout")
+    }
+
+    // Sync --------------------------------------------------------------------
+
+    func syncStatus() async throws -> SyncStatusDTO {
+        try await invokeDecoded(SyncStatusDTO.self, method: "sync.status")
+    }
+
+    func flush() async throws -> FlushReportDTO {
+        try await invokeDecoded(FlushReportDTO.self, method: "sync.flush")
+    }
+
+    func pull() async throws -> PullReportDTO {
+        try await invokeDecoded(PullReportDTO.self, method: "sync.pull")
+    }
+
+    func pullZaps() async throws -> PullReportDTO {
+        try await invokeDecoded(PullReportDTO.self, method: "sync.pullZaps")
+    }
+
+    func retryNow() async throws -> FlushReportDTO {
+        try await invokeDecoded(FlushReportDTO.self, method: "sync.retryNow")
+    }
+
+    // Relays ------------------------------------------------------------------
+
+    func listRelays() async throws -> [String] {
+        try await invokeDecoded([String].self, method: "relays.list")
+    }
+
+    func addRelay(url: String) async throws -> [String] {
+        try await invokeDecoded([String].self, method: "relays.add", params: ["url": url])
+    }
+
+    func removeRelay(url: String) async throws -> [String] {
+        try await invokeDecoded([String].self, method: "relays.remove", params: ["url": url])
+    }
+
+    func probeRelays() async throws -> [RelayProbeDTO] {
+        try await invokeDecoded([RelayProbeDTO].self, method: "relays.probe")
+    }
+}
+
+// MARK: - Helpers
+
+extension PocketZapCoreClient {
+    func invokeDecoded<T: Decodable>(
+        _ type: T.Type,
+        method: String,
+        params: sending [String: Any] = [:]
+    ) async throws -> T {
+        let raw = try await invoke(method: method, params: params)
+        let data: Data
+        do {
+            data = try JSONSerialization.data(withJSONObject: raw, options: [.fragmentsAllowed])
+        } catch {
+            throw PocketZapCoreError.decoding("response is not JSON: \(error.localizedDescription)")
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw PocketZapCoreError.decoding("\(T.self): \(error)")
+        }
+    }
+
+    func invokeVoid(method: String, params: sending [String: Any] = [:]) async throws {
+        _ = try await invoke(method: method, params: params)
+    }
+}
+
+/// Encode a Codable record into the JSON object shape the core expects.
+func zapEncode<T: Encodable>(_ value: T) throws -> [String: Any] {
+    let data: Data
+    do {
+        data = try JSONEncoder().encode(value)
+    } catch {
+        throw PocketZapCoreError.encoding(String(describing: error))
+    }
+    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        throw PocketZapCoreError.encoding("record did not encode to a JSON object")
+    }
+    return object
+}
+
+/// Current Unix timestamp in milliseconds.
+public func zapNowMs() -> Int64 {
+    Int64((Date().timeIntervalSince1970 * 1000).rounded())
 }

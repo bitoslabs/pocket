@@ -1,27 +1,35 @@
 package space.bitos.pocketzap
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewmodel.compose.viewModel
+import space.bitos.pocketzap.core.ui.PocketZapTheme
+import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.feature.auth.AuthScreen
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("PocketZap Android — Powered by Rust Core")
-                    }
+            PocketZapTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = PzColors.bg) {
+                    PocketZapGate()
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PocketZapGate(session: AppSessionViewModel = viewModel()) {
+    if (session.ready) {
+        PocketZapRoot(onLoggedOut = session::reset)
+    } else {
+        AuthScreen(onDone = session::markReady)
     }
 }

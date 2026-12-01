@@ -89,7 +89,11 @@ impl StoreRepository for SqliteStoreRepository {
         Ok(())
     }
 
-    fn get_record(&self, entity: SyncEntity, id: &str) -> Result<Option<StoredRecord>, StorageError> {
+    fn get_record(
+        &self,
+        entity: SyncEntity,
+        id: &str,
+    ) -> Result<Option<StoredRecord>, StorageError> {
         let conn = self
             .conn
             .lock()

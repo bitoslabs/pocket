@@ -12,3 +12,7 @@ pocketzap-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+nostr.workspace = true
+tungstenite.workspace = true
+rustls.workspace = true
+ureq.workspace = true

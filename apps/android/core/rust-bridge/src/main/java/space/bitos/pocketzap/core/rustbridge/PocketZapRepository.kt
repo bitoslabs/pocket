@@ -1,0 +1,421 @@
+package space.bitos.pocketzap.core.rustbridge
+
+import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+fun newRecordId(prefix: String): String =
+    "${prefix}_${System.currentTimeMillis()}_${Random.nextInt(100_000, 999_999)}"
+
+/**
+ * Thin suspend wrapper over the Rust contract. Reads return typed DTOs, or
+ * empty/default values when the native library is missing; writes fail loudly.
+ * No ledger behaviour is re-implemented in Kotlin.
+ */
+class PocketZapRepository(private val core: RustCore = RustCore) {
+
+    val isCoreAvailable: Boolean get() = core.available
+    val coreLoadError: String? get() = core.loadError
+    val abiVersion: Int get() = core.abiVersion
+
+    // ---- Core / auth -----------------------------------------------------
+
+    suspend fun coreStatus(): CoreStatus =
+        call("core.status", JsonObject(emptyMap()), CoreStatus.serializer(), CoreStatus())
+
+    suspend fun authInfo(): AuthInfo =
+        call("auth.info", JsonObject(emptyMap()), AuthInfo.serializer(), AuthInfo())
+
+    suspend fun generateAccount(): AuthCredentials =
+        callWrite("auth.generate", JsonObject(emptyMap()), AuthCredentials.serializer())
+
+    suspend fun importAccount(secret: String, claimGuest: Boolean = true): AuthCredentials {
+        val params = buildJsonObject {
+            put("secret", secret)
+            put("claimGuest", claimGuest)
+        }
+        return callWrite("auth.import", params, AuthCredentials.serializer())
+    }
+
+    suspend fun logout() {
+        unitCall("auth.logout", JsonObject(emptyMap()))
+    }
+
+    suspend fun signEvent(
+        kind: Int,
+        createdAt: Long,
+        tags: List<List<String>>,
+        content: String,
+    ): JsonObject {
+        val params = buildJsonObject {
+            put("kind", kind)
+            put("createdAt", createdAt)
+            put("tags", core.json.encodeToJsonElement(tags))
+            put("content", content)
+        }
+        return withContext(Dispatchers.IO) {
+            if (!core.available) throw RustCoreException(JnaPocketZapCoreBridge.FALLBACK_ERROR)
+            core.invoke("auth.signEvent", params, JsonObject.serializer())
+        }
+    }
+
+    suspend fun encrypt(recipient: String, plaintext: String, scheme: String = "nip04"): String {
+        val params = buildJsonObject {
+            put("recipient", recipient)
+            put("plaintext", plaintext)
+            put("scheme", scheme)
+        }
+        return callWrite("auth.encrypt", params, String.serializer())
+    }
+
+    suspend fun decrypt(sender: String, ciphertext: String, scheme: String = "nip04"): String {
+        val params = buildJsonObject {
+            put("sender", sender)
+            put("ciphertext", ciphertext)
+            put("scheme", scheme)
+        }
+        return callWrite("auth.decrypt", params, String.serializer())
+    }
+
+    // ---- Relays ----------------------------------------------------------
+
+    suspend fun relays(): List<String> =
+        call("relays.list", JsonObject(emptyMap()), ListSerializer(String.serializer()), emptyList())
+
+    suspend fun addRelay(url: String): List<String> {
+        val params = buildJsonObject { put("url", url) }
+        return callWrite("relays.add", params, ListSerializer(String.serializer()))
+    }
+
+    suspend fun removeRelay(url: String): List<String> {
+        val params = buildJsonObject { put("url", url) }
+        return callWrite("relays.remove", params, ListSerializer(String.serializer()))
+    }
+
+    suspend fun probeRelays(): List<RelayStatus> =
+        callWrite(
+            "relays.probe",
+            JsonObject(emptyMap()),
+            ListSerializer(RelayStatus.serializer()),
+        )
+
+    // ---- Dashboard -------------------------------------------------------
+
+    suspend fun dashboardSnapshot(periodStartMs: Long, periodEndMs: Long): DashboardSnapshot {
+        val params = buildJsonObject {
+            put("periodStartMs", periodStartMs)
+            put("periodEndMs", periodEndMs)
+        }
+        return call("dashboard.snapshot", params, DashboardSnapshot.serializer(), DashboardSnapshot())
+    }
+
+    // ---- Accounts --------------------------------------------------------
+
+    suspend fun accounts(): List<LedgerAccount> =
+        call(
+            "accounts.list",
+            JsonObject(emptyMap()),
+            ListSerializer(LedgerAccount.serializer()),
+            emptyList(),
+        )
+
+    suspend fun upsertAccount(account: LedgerAccount): LedgerAccount {
+        val params = core.json.encodeToJsonElement(LedgerAccount.serializer(), account).jsonObject
+        return callWrite("accounts.upsert", params, LedgerAccount.serializer())
+    }
+
+    suspend fun deleteAccount(id: String) {
+        unitCall("accounts.delete", buildJsonObject { put("id", id) })
+    }
+
+    // ---- Assets ----------------------------------------------------------
+
+    suspend fun assets(): List<InvestmentAsset> =
+        call(
+            "assets.list",
+            JsonObject(emptyMap()),
+            ListSerializer(InvestmentAsset.serializer()),
+            emptyList(),
+        )
+
+    suspend fun upsertAsset(asset: InvestmentAsset): InvestmentAsset {
+        val params = core.json.encodeToJsonElement(InvestmentAsset.serializer(), asset).jsonObject
+        return callWrite("assets.upsert", params, InvestmentAsset.serializer())
+    }
+
+    suspend fun deleteAsset(id: String) {
+        unitCall("assets.delete", buildJsonObject { put("id", id) })
+    }
+
+    // ---- Transactions ----------------------------------------------------
+
+    suspend fun transactions(
+        type: String? = null,
+        category: String? = null,
+        startDate: Long? = null,
+        endDate: Long? = null,
+        limit: Int? = null,
+    ): List<Transaction> {
+        val params = buildJsonObject {
+            type?.let { put("type", it) }
+            category?.let { put("category", it) }
+            startDate?.let { put("startDate", it) }
+            endDate?.let { put("endDate", it) }
+            limit?.let { put("limit", it) }
+        }
+        return call(
+            "transactions.list",
+            params,
+            ListSerializer(Transaction.serializer()),
+            emptyList(),
+        )
+    }
+
+    suspend fun upsertTransaction(transaction: Transaction): Transaction {
+        val params = core.json.encodeToJsonElement(Transaction.serializer(), transaction).jsonObject
+        return callWrite("transactions.upsert", params, Transaction.serializer())
+    }
+
+    suspend fun deleteTransaction(id: String) {
+        unitCall("transactions.delete", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun transactionStats(): Stats =
+        call("transactions.stats", JsonObject(emptyMap()), Stats.serializer(), Stats())
+
+    suspend fun spendingByCategory(days: Int = 30): List<CategorySpending> {
+        val params = buildJsonObject { put("days", days) }
+        return call(
+            "transactions.spendingByCategory",
+            params,
+            ListSerializer(CategorySpending.serializer()),
+            emptyList(),
+        )
+    }
+
+    suspend fun categoryTrends(categoryId: String, days: Int = 30): CategoryTrend {
+        val params = buildJsonObject {
+            put("categoryId", categoryId)
+            put("days", days)
+        }
+        return call("transactions.categoryTrends", params, CategoryTrend.serializer(), CategoryTrend())
+    }
+
+    // ---- Journal ---------------------------------------------------------
+
+    suspend fun journal(
+        tag: String? = null,
+        search: String? = null,
+        startDate: Long? = null,
+        endDate: Long? = null,
+        limit: Int? = null,
+    ): List<JournalEntry> {
+        val params = buildJsonObject {
+            tag?.let { put("tag", it) }
+            search?.let { put("search", it) }
+            startDate?.let { put("startDate", it) }
+            endDate?.let { put("endDate", it) }
+            limit?.let { put("limit", it) }
+        }
+        return call(
+            "journal.list",
+            params,
+            ListSerializer(JournalEntry.serializer()),
+            emptyList(),
+        )
+    }
+
+    suspend fun upsertJournal(entry: JournalEntry): JournalEntry {
+        val params = core.json.encodeToJsonElement(JournalEntry.serializer(), entry).jsonObject
+        return callWrite("journal.upsert", params, JournalEntry.serializer())
+    }
+
+    suspend fun deleteJournal(id: String) {
+        unitCall("journal.delete", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun journalTags(): Map<String, Int> =
+        call(
+            "journal.tags",
+            JsonObject(emptyMap()),
+            MapSerializer(String.serializer(), Int.serializer()),
+            emptyMap(),
+        )
+
+    // ---- Categories ------------------------------------------------------
+
+    suspend fun categories(): List<Category> =
+        call(
+            "categories.list",
+            JsonObject(emptyMap()),
+            ListSerializer(Category.serializer()),
+            emptyList(),
+        )
+
+    suspend fun upsertCategory(category: Category): Category {
+        val params = core.json.encodeToJsonElement(Category.serializer(), category).jsonObject
+        return callWrite("categories.upsert", params, Category.serializer())
+    }
+
+    suspend fun deleteCategory(id: String) {
+        unitCall("categories.delete", buildJsonObject { put("id", id) })
+    }
+
+    // ---- Budgets ---------------------------------------------------------
+
+    suspend fun budgets(): List<Budget> =
+        call("budgets.list", JsonObject(emptyMap()), ListSerializer(Budget.serializer()), emptyList())
+
+    suspend fun upsertBudget(budget: Budget): Budget {
+        val params = core.json.encodeToJsonElement(Budget.serializer(), budget).jsonObject
+        return callWrite("budgets.upsert", params, Budget.serializer())
+    }
+
+    suspend fun deleteBudget(id: String) {
+        unitCall("budgets.delete", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun budgetProgress(id: String): BudgetProgress {
+        val params = buildJsonObject { put("id", id) }
+        return call("budgets.progress", params, BudgetProgress.serializer(), BudgetProgress())
+    }
+
+    suspend fun allBudgetProgress(): List<BudgetProgress> =
+        call(
+            "budgets.allProgress",
+            JsonObject(emptyMap()),
+            ListSerializer(BudgetProgress.serializer()),
+            emptyList(),
+        )
+
+    suspend fun budgetAlerts(): List<BudgetProgress> =
+        call(
+            "budgets.alerts",
+            JsonObject(emptyMap()),
+            ListSerializer(BudgetProgress.serializer()),
+            emptyList(),
+        )
+
+    // ---- Recurring -------------------------------------------------------
+
+    suspend fun recurring(): List<RecurringRule> =
+        call(
+            "recurring.list",
+            JsonObject(emptyMap()),
+            ListSerializer(RecurringRule.serializer()),
+            emptyList(),
+        )
+
+    suspend fun upsertRecurring(rule: RecurringRule): RecurringRule {
+        val params = core.json.encodeToJsonElement(RecurringRule.serializer(), rule).jsonObject
+        return callWrite("recurring.upsert", params, RecurringRule.serializer())
+    }
+
+    suspend fun deleteRecurring(id: String) {
+        unitCall("recurring.delete", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun generateDueRecurring(): Int =
+        callWrite("recurring.generateDue", JsonObject(emptyMap()), Int.serializer())
+
+    suspend fun upcomingRecurring(days: Int = 30): List<RecurringRule> {
+        val params = buildJsonObject { put("days", days) }
+        return call(
+            "recurring.upcoming",
+            params,
+            ListSerializer(RecurringRule.serializer()),
+            emptyList(),
+        )
+    }
+
+    suspend fun recurringStats(): RecurringStats =
+        call(
+            "recurring.stats",
+            JsonObject(emptyMap()),
+            RecurringStats.serializer(),
+            RecurringStats(),
+        )
+
+    // ---- Sync ------------------------------------------------------------
+
+    suspend fun syncStatus(): SyncStatus =
+        call("sync.status", JsonObject(emptyMap()), SyncStatus.serializer(), SyncStatus())
+
+    suspend fun syncFlush(): FlushReport =
+        callWrite("sync.flush", JsonObject(emptyMap()), FlushReport.serializer())
+
+    suspend fun syncPull(): PullReport =
+        callWrite("sync.pull", JsonObject(emptyMap()), PullReport.serializer())
+
+    suspend fun syncPullZaps(): PullReport =
+        callWrite("sync.pullZaps", JsonObject(emptyMap()), PullReport.serializer())
+
+    suspend fun syncRetryNow(): FlushReport =
+        callWrite("sync.retryNow", JsonObject(emptyMap()), FlushReport.serializer())
+
+    // ---- Price -----------------------------------------------------------
+
+    suspend fun refreshPrice(currency: String): PriceQuote {
+        val params = buildJsonObject { put("currency", currency) }
+        return callWrite("price.refresh", params, PriceQuote.serializer())
+    }
+
+    suspend fun cachedPrices(): List<PriceQuote> =
+        call(
+            "price.cached",
+            JsonObject(emptyMap()),
+            ListSerializer(PriceQuote.serializer()),
+            emptyList(),
+        )
+
+    suspend fun satsToFiat(sats: Long, rate: Double): Double {
+        val params = buildJsonObject {
+            put("sats", sats)
+            put("rate", rate)
+        }
+        return call("price.satsToFiat", params, Double.serializer(), 0.0)
+    }
+
+    suspend fun fiatToSats(fiat: Double, rate: Double): Double {
+        val params = buildJsonObject {
+            put("fiat", fiat)
+            put("rate", rate)
+        }
+        return call("price.fiatToSats", params, Double.serializer(), 0.0)
+    }
+
+    private suspend fun <T> call(
+        method: String,
+        params: JsonObject,
+        serializer: DeserializationStrategy<T>,
+        fallback: T,
+    ): T = withContext(Dispatchers.IO) {
+        if (!core.available) return@withContext fallback
+        core.invoke(method, params, serializer)
+    }
+
+    private suspend fun unitCall(method: String, params: JsonObject) {
+        withContext(Dispatchers.IO) {
+            if (!core.available) throw RustCoreException(JnaPocketZapCoreBridge.FALLBACK_ERROR)
+            core.invokeUnit(method, params)
+        }
+    }
+
+    private suspend fun <T> callWrite(
+        method: String,
+        params: JsonObject,
+        serializer: DeserializationStrategy<T>,
+    ): T = withContext(Dispatchers.IO) {
+        if (!core.available) throw RustCoreException(JnaPocketZapCoreBridge.FALLBACK_ERROR)
+        core.invoke(method, params, serializer)
+    }
+}

@@ -28,3 +28,10 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+# Real Nostr crypto (Schnorr signing, NIP-04 / NIP-44) shared by every native app.
+nostr = { version = "0.45", default-features = false, features = ["std", "os-rng", "nip04", "nip44"] }
+# Live WebSocket relay pool (blocking, pure-Rust TLS).
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "url", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12", "logging"] }
+# BTC ⇄ fiat price fetcher.
+ureq = { version = "2.12", features = ["json"] }

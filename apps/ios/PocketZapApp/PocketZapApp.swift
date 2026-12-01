@@ -1,5 +1,7 @@
 import SwiftUI
 import PocketZapKit
+import RustBridge
+import AppSecurity
 
 @main
 struct PocketZapApp: App {
@@ -7,7 +9,11 @@ struct PocketZapApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PocketZapRootView(ownerLabel: session.activeOwner)
+            PocketZapRootView(
+                model: session.model,
+                vault: session.vault,
+                biometricGate: session.biometricGate
+            )
         }
     }
 }

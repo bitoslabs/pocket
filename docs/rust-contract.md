@@ -12,9 +12,12 @@ rust-core/
 └── crates/
     ├── pocketzap-domain/       # Pure domain models, exact money, ledger math, validation, Nostr kinds
     ├── pocketzap-storage/      # StoreRepository trait, SQLite WAL + InMemory repositories
-    ├── pocketzap-nostr/        # NIP-78 event builder, kind 9735 Zap receipt & BOLT11 sats parser
+    ├── pocketzap-nostr/        # NIP-78 codec, kind 9735/BOLT11 parser, BIP-340 signing,
+    │                           #   NIP-04/NIP-44 crypto, live WebSocket relay pool, BTC price service
     ├── pocketzap-sync/         # Outbox coalescing, exponential backoff (5s..5m, max 8), LWW merge + guest claim
-    └── pocketzap-ffi/          # PocketZapCore facade + thin C-ABI (include/pocketzap_ffi.h)
+    ├── pocketzap-ffi/          # PocketZapCore facade + `invoke` JSON dispatcher + thin C-ABI
+    ├── pocketzap-cli/          # Agent-native CLI + MCP stdio server (every FFI method as a tool)
+    └── xtask/                  # Layer-boundary checker (`make check-layers`)
 ```
 
 ---
@@ -53,7 +56,30 @@ rust-core/
 
 ---
 
-## 4. Security Boundary
+## 4. Runtime (implemented in `pocketzap-nostr`)
+
+| Capability | API |
+| :--- | :--- |
+| Key generation / import (hex or `nsec`) | `NostrSigner::generate`, `NostrSigner::from_secret` |
+| NIP-19 encodings | `NostrSigner::npub`, `NostrSigner::nsec` |
+| BIP-340 Schnorr event signing | `NostrSigner::sign_event`, `sign_event_json` |
+| NIP-04 / NIP-44 v2 encrypt & decrypt | `NostrSigner::encrypt`, `decrypt`, `encrypt_to_self` |
+| Encrypted NIP-78 event from Outbox | `build_signed_sync_event` |
+| Decrypt remote NIP-78 envelope | `decrypt_sync_envelope` |
+| Live relay publish with `OK` acks | `RelayPool::publish_event` |
+| Relay `REQ`/`EOSE` fetch + dedupe | `RelayPool::fetch_events` |
+| Relay health probe | `RelayPool::probe` |
+| BTC/USD × FX price | `fetch_btc_rate`, `fetch_usd_fx`, `fetch_btc_usd` |
+
+`pocketzap-ffi::PocketZapCore::sync_flush` publishes every due outbox entry as a
+signed, self-encrypted `kind 30078` event and only marks it done when at least
+one relay returns `OK=true`. `sync_pull` fetches `authors=[owner]` since the
+stored cursor, decrypts, and LWW-merges. `sync_pull_zaps` imports inbound
+`kind 9735` receipts. See `docs/native-ffi-contract.md` for the full JSON API.
+
+---
+
+## 5. Security Boundary
 
 Private keys (`nsec`) **never** live in plaintext SQLite rows:
 - **iOS / macOS:** Apple Keychain (`ThisDeviceOnly`) + Face ID / Touch ID (`AppSecurity`)

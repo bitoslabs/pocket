@@ -22,7 +22,11 @@ impl StoreRepository for InMemoryStoreRepository {
         Ok(())
     }
 
-    fn get_record(&self, entity: SyncEntity, id: &str) -> Result<Option<StoredRecord>, StorageError> {
+    fn get_record(
+        &self,
+        entity: SyncEntity,
+        id: &str,
+    ) -> Result<Option<StoredRecord>, StorageError> {
         let map = self
             .records
             .read()

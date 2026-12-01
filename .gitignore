@@ -37,6 +37,7 @@ deploy/*
 
 # Rust / Native builds
 **/target/
+.desktop-target/
 *.xcframework
 apps/ios/DerivedData/
 apps/ios/*.xcodeproj/

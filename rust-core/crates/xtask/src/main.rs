@@ -12,7 +12,9 @@ use std::fs;
 use std::path::Path;
 use std::process;
 
-const FORBIDDEN_UI_CRATES: &[&str] = &["egui", "eframe", "winit", "wgpu", "iced", "slint", "gtk4", "tauri"];
+const FORBIDDEN_UI_CRATES: &[&str] = &[
+    "egui", "eframe", "winit", "wgpu", "iced", "slint", "gtk4", "tauri",
+];
 
 fn layer_of(name: &str) -> Option<u8> {
     match name {
@@ -34,7 +36,9 @@ fn parse_dependencies(cargo_toml: &str) -> Vec<String> {
             continue;
         }
         if line.starts_with('[') {
-            in_deps = line == "[dependencies]" || line == "[dev-dependencies]" || line == "[build-dependencies]";
+            in_deps = line == "[dependencies]"
+                || line == "[dev-dependencies]"
+                || line == "[build-dependencies]";
             continue;
         }
         if in_deps {
@@ -50,7 +54,9 @@ fn parse_dependencies(cargo_toml: &str) -> Vec<String> {
 }
 
 fn check_layers() -> Result<(), Vec<String>> {
-    let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates dir");
+    let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir");
     let mut violations = Vec::new();
     let mut checked: HashMap<String, u8> = HashMap::new();
 
@@ -87,7 +93,10 @@ fn check_layers() -> Result<(), Vec<String>> {
     }
 
     if violations.is_empty() {
-        println!("Layer check OK — verified {} crates (L0 -> L3 strict downward flow, 0 UI deps).", checked.len());
+        println!(
+            "Layer check OK — verified {} crates (L0 -> L3 strict downward flow, 0 UI deps).",
+            checked.len()
+        );
         Ok(())
     } else {
         Err(violations)
@@ -95,7 +104,9 @@ fn check_layers() -> Result<(), Vec<String>> {
 }
 
 fn main() {
-    let cmd = std::env::args().nth(1).unwrap_or_else(|| "layers".to_string());
+    let cmd = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "layers".to_string());
     match cmd.as_str() {
         "layers" => {
             if let Err(errors) = check_layers() {

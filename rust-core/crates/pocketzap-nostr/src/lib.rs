@@ -1,5 +1,14 @@
 //! `pocketzap-nostr`: Nostr event codec (NIP-78 replaceable app-data, kind 9735 Zap receipt
-//! parsing, BOLT11 sats extraction, and canonical relay defaults).
+//! parsing, BOLT11 sats extraction), real Schnorr/NIP-04/NIP-44 crypto, a live
+//! WebSocket relay pool, and the BTC ⇄ fiat price service.
+
+pub mod crypto;
+pub mod price;
+pub mod relay;
+
+pub use crypto::{now_ms, now_secs, AccountInfo, CryptoError, EncryptionScheme, NostrSigner};
+pub use price::{fetch_btc_rate, fetch_btc_usd, fetch_usd_fx, PriceError, PriceQuote};
+pub use relay::{RelayError, RelayPool, RelayPublishResult, RelayStatus};
 
 use pocketzap_domain::{
     build_d_tag, CurrencyCode, NostrKind, OutboxEntry, OutboxOp, SyncEnvelope, Transaction, TxType,
@@ -54,12 +63,39 @@ pub fn build_app_data_event(
         kind: NostrKind::AppData.as_u16(),
         pubkey: owner_pubkey.to_string(),
         created_at: now_secs,
-        tags: vec![
-            vec!["d".into(), d_tag],
-            vec!["app".into(), APP_TAG.into()],
-        ],
+        tags: vec![vec!["d".into(), d_tag], vec!["app".into(), APP_TAG.into()]],
         content: encrypted_content,
     }
+}
+
+/// Build, encrypt-to-self, and sign the canonical NIP-78 replaceable event for
+/// an outbox entry. Returns the signed event JSON ready for `["EVENT", ...]`.
+pub fn build_signed_sync_event(
+    entry: &OutboxEntry,
+    signer: &NostrSigner,
+    now_secs: i64,
+) -> Result<String, CryptoError> {
+    let envelope = build_sync_envelope(entry);
+    let plaintext = serde_json::to_string(&envelope)?;
+    let content = signer.encrypt_to_self(&plaintext, EncryptionScheme::Nip04)?;
+    let d_tag = build_d_tag(entry.entity, &entry.entity_id);
+    let event = signer.sign_event(
+        NostrKind::AppData.as_u16(),
+        now_secs,
+        vec![vec!["d".into(), d_tag], vec!["app".into(), APP_TAG.into()]],
+        content,
+    )?;
+    Ok(event.as_json())
+}
+
+/// Decrypt a remote NIP-78 event's content into a `SyncEnvelope`.
+pub fn decrypt_sync_envelope(
+    signer: &NostrSigner,
+    content: &str,
+    scheme: EncryptionScheme,
+) -> Result<SyncEnvelope, CryptoError> {
+    let plaintext = signer.decrypt_from_self(content, scheme)?;
+    Ok(serde_json::from_str(&plaintext)?)
 }
 
 /// Extract whole satoshis from a BOLT11 Lightning invoice string (e.g. `lnbc100n1...` -> `10`).
@@ -178,6 +214,41 @@ mod tests {
         assert_eq!(parse_bolt11_sats("lnbc250n1p0..."), Some(25));
         assert_eq!(parse_bolt11_sats("lnbc1m1p0..."), Some(100_000));
         assert_eq!(parse_bolt11_sats("invalid"), None);
+    }
+
+    #[test]
+    fn signed_sync_event_roundtrips_through_encryption() {
+        use pocketzap_domain::{OutboxEntry, OutboxOp, OutboxState, SyncEntity};
+
+        let signer = NostrSigner::generate();
+        let entry = OutboxEntry {
+            id: "out_1".into(),
+            entity: SyncEntity::Journal,
+            entity_id: "j1".into(),
+            op: OutboxOp::Upsert,
+            owner: signer.public_key_hex(),
+            payload: Some(serde_json::json!({"title": "Morning", "text": "hi"})),
+            updated_at: 1_700_000_000_000,
+            state: OutboxState::Pending,
+            attempts: 0,
+            next_attempt_at: None,
+            last_error: None,
+            event_id: None,
+            created_at: 1_700_000_000_000,
+        };
+
+        let event_json = build_signed_sync_event(&entry, &signer, 1_700_000_000).unwrap();
+        let event: Value = serde_json::from_str(&event_json).unwrap();
+        assert_eq!(event["kind"], Value::from(30078));
+        assert_eq!(event["tags"][0][0], Value::from("d"));
+        assert_eq!(event["tags"][0][1], Value::from("zapjournal:journal:j1"));
+
+        let content = event["content"].as_str().unwrap();
+        let envelope = decrypt_sync_envelope(&signer, content, EncryptionScheme::Nip04).unwrap();
+        assert_eq!(envelope.id, "j1");
+        assert_eq!(envelope.entity, SyncEntity::Journal);
+        assert!(!envelope.deleted);
+        assert_eq!(envelope.updated_at, 1_700_000_000_000);
     }
 
     #[test]

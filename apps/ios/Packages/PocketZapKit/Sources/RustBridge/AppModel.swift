@@ -1,0 +1,628 @@
+import Foundation
+import Observation
+
+/// Single view-model shared by the iOS and macOS apps.
+///
+/// Owns the `PocketZapCoreClient`, loads every screen's data, and exposes
+/// mutating actions that always route through the Rust core. No ledger math is
+/// performed here.
+@Observable
+@MainActor
+public final class AppModel {
+    // MARK: - Identity / availability
+
+    public private(set) var isAvailable = true
+    public private(set) var isLoading = false
+    public private(set) var isBusy = false
+    public var errorMessage: String?
+
+    // MARK: - State
+
+    public private(set) var dashboard: DashboardSnapshotDTO?
+    public private(set) var accounts: [LedgerAccountDTO] = []
+    public private(set) var assets: [InvestmentAssetDTO] = []
+    public private(set) var transactions: [TransactionDTO] = []
+    public private(set) var stats: TransactionStatsDTO?
+    public private(set) var spendingByCategory: [CategorySpendingDTO] = []
+    public private(set) var journal: [JournalEntryDTO] = []
+    public private(set) var journalTags: [String: Int] = [:]
+    public private(set) var categories: [CategoryDTO] = []
+    public private(set) var budgets: [BudgetDTO] = []
+    public private(set) var budgetProgress: [BudgetProgressDTO] = []
+    public private(set) var budgetAlerts: [BudgetProgressDTO] = []
+    public private(set) var recurring: [RecurringRuleDTO] = []
+    public private(set) var upcomingRecurring: [RecurringRuleDTO] = []
+    public private(set) var recurringStats: RecurringStatsDTO?
+    public private(set) var prices: [PriceQuoteDTO] = []
+    public private(set) var syncStatus: SyncStatusDTO?
+    public private(set) var relays: [String] = []
+    public private(set) var relayProbes: [RelayProbeDTO] = []
+    public private(set) var authInfo: AuthInfoDTO?
+
+    public private(set) var authenticated = false
+    public private(set) var owner = "guest"
+    public private(set) var npub: String?
+
+    private let client: any PocketZapCoreClient
+    private var didBootstrap = false
+
+    public init(client: any PocketZapCoreClient) {
+        self.client = client
+    }
+
+    /// Preview/test model backed by the explicitly unavailable core. Screens
+    /// render their empty states without duplicating ledger logic.
+    public static func preview() -> AppModel {
+        AppModel(client: UnavailableCoreClient(reason: "Preview mode"))
+    }
+
+    // MARK: - Derived UI helpers
+
+    public var primaryCurrency: String {
+        accounts.first(where: { $0.isDefault })?.currency
+            ?? accounts.first?.currency
+            ?? dashboard?.balancesByCurrency.keys.sorted().first
+            ?? "SATS"
+    }
+
+    public var primaryBalance: Double {
+        if let dashboard { return dashboard.primaryCashBalance }
+        return dashboard?.balancesByCurrency[primaryCurrency] ?? 0
+    }
+
+    public var primaryPrice: PriceQuoteDTO? {
+        prices.first(where: { $0.currency.uppercased() == primaryCurrency.uppercased() })
+    }
+
+    public var recentTransactions: [TransactionDTO] {
+        Array(transactions.sorted { $0.createdAt > $1.createdAt }.prefix(6))
+    }
+
+    public var categoryLookup: [String: CategoryDTO] {
+        Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+    }
+
+    public func budget(for categoryId: String) -> BudgetDTO? {
+        budgets.first(where: { $0.categoryId == categoryId })
+    }
+
+    public func progress(for budgetId: String) -> BudgetProgressDTO? {
+        budgetProgress.first(where: { $0.budgetId == budgetId })
+    }
+
+    // MARK: - Bootstrap / refresh
+
+    public func bootstrap() async {
+        guard !didBootstrap else { return }
+        didBootstrap = true
+        await refreshAll()
+    }
+
+    public func refreshAll() async {
+        guard !isLoading else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        isAvailable = await client.isAvailable
+        guard isAvailable else {
+            return
+        }
+
+        await refreshAuth()
+        await refreshAccounts()
+        await refreshAssets()
+        await refreshDashboard()
+        await refreshTransactions()
+        await refreshCategories()
+        await refreshJournal()
+        await refreshBudgets()
+        await refreshRecurring()
+        await refreshPrice()
+        await refreshSync()
+        await refreshRelays()
+    }
+
+    public func clearError() {
+        errorMessage = nil
+    }
+
+    // MARK: - Loading sections
+
+    public func refreshAuth() async {
+        guard isAvailable else { return }
+        do {
+            let info = try await client.authInfo()
+            authInfo = info
+            authenticated = info.authenticated ?? false
+            owner = info.owner ?? "guest"
+            npub = info.npub
+        } catch {
+            handle(error)
+        }
+    }
+
+    public func refreshAccounts() async {
+        guard isAvailable else { return }
+        do { accounts = try await client.listAccounts() } catch { handle(error) }
+    }
+
+    public func refreshAssets() async {
+        guard isAvailable else { return }
+        do { assets = try await client.listAssets() } catch { handle(error) }
+    }
+
+    public func refreshDashboard() async {
+        guard isAvailable else { return }
+        let range = Self.currentMonthRange()
+        do {
+            dashboard = try await client.dashboardSnapshot(periodStartMs: range.start, periodEndMs: range.end)
+        } catch { handle(error) }
+        do { stats = try await client.transactionStats() } catch { handle(error) }
+        do { spendingByCategory = try await client.spendingByCategory(days: 30) } catch { handle(error) }
+    }
+
+    public func refreshTransactions() async {
+        guard isAvailable else { return }
+        do { transactions = try await client.listTransactions() } catch { handle(error) }
+    }
+
+    public func refreshJournal() async {
+        guard isAvailable else { return }
+        do { journal = try await client.listJournal() } catch { handle(error) }
+        do { journalTags = try await client.journalTags() } catch { handle(error) }
+    }
+
+    public func refreshCategories() async {
+        guard isAvailable else { return }
+        do { categories = try await client.listCategories() } catch { handle(error) }
+    }
+
+    public func refreshBudgets() async {
+        guard isAvailable else { return }
+        do { budgets = try await client.listBudgets() } catch { handle(error) }
+        do { budgetProgress = try await client.allBudgetProgress() } catch { handle(error) }
+        do { budgetAlerts = try await client.budgetAlerts() } catch { handle(error) }
+    }
+
+    public func refreshRecurring() async {
+        guard isAvailable else { return }
+        do { recurring = try await client.listRecurring() } catch { handle(error) }
+        do { upcomingRecurring = try await client.upcomingRecurring(days: 30) } catch { handle(error) }
+        do { recurringStats = try await client.recurringStats() } catch { handle(error) }
+    }
+
+    public func refreshPrice() async {
+        guard isAvailable else { return }
+        do { prices = try await client.cachedPrices() } catch { handle(error) }
+    }
+
+    public func refreshSync() async {
+        guard isAvailable else { return }
+        do { syncStatus = try await client.syncStatus() } catch { handle(error) }
+    }
+
+    public func refreshRelays() async {
+        guard isAvailable else { return }
+        do { relays = try await client.listRelays() } catch { handle(error) }
+    }
+
+    // MARK: - Ledger mutations
+
+    @discardableResult
+    public func saveTransaction(_ transaction: TransactionDTO) async -> Bool {
+        guard requireCore() else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await client.upsertTransaction(transaction)
+            await refreshAfterLedgerChange()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteTransaction(_ transaction: TransactionDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteTransaction(id: transaction.id)
+            await refreshAfterLedgerChange()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func saveAccount(_ account: LedgerAccountDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertAccount(account)
+            await refreshAccounts()
+            await refreshDashboard()
+            await refreshTransactions()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteAccount(_ account: LedgerAccountDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteAccount(id: account.id)
+            await refreshAccounts()
+            await refreshDashboard()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func saveAsset(_ asset: InvestmentAssetDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertAsset(asset)
+            await refreshAssets()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteAsset(_ asset: InvestmentAssetDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteAsset(id: asset.id)
+            await refreshAssets()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Journal mutations
+
+    @discardableResult
+    public func saveJournal(_ entry: JournalEntryDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertJournal(entry)
+            await refreshJournal()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteJournal(_ entry: JournalEntryDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteJournal(id: entry.id)
+            await refreshJournal()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Categories
+
+    @discardableResult
+    public func saveCategory(_ category: CategoryDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertCategory(category)
+            await refreshCategories()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteCategory(_ category: CategoryDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteCategory(id: category.id)
+            await refreshCategories()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Budgets
+
+    @discardableResult
+    public func saveBudget(_ budget: BudgetDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertBudget(budget)
+            await refreshBudgets()
+            await refreshDashboard()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteBudget(_ budget: BudgetDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteBudget(id: budget.id)
+            await refreshBudgets()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Recurring
+
+    @discardableResult
+    public func saveRecurring(_ rule: RecurringRuleDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertRecurring(rule)
+            await refreshRecurring()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteRecurring(_ rule: RecurringRuleDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteRecurring(id: rule.id)
+            await refreshRecurring()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func generateDueRecurring() async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            let generated = try await client.generateDueRecurring()
+            await refreshRecurring()
+            await refreshAfterLedgerChange()
+            if generated == 0 {
+                errorMessage = nil
+            }
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Price
+
+    @discardableResult
+    public func refreshRate(currency: String) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            let quote = try await client.refreshPrice(currency: currency)
+            if let index = prices.firstIndex(where: { $0.currency == quote.currency }) {
+                prices[index] = quote
+            } else {
+                prices.append(quote)
+            }
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    public func satsToFiat(sats: Int64, rate: Double) async -> Double? {
+        do { return try await client.satsToFiat(sats: sats, rate: rate) } catch { handle(error); return nil }
+    }
+
+    public func fiatToSats(fiat: Double, rate: Double) async -> Int64? {
+        do { return try await client.fiatToSats(fiat: fiat, rate: rate) } catch { handle(error); return nil }
+    }
+
+    // MARK: - Auth
+
+    public func signIn(secret: String) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.importAccount(secret: secret, claimGuest: true)
+            await refreshAuth()
+            await refreshAll()
+            return authenticated
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    public func createAccount() async -> AuthInfoDTO? {
+        guard requireCore() else { return nil }
+        do {
+            let info = try await client.generateAccount()
+            await refreshAuth()
+            await refreshAll()
+            return info
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func logout() async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.logout()
+            await refreshAuth()
+            await refreshAll()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Relays
+
+    @discardableResult
+    public func addRelay(url: String) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            relays = try await client.addRelay(url: url)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func removeRelay(url: String) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            relays = try await client.removeRelay(url: url)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func probeRelays() async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            relayProbes = try await client.probeRelays()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Sync
+
+    @discardableResult
+    public func flush() async -> Bool {
+        guard requireCore() else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let report = try await client.flush()
+            await refreshSync()
+            await refreshTransactions()
+            return report.error?.isEmpty ?? true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func pull() async -> Bool {
+        guard requireCore() else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let report = try await client.pull()
+            await refreshAll()
+            return report.error?.isEmpty ?? true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func pullZaps() async -> Bool {
+        guard requireCore() else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let report = try await client.pullZaps()
+            await refreshAfterLedgerChange()
+            return report.error?.isEmpty ?? true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func retrySync() async -> Bool {
+        guard requireCore() else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await client.retryNow()
+            await refreshSync()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    // MARK: - Internals
+
+    private func refreshAfterLedgerChange() async {
+        await refreshAccounts()
+        await refreshDashboard()
+        await refreshTransactions()
+        await refreshBudgets()
+        await refreshSync()
+    }
+
+    private func requireCore() -> Bool {
+        if !isAvailable {
+            errorMessage = "The shared Rust core is unavailable."
+            return false
+        }
+        return true
+    }
+
+    private func handle(_ error: Error) {
+        if let localized = error as? LocalizedError, let description = localized.errorDescription {
+            errorMessage = description
+        } else {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    static func currentMonthRange(now: Date = Date()) -> (start: Int64, end: Int64) {
+        let calendar = Calendar(identifier: .gregorian)
+        let components = calendar.dateComponents([.year, .month], from: now)
+        let start = calendar.date(from: components) ?? now
+        let end = calendar.date(byAdding: .month, value: 1, to: start) ?? now
+        return (Int64(start.timeIntervalSince1970 * 1000), Int64(end.timeIntervalSince1970 * 1000))
+    }
+}

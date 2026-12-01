@@ -25,7 +25,9 @@ pub extern "C" fn pocketzap_core_new(config_json: *const c_char) -> *mut PocketZ
     let config = if config_json.is_null() {
         CoreConfig::default()
     } else {
-        match c_str_to_str(config_json).and_then(|s| serde_json::from_str::<CoreConfig>(s).map_err(|e| e.to_string())) {
+        match c_str_to_str(config_json)
+            .and_then(|s| serde_json::from_str::<CoreConfig>(s).map_err(|e| e.to_string()))
+        {
             Ok(cfg) => cfg,
             Err(_) => return std::ptr::null_mut(),
         }
@@ -73,4 +75,41 @@ pub unsafe extern "C" fn pocketzap_dashboard_snapshot(
             serde_json::to_string(&err.to_string()).unwrap_or_else(|_| "\"unknown\"".into())
         )),
     }
+}
+
+/// Single stable JSON dispatcher for every PocketZap feature.
+///
+/// Request:  `{"method":"transactions.upsert","params":{...}}`
+/// Response: `{"ok":true,"data":...}` or `{"ok":false,"error":"..."}`.
+/// The returned string is owned by the caller and must be released with
+/// `pocketzap_string_free`.
+///
+/// # Safety
+/// `handle` must be a valid pointer returned by `pocketzap_core_new` or null;
+/// `request_json` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn pocketzap_invoke(
+    handle: *const PocketZapCore,
+    request_json: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return into_c_string("{\"ok\":false,\"error\":\"null core handle\"}".into());
+    }
+    let request = match c_str_to_str(request_json) {
+        Ok(value) => value,
+        Err(err) => {
+            return into_c_string(format!(
+                "{{\"ok\":false,\"error\":{}}}",
+                serde_json::to_string(&err).unwrap_or_else(|_| "\"invalid request\"".into())
+            ))
+        }
+    };
+    let core = &*handle;
+    into_c_string(core.invoke_json(request))
+}
+
+/// Returns the ABI version so native bridges can assert compatibility.
+#[no_mangle]
+pub extern "C" fn pocketzap_abi_version() -> u32 {
+    2
 }

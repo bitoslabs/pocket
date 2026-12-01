@@ -19,10 +19,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import space.bitos.pocketzap.core.designsystem.PocketZapColors
@@ -54,6 +56,17 @@ enum class PzFontStyle(val key: String, val label: String) {
     }
 }
 
+enum class PzTextSize(val key: String, val label: String, val scale: Float) {
+    Small("small", "A-", 0.90f),
+    Default("default", "A", 1.00f),
+    Large("large", "A+", 1.12f);
+
+    companion object {
+        fun fromKey(key: String?): PzTextSize =
+            entries.firstOrNull { it.key == key } ?: Default
+    }
+}
+
 data class PzAccentPreset(val name: String, val hex: String)
 
 object PzAccents {
@@ -69,6 +82,12 @@ object PzAccents {
         PzAccentPreset("Orange", "#F97316"),
         PzAccentPreset("Rose", "#F43F5E"),
         PzAccentPreset("Pink", "#EC4899"),
+        PzAccentPreset("Teal", "#14B8A6"),
+        PzAccentPreset("Green", "#22C55E"),
+        PzAccentPreset("Lime", "#84CC16"),
+        PzAccentPreset("Red", "#EF4444"),
+        PzAccentPreset("Brown", "#A16207"),
+        PzAccentPreset("Slate", "#64748B"),
     )
 }
 
@@ -77,6 +96,7 @@ data class PocketZapThemeState(
     val accentHex: String = PzAccents.DEFAULT_HEX,
     val font: PzFontStyle = PzFontStyle.System,
     val compact: Boolean = false,
+    val textSize: PzTextSize = PzTextSize.Default,
 )
 
 class PocketZapThemeController(context: Context) {
@@ -116,6 +136,11 @@ class PocketZapThemeController(context: Context) {
         persist()
     }
 
+    fun setTextSize(size: PzTextSize) {
+        state = state.copy(textSize = size)
+        persist()
+    }
+
     fun setCompact(compact: Boolean) {
         state = state.copy(compact = compact)
         persist()
@@ -126,6 +151,7 @@ class PocketZapThemeController(context: Context) {
         accentHex = normalizeAccent(prefs.getString("app_accent", null)),
         font = PzFontStyle.fromKey(prefs.getString("app_font", null)),
         compact = prefs.getBoolean("app_compact", false),
+        textSize = PzTextSize.fromKey(prefs.getString("app_text_size", null)),
     )
 
     private fun persist() {
@@ -134,6 +160,7 @@ class PocketZapThemeController(context: Context) {
             .putString("app_accent", state.accentHex)
             .putString("app_font", state.font.key)
             .putBoolean("app_compact", state.compact)
+            .putString("app_text_size", state.textSize.key)
             .apply()
     }
 
@@ -377,7 +404,13 @@ fun PocketZapTheme(
         PzThemeMode.Dark -> true
     }
     val palette = pocketZapPalette(dark = dark, accentHex = state.accentHex)
+    val density = LocalDensity.current
+    val scaledDensity = Density(
+        density = density.density,
+        fontScale = density.fontScale * state.textSize.scale,
+    )
     androidx.compose.runtime.CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
         LocalPocketZapPalette provides palette,
         LocalPocketZapCompact provides state.compact,
         LocalPocketZapThemeController provides controller,

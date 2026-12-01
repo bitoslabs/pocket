@@ -75,6 +75,7 @@ public struct PocketZapRootView: View {
         .fontDesign(theme.fontDesign)
         .environmentObject(theme)
         .environment(\.pocketZapCompact, theme.compact)
+        .dynamicTypeSize(theme.textSize.dynamicTypeSize)
         .sheet(
             isPresented: Binding(
                 get: { showLogin && !isBooting },

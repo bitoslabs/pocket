@@ -56,6 +56,30 @@ public enum PocketZapFontStyle: String, CaseIterable, Identifiable {
     }
 }
 
+public enum PocketZapTextSize: String, CaseIterable, Identifiable {
+    case small
+    case regular
+    case large
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .small: return "A-"
+        case .regular: return "A"
+        case .large: return "A+"
+        }
+    }
+
+    public var dynamicTypeSize: DynamicTypeSize {
+        switch self {
+        case .small: return .small
+        case .regular: return .large
+        case .large: return .xLarge
+        }
+    }
+}
+
 public struct PocketZapAccentPreset: Identifiable, Hashable, Sendable {
     public let name: String
     public let hex: String
@@ -82,6 +106,12 @@ public enum PocketZapAccents {
         PocketZapAccentPreset(name: "Orange", hex: "#F97316"),
         PocketZapAccentPreset(name: "Rose", hex: "#F43F5E"),
         PocketZapAccentPreset(name: "Pink", hex: "#EC4899"),
+        PocketZapAccentPreset(name: "Teal", hex: "#14B8A6"),
+        PocketZapAccentPreset(name: "Green", hex: "#22C55E"),
+        PocketZapAccentPreset(name: "Lime", hex: "#84CC16"),
+        PocketZapAccentPreset(name: "Red", hex: "#EF4444"),
+        PocketZapAccentPreset(name: "Brown", hex: "#A16207"),
+        PocketZapAccentPreset(name: "Slate", hex: "#64748B"),
     ]
 }
 
@@ -141,6 +171,9 @@ public final class PocketZapThemeStore: ObservableObject {
     @Published public var compact: Bool {
         didSet { persist() }
     }
+    @Published public var textSize: PocketZapTextSize {
+        didSet { persist() }
+    }
 
     private let defaults: UserDefaults
 
@@ -155,6 +188,8 @@ public final class PocketZapThemeStore: ObservableObject {
         let storedFont = defaults.string(forKey: "app_font") ?? PocketZapFontStyle.system.rawValue
         self.font = PocketZapFontStyle(rawValue: storedFont) ?? .system
         self.compact = defaults.bool(forKey: "app_compact")
+        let storedTextSize = defaults.string(forKey: "app_text_size") ?? PocketZapTextSize.regular.rawValue
+        self.textSize = PocketZapTextSize(rawValue: storedTextSize) ?? .regular
 
         if defaults.integer(forKey: "app_appearance_version") < 2 {
             if self.mode == .dark && self.accentHex.caseInsensitiveCompare("#8B5CF6") == .orderedSame {
@@ -186,6 +221,7 @@ public final class PocketZapThemeStore: ObservableObject {
         defaults.set(accentHex, forKey: "app_accent")
         defaults.set(font.rawValue, forKey: "app_font")
         defaults.set(compact, forKey: "app_compact")
+        defaults.set(textSize.rawValue, forKey: "app_text_size")
     }
 }
 

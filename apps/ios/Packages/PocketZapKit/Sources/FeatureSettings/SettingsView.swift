@@ -215,10 +215,9 @@ public struct SettingsView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.caption2.bold())
-                .tracking(0.8)
-                .foregroundStyle(PocketZapColors.muted)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PocketZapColors.text2)
                 .padding(.leading, 4)
             VStack(spacing: 0) { content() }
                 .background(PocketZapColors.surface)
@@ -753,118 +752,101 @@ public struct SettingsView: View {
     // MARK: - Preferences
 
     private var preferencesCard: some View {
-        SettingsCard(title: "Appearance") {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    theme.mode = .light
-                    theme.accentHex = PocketZapAccents.defaultHex
-                    theme.font = .system
-                    theme.compact = false
+        VStack(alignment: .leading, spacing: PocketZapSpacing.base) {
+            settingsGroup("Theme Mode") {
+                ForEach(Array(PocketZapThemeMode.allCases.enumerated()), id: \.offset) { index, mode in
+                    themeModeRow(mode)
+                    if index < PocketZapThemeMode.allCases.count - 1 {
+                        rowDivider
+                    }
                 }
-            } label: {
-                Label("Use reference look · Light + Emerald", systemImage: "sparkles")
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
-            .tint(theme.accent)
 
-            Text("Theme")
-                .font(.caption.weight(.semibold))
+            settingsGroup("Theme Color") {
+                themeColorSection
+            }
+
+            settingsGroup("Display") {
+                fontSizeRow
+                rowDivider
+                compactRow
+                rowDivider
+                typefaceRow
+            }
+        }
+    }
+
+    private func themeModeRow(_ mode: PocketZapThemeMode) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { theme.mode = mode }
+        } label: {
+            HStack(spacing: 12) {
+                appearanceIcon(mode.systemImage)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mode.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(modeDescription(mode))
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Spacer()
+                Image(systemName: theme.mode == mode ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(theme.mode == mode ? theme.accent : PocketZapColors.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(theme.mode == mode ? .isSelected : [])
+    }
+
+    private var themeColorSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Used for buttons, selected tabs, switches, and highlights.")
+                .font(.caption2)
                 .foregroundStyle(PocketZapColors.muted)
 
-            HStack(spacing: PocketZapSpacing.xs) {
-                ForEach(PocketZapThemeMode.allCases) { mode in
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { theme.mode = mode }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: mode.systemImage)
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(mode.title)
-                                .font(.caption.weight(.semibold))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .foregroundStyle(theme.mode == mode ? theme.accent : PocketZapColors.text2)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(theme.mode == mode ? theme.accent.opacity(0.14) : PocketZapColors.surface2)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(
-                                    theme.mode == mode ? theme.accent.opacity(0.45) : PocketZapColors.borderSoft,
-                                    lineWidth: 1
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(theme.mode == mode ? .isSelected : [])
-                }
-            }
-
-            HStack {
-                Text("Accent")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.muted)
-                Spacer()
-                Text(theme.accentHex)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(theme.accent)
-            }
-            .padding(.top, PocketZapSpacing.xs)
-
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 30, maximum: 34), spacing: PocketZapSpacing.sm)],
-                alignment: .leading,
-                spacing: PocketZapSpacing.sm
+                columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5),
+                spacing: 8
             ) {
                 ForEach(PocketZapAccents.presets) { preset in
+                    let selected = theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { theme.accentHex = preset.hex }
                     } label: {
-                        Circle()
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(Color(hex: preset.hex) ?? theme.accent)
-                            .frame(width: 28, height: 28)
+                            .aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                }
+                            }
                             .overlay(
-                                Circle().strokeBorder(
-                                    theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame
-                                        ? PocketZapColors.text
-                                        : Color.white.opacity(0.22),
-                                    lineWidth: 2
-                                )
-                            )
-                            .scaleEffect(
-                                theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame ? 1.12 : 1
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(selected ? Color.white : Color.clear, lineWidth: 2)
                             )
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(preset.name)
-                    .accessibilityAddTraits(
-                        theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame ? .isSelected : []
-                    )
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
 
-            HStack(spacing: PocketZapSpacing.sm) {
+            HStack(spacing: 8) {
                 TextField("#RRGGBB", text: $accentDraft)
-                    .textFieldStyle(.plain)
+                    .textFieldStyle(.roundedBorder)
                     .font(.caption.monospaced())
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.characters)
                     #endif
-                    .padding(.horizontal, PocketZapSpacing.sm)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(PocketZapColors.surface2)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-                    )
                 Button("Apply") {
                     if let color = Color(hex: accentDraft) {
                         theme.accentHex = color.pocketZapHex ?? accentDraft.uppercased()
@@ -875,19 +857,105 @@ public struct SettingsView: View {
                 .tint(theme.accent)
             }
 
-            HStack {
-                Text("Font")
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    theme.mode = .light
+                    theme.accentHex = PocketZapAccents.defaultHex
+                    theme.font = .system
+                    theme.textSize = .regular
+                    theme.compact = false
+                }
+            } label: {
+                Text("Reset to reference")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.muted)
-                Spacer()
-                Text(theme.font.title)
-                    .font(.caption2)
                     .foregroundStyle(theme.accent)
             }
-            .padding(.top, PocketZapSpacing.xs)
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+    }
 
-            HStack(spacing: PocketZapSpacing.xs) {
+    private var fontSizeRow: some View {
+        HStack(spacing: 12) {
+            appearanceIcon("textformat")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Font Size")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Text("Adjust text size across the app")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            Spacer()
+            HStack(spacing: 0) {
+                ForEach(PocketZapTextSize.allCases) { size in
+                    let selected = theme.textSize == size
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { theme.textSize = size }
+                    } label: {
+                        Text(size.title)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(selected ? theme.accent : PocketZapColors.text2)
+                            .frame(width: 30, height: 30)
+                            .background(selected ? theme.accent.opacity(0.16) : Color.clear)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .background(PocketZapColors.surface2)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+            )
+        }
+        .padding(16)
+    }
+
+    private var compactRow: some View {
+        HStack(spacing: 12) {
+            appearanceIcon("rectangle.compress.vertical")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Compact Mode")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Text("Reduce spacing for denser screens.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            Spacer()
+            Toggle(
+                isOn: Binding(
+                    get: { theme.compact },
+                    set: { theme.compact = $0 }
+                )
+            ) {
+                EmptyView()
+            }
+            .labelsHidden()
+            .tint(theme.accent)
+        }
+        .padding(16)
+    }
+
+    private var typefaceRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                appearanceIcon("character")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Typeface")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text("Default, Mono or Playful")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Spacer()
+            }
+            HStack(spacing: 6) {
                 ForEach(PocketZapFontStyle.allCases) { style in
+                    let selected = theme.font == style
                     Button {
                         theme.font = style
                     } label: {
@@ -896,45 +964,41 @@ public struct SettingsView: View {
                             .fontDesign(style.design)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
-                            .foregroundStyle(theme.font == style ? theme.accent : PocketZapColors.text2)
+                            .foregroundStyle(selected ? theme.accent : PocketZapColors.text2)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(theme.font == style ? theme.accent.opacity(0.14) : PocketZapColors.surface2)
+                                    .fill(selected ? theme.accent.opacity(0.14) : PocketZapColors.surface2)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .strokeBorder(
-                                        theme.font == style ? theme.accent.opacity(0.45) : PocketZapColors.borderSoft,
+                                        selected ? theme.accent.opacity(0.45) : PocketZapColors.borderSoft,
                                         lineWidth: 1
                                     )
                             )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(theme.font == style ? .isSelected : [])
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+        }
+        .padding(16)
+    }
 
-            Toggle(
-                isOn: Binding(
-                    get: { theme.compact },
-                    set: { theme.compact = $0 }
-                )
-            ) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Compact mode")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketZapColors.text)
-                    Text("Tighter cards, rows, and spacing")
-                        .font(.caption2)
-                        .foregroundStyle(PocketZapColors.muted)
-                }
-            }
-            .tint(theme.accent)
-            .padding(.top, PocketZapSpacing.xs)
+    private func appearanceIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(theme.accent)
+            .frame(width: 36, height: 36)
+            .background(theme.accent.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
 
-            Text("Locale: \(Locale.current.identifier)")
-                .font(.caption2)
-                .foregroundStyle(PocketZapColors.muted)
+    private func modeDescription(_ mode: PocketZapThemeMode) -> String {
+        switch mode {
+        case .system: return "Follow system setting"
+        case .light: return "Always light theme"
+        case .dark: return "Always dark theme"
         }
     }
 }

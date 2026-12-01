@@ -235,6 +235,24 @@ public struct PocketZapRootView: View {
 
 
 #if os(iOS)
+private struct PocketZapBarItemStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(
+                        selected
+                            ? Color.clear
+                            : (configuration.isPressed ? PocketZapColors.surface2 : Color.clear)
+                    )
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 private struct PocketZapBottomBar: View {
     @Binding var selection: AppTab
     let onAdd: () -> Void
@@ -279,22 +297,20 @@ private struct PocketZapBottomBar: View {
             selection = tab
         } label: {
             VStack(spacing: 3) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(selected ? PocketZapColors.accent.opacity(0.14) : .clear)
-                        .frame(width: 34, height: 30)
-                    Image(systemName: icon(for: tab))
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
-                }
+                Image(systemName: icon(for: tab))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
                 Text(label(for: tab))
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
             }
             .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PocketZapBarItemStyle(selected: selected))
         .accessibilityLabel(label(for: tab))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var addButton: some View {

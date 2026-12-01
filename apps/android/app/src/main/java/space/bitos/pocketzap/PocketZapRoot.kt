@@ -1,7 +1,11 @@
 package space.bitos.pocketzap
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -259,28 +263,35 @@ private fun BottomBarItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val shape = RoundedCornerShape(16.dp)
+    val fill by animateColorAsState(
+        targetValue = if (!selected && pressed) PzColors.surface2 else Color.Transparent,
+        label = "bottomBarItemPressFill",
+    )
     val tint = if (selected) PzColors.accent else PzColors.muted
+
     Column(
         modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .clip(shape)
+            .background(fill)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(if (selected) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = destination.icon,
-                contentDescription = destination.label,
-                tint = tint,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Icon(
+            imageVector = destination.icon,
+            contentDescription = destination.label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
         Text(
             text = destination.label,
             style = MaterialTheme.typography.labelSmall,
@@ -289,3 +300,4 @@ private fun BottomBarItem(
         )
     }
 }
+

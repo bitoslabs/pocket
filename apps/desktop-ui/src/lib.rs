@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui;
 use egui::{Color32, RichText};
@@ -20,8 +20,7 @@ use pocketzap_domain::{
 };
 use pocketzap_ffi::{
     CategorySpending, ContractError, CoreConfig, DashboardSnapshot, JournalFilter, PocketZapCore,
-    RecurringStats,
-    SyncStatus, TransactionFilter, TransactionStats,
+    RecurringStats, SyncStatus, TransactionFilter, TransactionStats,
 };
 
 const MS_PER_DAY: i64 = 86_400_000;
@@ -61,6 +60,212 @@ const RECURRING_FREQUENCIES: [RecurringFrequency; 4] = [
 
 const CURRENCIES: [&str; 7] = ["SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY"];
 const MOODS: [&str; 6] = ["none", "great", "good", "neutral", "stressed", "reflective"];
+
+// ---------------------------------------------------------------------------
+// Visual language
+// ---------------------------------------------------------------------------
+
+const PZ_BG: Color32 = Color32::from_rgb(11, 9, 18);
+const PZ_SURFACE: Color32 = Color32::from_rgb(21, 16, 32);
+const PZ_SURFACE2: Color32 = Color32::from_rgb(29, 23, 41);
+const PZ_SURFACE3: Color32 = Color32::from_rgb(37, 31, 53);
+const PZ_BORDER: Color32 = Color32::from_rgb(42, 35, 64);
+const PZ_BORDER_SOFT: Color32 = Color32::from_rgb(34, 28, 51);
+const PZ_TEXT: Color32 = Color32::from_rgb(239, 234, 247);
+const PZ_TEXT2: Color32 = Color32::from_rgb(185, 176, 204);
+const PZ_MUTED: Color32 = Color32::from_rgb(125, 115, 150);
+const PZ_ACCENT: Color32 = Color32::from_rgb(139, 92, 246);
+const PZ_ACCENT_DEEP: Color32 = Color32::from_rgb(74, 40, 160);
+const PZ_ZAP: Color32 = Color32::from_rgb(255, 194, 75);
+const PZ_INCOME: Color32 = Color32::from_rgb(74, 222, 128);
+const PZ_EXPENSE: Color32 = Color32::from_rgb(248, 113, 113);
+
+fn configure_pz_style(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    let mut visuals = egui::Visuals::dark();
+    visuals.override_text_color = Some(PZ_TEXT);
+    visuals.panel_fill = PZ_BG;
+    visuals.window_fill = PZ_SURFACE;
+    visuals.extreme_bg_color = PZ_SURFACE2;
+    visuals.faint_bg_color = PZ_SURFACE2;
+    visuals.hyperlink_color = PZ_ACCENT;
+    visuals.selection.bg_fill = PZ_ACCENT.gamma_multiply(0.45);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, PZ_TEXT);
+    visuals.widgets.noninteractive.bg_fill = PZ_SURFACE;
+    visuals.widgets.noninteractive.weak_bg_fill = PZ_SURFACE2;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT);
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, PZ_TEXT2);
+    visuals.widgets.inactive.bg_fill = PZ_SURFACE2;
+    visuals.widgets.inactive.weak_bg_fill = PZ_SURFACE2;
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, PZ_BORDER);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, PZ_TEXT);
+    visuals.widgets.hovered.bg_fill = PZ_SURFACE3;
+    visuals.widgets.hovered.weak_bg_fill = PZ_SURFACE3;
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, PZ_ACCENT);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, PZ_TEXT);
+    visuals.widgets.active.bg_fill = PZ_ACCENT;
+    visuals.widgets.active.weak_bg_fill = PZ_ACCENT;
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, PZ_ACCENT);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
+    visuals.window_corner_radius = egui::CornerRadius::same(18);
+    visuals.menu_corner_radius = egui::CornerRadius::same(12);
+    style.visuals = visuals;
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    style.spacing.interact_size.y = 30.0;
+    ctx.set_style(style);
+}
+
+fn pz_card_frame() -> egui::Frame {
+    egui::Frame::NONE
+        .fill(PZ_SURFACE)
+        .stroke(egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT))
+        .corner_radius(egui::CornerRadius::same(18))
+        .inner_margin(egui::Margin::same(16))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 10],
+            blur: 28,
+            spread: 0,
+            color: Color32::from_rgba_premultiplied(0, 0, 0, 90),
+        })
+}
+
+fn pz_chip(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), egui::FontId::proportional(11.0), fg);
+    let size = galley.size() + egui::vec2(16.0, 6.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(10), bg);
+    ui.painter()
+        .galley(rect.min + egui::vec2(8.0, 3.0), galley, fg);
+}
+
+fn pz_section(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: Option<&str>) {
+    ui.label(
+        RichText::new(eyebrow.to_uppercase())
+            .size(10.0)
+            .strong()
+            .color(PZ_ACCENT),
+    );
+    ui.label(RichText::new(title).size(18.0).strong().color(PZ_TEXT));
+    if let Some(subtitle) = subtitle {
+        ui.label(RichText::new(subtitle).size(11.0).color(PZ_MUTED));
+    }
+}
+
+fn pz_stat(ui: &mut egui::Ui, label: &str, value: f64, color: Color32) {
+    egui::Frame::NONE
+        .fill(PZ_SURFACE2)
+        .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.18)))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(label.to_uppercase())
+                    .size(9.5)
+                    .color(PZ_MUTED),
+            );
+            ui.label(
+                RichText::new(fmt_num(value))
+                    .size(16.0)
+                    .strong()
+                    .color(color),
+            );
+        });
+}
+
+fn pz_quick_action(ui: &mut egui::Ui, label: &str, color: Color32) -> bool {
+    ui.add(
+        egui::Button::new(RichText::new(label).size(12.0).strong().color(color))
+            .fill(color.gamma_multiply(0.12))
+            .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.35)))
+            .corner_radius(egui::CornerRadius::same(10))
+            .min_size(egui::vec2(104.0, 34.0)),
+    )
+    .clicked()
+}
+
+fn pz_nav_item(ui: &mut egui::Ui, label: &str, selected: bool, index: usize) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::click());
+    let hovered = response.hovered();
+    let background = if selected {
+        PZ_ACCENT.gamma_multiply(0.18)
+    } else if hovered {
+        PZ_SURFACE2
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter()
+        .rect_filled(rect, egui::CornerRadius::same(9), background);
+    if selected {
+        let bar = egui::Rect::from_min_size(
+            rect.left_top() + egui::vec2(0.0, 8.0),
+            egui::vec2(3.0, 18.0),
+        );
+        ui.painter()
+            .rect_filled(bar, egui::CornerRadius::same(2), PZ_ACCENT);
+    }
+    let color = if selected || hovered {
+        PZ_TEXT
+    } else {
+        PZ_TEXT2
+    };
+    ui.painter().text(
+        rect.left_center() + egui::vec2(14.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(13.0),
+        color,
+    );
+    ui.painter().text(
+        rect.right_center() - egui::vec2(10.0, 0.0),
+        egui::Align2::RIGHT_CENTER,
+        index.to_string(),
+        egui::FontId::proportional(10.0),
+        PZ_MUTED,
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn tx_type_color(tx_type: TxType) -> Color32 {
+    match tx_type {
+        TxType::Income | TxType::InvestmentReturn => PZ_INCOME,
+        TxType::Expense | TxType::Investment => PZ_EXPENSE,
+        TxType::Transfer | TxType::Adjustment => PZ_TEXT2,
+    }
+}
+
+fn fmt_signed_amount(tx: &Transaction) -> String {
+    let sign = match tx.tx_type {
+        TxType::Income | TxType::InvestmentReturn => "+",
+        TxType::Expense | TxType::Investment => "-",
+        _ => "",
+    };
+    format!("{sign}{} {}", fmt_num(tx.amount), tx.unit.code())
+}
+
+fn parse_hex_color(hex: &str) -> Color32 {
+    let value = hex.trim().trim_start_matches('#');
+    if value.len() == 6 {
+        if let Ok(rgb) = u32::from_str_radix(value, 16) {
+            return Color32::from_rgb(
+                ((rgb >> 16) & 0xFF) as u8,
+                ((rgb >> 8) & 0xFF) as u8,
+                (rgb & 0xFF) as u8,
+            );
+        }
+    }
+    PZ_ACCENT
+}
+
+const SPLASH_DURATION: Duration = Duration::from_millis(1_200);
+const BRAND_TAGLINE: &str = "Powered by BitOS and Nostr · Bitcoin Lightning";
+const BRAND_ICON_RGBA: &[u8] = include_bytes!("../assets/pz_icon_256.rgba");
+const BRAND_ICON_SIZE: usize = 256;
 
 // ---------------------------------------------------------------------------
 // Time helpers (UTC, dependency-free)
@@ -298,6 +503,36 @@ fn parse_mood(raw: &str) -> Option<JournalMood> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum DeleteKind {
+    Transaction,
+    Journal,
+    Budget,
+    Recurring,
+    Account,
+    Asset,
+    Category,
+}
+
+impl DeleteKind {
+    fn noun(self) -> &'static str {
+        match self {
+            DeleteKind::Transaction => "transaction",
+            DeleteKind::Journal => "journal entry",
+            DeleteKind::Budget => "budget",
+            DeleteKind::Recurring => "recurring rule",
+            DeleteKind::Account => "account",
+            DeleteKind::Asset => "asset",
+            DeleteKind::Category => "category",
+        }
+    }
+}
+
+struct PendingDelete {
+    kind: DeleteKind,
+    id: String,
+}
+
 // ---------------------------------------------------------------------------
 // UI state
 // ---------------------------------------------------------------------------
@@ -525,6 +760,7 @@ struct RateRow {
 struct DesktopApp {
     core: PocketZapCore,
     db_label: String,
+    style_applied: bool,
     tab: Tab,
     error: String,
     status: String,
@@ -576,7 +812,11 @@ struct DesktopApp {
     new_category_icon: String,
     new_category_color: String,
     new_category_type: String,
+    pending_delete: Option<PendingDelete>,
     id_seq: u64,
+    splash_started: Instant,
+    show_splash: bool,
+    brand_texture: Option<egui::TextureHandle>,
 }
 
 impl DesktopApp {
@@ -584,6 +824,7 @@ impl DesktopApp {
         let mut app = Self {
             core,
             db_label,
+            style_applied: false,
             tab: Tab::Dashboard,
             error: String::new(),
             status: "Ready".to_string(),
@@ -634,7 +875,11 @@ impl DesktopApp {
             new_category_icon: "🏷️".to_string(),
             new_category_color: "#8C8C8C".to_string(),
             new_category_type: "expense".to_string(),
+            pending_delete: None,
             id_seq: 0,
+            splash_started: Instant::now(),
+            show_splash: true,
+            brand_texture: None,
         };
         app.refresh_all();
         app
@@ -660,6 +905,163 @@ impl DesktopApp {
     fn next_id(&mut self, prefix: &str) -> String {
         self.id_seq = self.id_seq.wrapping_add(1);
         format!("{prefix}_{}_{}", now_ms(), self.id_seq)
+    }
+
+    fn request_delete(&mut self, kind: DeleteKind, id: String) {
+        self.pending_delete = Some(PendingDelete { kind, id });
+    }
+
+    fn confirm_pending_delete(&mut self) {
+        let Some(pending) = self.pending_delete.take() else {
+            return;
+        };
+        let now = now_ms();
+        let result = match pending.kind {
+            DeleteKind::Transaction => self.core.delete_transaction(&pending.id, now),
+            DeleteKind::Journal => self.core.delete_journal(&pending.id, now),
+            DeleteKind::Budget => self.core.delete_budget(&pending.id, now),
+            DeleteKind::Recurring => self.core.delete_recurring(&pending.id, now),
+            DeleteKind::Account => self.core.delete_account(&pending.id, now),
+            DeleteKind::Asset => self.core.delete_asset(&pending.id, now),
+            DeleteKind::Category => self.core.delete_category(&pending.id, now),
+        };
+        match result {
+            Ok(()) => {
+                self.set_ok(format!("Deleted {}", pending.kind.noun()));
+                match pending.kind {
+                    DeleteKind::Transaction => {
+                        self.refresh_transactions();
+                        self.refresh_dashboard();
+                    }
+                    DeleteKind::Journal => self.refresh_journal(),
+                    DeleteKind::Budget => {
+                        self.refresh_budgets();
+                        self.refresh_dashboard();
+                    }
+                    DeleteKind::Recurring => self.refresh_recurring(),
+                    DeleteKind::Account => {
+                        self.refresh_accounts();
+                        self.refresh_dashboard();
+                    }
+                    DeleteKind::Asset => self.refresh_assets(),
+                    DeleteKind::Category => {
+                        self.refresh_categories();
+                        self.refresh_transactions();
+                    }
+                }
+            }
+            Err(error) => self.error = error.to_string(),
+        }
+    }
+
+    fn delete_modal(&mut self, ctx: &egui::Context) {
+        let Some(noun) = self
+            .pending_delete
+            .as_ref()
+            .map(|pending| pending.kind.noun())
+        else {
+            return;
+        };
+        let mut confirm = false;
+        let mut cancel = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        egui::Window::new("Confirm delete")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                ui.label(format!("Delete this {noun}? This cannot be undone."));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                    if ui
+                        .add(egui::Button::new("Delete").fill(Color32::from_rgb(229, 57, 53)))
+                        .clicked()
+                    {
+                        confirm = true;
+                    }
+                });
+            });
+        if confirm {
+            self.confirm_pending_delete();
+        } else if cancel {
+            self.pending_delete = None;
+        }
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let mut next_tab: Option<Tab> = None;
+        let mut refresh = false;
+        ctx.input_mut(|input| {
+            if !input.modifiers.command {
+                return;
+            }
+            for (key, tab) in [
+                (egui::Key::Num1, Tab::Dashboard),
+                (egui::Key::Num2, Tab::Transactions),
+                (egui::Key::Num3, Tab::Journal),
+                (egui::Key::Num4, Tab::Budgets),
+                (egui::Key::Num5, Tab::Recurring),
+                (egui::Key::Num6, Tab::Settings),
+            ] {
+                if input.consume_key(egui::Modifiers::COMMAND, key) {
+                    next_tab = Some(tab);
+                }
+            }
+            if input.consume_key(egui::Modifiers::COMMAND, egui::Key::R) {
+                refresh = true;
+            }
+        });
+        if let Some(tab) = next_tab {
+            self.tab = tab;
+            self.refresh_all();
+        }
+        if refresh {
+            self.refresh_all();
+            self.set_ok("Refreshed");
+        }
+    }
+
+    fn status_bar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::bottom("pocketzap_status")
+            .frame(
+                egui::Frame::NONE
+                    .fill(PZ_SURFACE)
+                    .inner_margin(egui::Margin::symmetric(16, 7))
+                    .stroke(egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if !self.error.is_empty() {
+                        ui.colored_label(
+                            PZ_EXPENSE,
+                            RichText::new(format!("Error · {}", self.error)).size(11.0),
+                        );
+                    } else {
+                        ui.colored_label(PZ_INCOME, RichText::new(&self.status).size(11.0));
+                    }
+                    ui.separator();
+                    if let Some(sync) = &self.sync {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · pending {}",
+                                if sync.online { "Online" } else { "Offline" },
+                                sync.pending
+                            ))
+                            .size(10.5)
+                            .color(PZ_MUTED),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new("Cmd/Ctrl+1-6 tabs · Cmd/Ctrl+R refresh")
+                                .size(10.0)
+                                .color(PZ_MUTED),
+                        );
+                    });
+                });
+            });
     }
 
     fn info_str(&self, key: &str) -> String {
@@ -1026,7 +1428,7 @@ impl DesktopApp {
             from_account_id: tx.from_account_id.clone().unwrap_or_default(),
             to_account_id: tx.to_account_id.clone().unwrap_or_default(),
             asset_id: tx.asset_id.clone().unwrap_or_default(),
-            asset_quantity: tx.asset_quantity.map(fmt_num).unwrap_or_else(String::new),
+            asset_quantity: tx.asset_quantity.map(fmt_num).unwrap_or_default(),
             direction_in: tx.direction != Some(AdjustmentDirection::Out),
             created_at: tx.created_at,
         };
@@ -1217,7 +1619,7 @@ impl DesktopApp {
             rollover: budget.rollover,
             is_active: budget.is_active,
             start_date: format_date(budget.start_date),
-            end_date: budget.end_date.map(format_date).unwrap_or_else(String::new),
+            end_date: budget.end_date.map(format_date).unwrap_or_default(),
             created_at: budget.created_at,
         };
     }
@@ -1417,54 +1819,126 @@ impl DesktopApp {
     // -- UI: shell ---------------------------------------------------------
 
     fn top_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("pocketzap_top").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.heading("PocketZap");
-                ui.separator();
-                ui.label(format!("DB: {}", self.db_label));
-                ui.separator();
-                if !self.error.is_empty() {
-                    ui.colored_label(
-                        Color32::from_rgb(229, 57, 53),
-                        format!("Error: {}", self.error),
+        egui::TopBottomPanel::top("pocketzap_top")
+            .frame(
+                egui::Frame::NONE
+                    .fill(PZ_SURFACE)
+                    .inner_margin(egui::Margin::symmetric(16, 9))
+                    .stroke(egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::same(8), PZ_ACCENT);
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "PZ",
+                        egui::FontId::proportional(11.0),
+                        Color32::WHITE,
                     );
-                } else if !self.status.is_empty() {
-                    ui.colored_label(Color32::from_rgb(76, 175, 80), &self.status);
-                }
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("PocketZap")
+                            .size(17.0)
+                            .strong()
+                            .color(PZ_TEXT),
+                    );
+                    ui.label(RichText::new("Sovereign ledger").size(11.0).color(PZ_MUTED));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        pz_chip(ui, "SQLite", PZ_TEXT2, PZ_SURFACE2);
+                        if let Some(sync) = &self.sync {
+                            let (text, color) = if sync.online {
+                                ("Synced", PZ_INCOME)
+                            } else {
+                                ("Offline", PZ_MUTED)
+                            };
+                            pz_chip(ui, text, color, PZ_SURFACE2);
+                        }
+                        let owner = self
+                            .account_info
+                            .as_ref()
+                            .and_then(|info| info.get("owner"))
+                            .and_then(|owner| owner.as_str())
+                            .unwrap_or("");
+                        if !owner.is_empty() {
+                            let short: String = owner.chars().take(16).collect();
+                            pz_chip(ui, &format!("@{short}"), PZ_TEXT2, PZ_SURFACE2);
+                        }
+                    });
+                });
             });
-        });
     }
 
     fn side_bar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("pocketzap_nav")
             .resizable(false)
-            .default_width(170.0)
+            .default_width(208.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(PZ_BG)
+                    .inner_margin(egui::Margin::symmetric(12, 14)),
+            )
             .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("Navigate");
-                ui.separator();
-                for tab in Tab::ALL {
-                    if ui.selectable_label(self.tab == tab, tab.label()).clicked()
-                        && self.tab != tab
-                    {
+                ui.label(
+                    RichText::new("WORKSPACE")
+                        .size(9.5)
+                        .strong()
+                        .color(PZ_MUTED),
+                );
+                ui.add_space(4.0);
+                for (index, tab) in Tab::ALL.iter().copied().enumerate() {
+                    let selected = self.tab == tab;
+                    let response = pz_nav_item(ui, tab.label(), selected, index + 1);
+                    if response.clicked() && !selected {
                         self.tab = tab;
                         self.refresh_all();
                     }
                 }
-                ui.add_space(12.0);
-                if ui.button("Refresh all").clicked() {
-                    self.refresh_all();
-                }
-                ui.add_space(12.0);
+                ui.add_space(10.0);
                 ui.separator();
-                if let Some(sync) = self.sync.clone() {
-                    ui.label(format!("Pending: {}", sync.pending));
-                    ui.label(if sync.authenticated {
-                        "Signed in"
-                    } else {
-                        "Guest mode"
-                    });
+                let refresh = ui.add(
+                    egui::Button::new(RichText::new("Refresh all").size(12.0))
+                        .fill(PZ_SURFACE2)
+                        .corner_radius(egui::CornerRadius::same(9))
+                        .min_size(egui::vec2(ui.available_width(), 32.0)),
+                );
+                if refresh.clicked() {
+                    self.refresh_all();
+                    self.set_ok("Refreshed");
                 }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.label(
+                        RichText::new("Cmd/Ctrl+1-6 · Cmd/Ctrl+R")
+                            .size(9.5)
+                            .color(PZ_MUTED),
+                    );
+                    ui.add_space(6.0);
+                    if let Some(sync) = &self.sync {
+                        ui.label(
+                            RichText::new(format!("Pending {}", sync.pending))
+                                .size(10.5)
+                                .color(PZ_TEXT2),
+                        );
+                        ui.label(
+                            RichText::new(if sync.authenticated {
+                                "Signed in"
+                            } else {
+                                "Guest mode"
+                            })
+                            .size(10.5)
+                            .color(if sync.authenticated {
+                                PZ_INCOME
+                            } else {
+                                PZ_MUTED
+                            }),
+                        );
+                    }
+                    ui.label(RichText::new(&self.db_label).size(9.5).color(PZ_MUTED));
+                    ui.add_space(8.0);
+                });
             });
     }
 
@@ -1487,187 +1961,389 @@ impl DesktopApp {
 
     fn tab_dashboard(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Dashboard");
-            if ui.button("Refresh").clicked() {
-                self.refresh_dashboard();
-                self.refresh_transactions();
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("OVERVIEW")
+                        .size(10.0)
+                        .strong()
+                        .color(PZ_ACCENT),
+                );
+                ui.label(
+                    RichText::new("Dashboard")
+                        .size(26.0)
+                        .strong()
+                        .color(PZ_TEXT),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Refresh").size(12.0))
+                            .fill(PZ_SURFACE2)
+                            .corner_radius(egui::CornerRadius::same(9)),
+                    )
+                    .clicked()
+                {
+                    self.refresh_dashboard();
+                    self.refresh_transactions();
+                }
+            });
+        });
+        ui.add_space(12.0);
+
+        if self.accounts.is_empty() && self.transactions.is_empty() {
+            pz_card_frame().show(ui, |ui| {
+                pz_section(
+                    ui,
+                    "Welcome",
+                    "Set up in three steps",
+                    Some("Your local-first zap ledger is ready"),
+                );
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("1. Add a cash account").clicked() {
+                        self.tab = Tab::Settings;
+                        self.refresh_all();
+                    }
+                    if ui.button("2. Record an entry").clicked() {
+                        self.tab = Tab::Transactions;
+                        self.refresh_all();
+                    }
+                    if ui.button("3. Connect Nostr").clicked() {
+                        self.tab = Tab::Settings;
+                        self.refresh_all();
+                    }
+                });
+            });
+            ui.add_space(12.0);
+        }
+
+        let Some(snapshot) = self.dashboard.clone() else {
+            ui.colored_label(PZ_EXPENSE, "Dashboard unavailable");
+            return;
+        };
+
+        let primary_unit = snapshot.balances_by_currency.keys().next().cloned();
+
+        egui::Frame::NONE
+            .fill(PZ_ACCENT_DEEP)
+            .stroke(egui::Stroke::new(1.0_f32, PZ_ACCENT.gamma_multiply(0.65)))
+            .corner_radius(egui::CornerRadius::same(20))
+            .inner_margin(egui::Margin::same(20))
+            .shadow(egui::epaint::Shadow {
+                offset: [0, 14],
+                blur: 32,
+                spread: 0,
+                color: PZ_ACCENT.gamma_multiply(0.35),
+            })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Cash balance")
+                            .size(12.0)
+                            .strong()
+                            .color(Color32::from_white_alpha(210)),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        pz_chip(
+                            ui,
+                            "Private",
+                            Color32::from_white_alpha(180),
+                            Color32::from_white_alpha(28),
+                        );
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(fmt_num(snapshot.primary_cash_balance))
+                            .size(38.0)
+                            .strong()
+                            .color(Color32::WHITE),
+                    );
+                    if let Some(unit) = &primary_unit {
+                        ui.label(
+                            RichText::new(unit)
+                                .size(15.0)
+                                .color(Color32::from_white_alpha(190)),
+                        );
+                    }
+                });
+                let others: Vec<(&String, &f64)> = snapshot
+                    .balances_by_currency
+                    .iter()
+                    .filter(|(unit, amount)| {
+                        primary_unit.as_deref() != Some(unit.as_str()) && amount.abs() > 0.0000001
+                    })
+                    .collect();
+                if !others.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for (unit, amount) in others {
+                            pz_chip(
+                                ui,
+                                &format!("{unit} {}", fmt_num(*amount)),
+                                Color32::WHITE,
+                                Color32::from_white_alpha(30),
+                            );
+                        }
+                    });
+                }
+            });
+
+        ui.add_space(12.0);
+        let mut go_ledger = false;
+        let mut go_journal = false;
+        ui.horizontal(|ui| {
+            if pz_quick_action(ui, "Expense", PZ_EXPENSE) {
+                go_ledger = true;
+            }
+            if pz_quick_action(ui, "Income", PZ_INCOME) {
+                go_ledger = true;
+            }
+            if pz_quick_action(ui, "Journal", PZ_ZAP) {
+                go_journal = true;
             }
         });
-        ui.separator();
+        if go_ledger {
+            self.tab = Tab::Transactions;
+            self.refresh_all();
+        }
+        if go_journal {
+            self.tab = Tab::Journal;
+            self.refresh_all();
+        }
 
-        if let Some(snapshot) = self.dashboard.clone() {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Primary cash balance").weak());
-                    ui.heading(format!("{:.2}", snapshot.primary_cash_balance));
-                });
-                ui.separator();
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Owner").weak());
-                    ui.label(&snapshot.owner);
-                });
+        ui.add_space(12.0);
+        pz_card_frame().show(ui, |ui| {
+            pz_section(
+                ui,
+                "This month",
+                "Cash flow",
+                Some("Operating totals from the Rust ledger"),
+            );
+            ui.add_space(6.0);
+            let totals = &snapshot.period_totals;
+            ui.columns(2, |cols| {
+                pz_stat(&mut cols[0], "Income", totals.income, PZ_INCOME);
+                pz_stat(&mut cols[1], "Expenses", totals.expenses, PZ_EXPENSE);
             });
+            ui.add_space(6.0);
+            ui.columns(2, |cols| {
+                pz_stat(&mut cols[0], "Invested", totals.invested, PZ_ZAP);
+                let net_color = if totals.net_cash_flow >= 0.0 {
+                    PZ_INCOME
+                } else {
+                    PZ_EXPENSE
+                };
+                pz_stat(&mut cols[1], "Net flow", totals.net_cash_flow, net_color);
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Returned").size(11.0).color(PZ_MUTED));
+                ui.label(
+                    RichText::new(fmt_num(totals.returned))
+                        .size(12.0)
+                        .strong()
+                        .color(PZ_INCOME),
+                );
+                if totals.adjustments != 0.0 {
+                    ui.label(
+                        RichText::new(format!("Adjustments {}", fmt_num(totals.adjustments)))
+                            .size(11.0)
+                            .color(PZ_MUTED),
+                    );
+                }
+            });
+        });
 
-            ui.add_space(8.0);
-            ui.heading("Balances by currency");
-            egui::Grid::new("dashboard_balances")
-                .num_columns(2)
-                .striped(true)
-                .show(ui, |ui| {
-                    for (currency, amount) in &snapshot.balances_by_currency {
-                        ui.label(currency);
-                        ui.monospace(format!("{amount:.2}"));
-                        ui.end_row();
-                    }
-                    if snapshot.balances_by_currency.is_empty() {
-                        ui.label("No accounts yet");
-                        ui.end_row();
-                    }
-                });
-
-            ui.add_space(8.0);
-            ui.heading("Current month");
-            egui::Grid::new("dashboard_totals")
-                .num_columns(2)
-                .striped(true)
-                .show(ui, |ui| {
-                    let totals = &snapshot.period_totals;
-                    for (label, value) in [
-                        ("Income", totals.income),
-                        ("Expenses", totals.expenses),
-                        ("Invested", totals.invested),
-                        ("Returned", totals.returned),
-                        ("Adjustments", totals.adjustments),
-                        ("Net cash flow", totals.net_cash_flow),
-                    ] {
-                        ui.label(label);
-                        ui.monospace(format!("{value:.2}"));
-                        ui.end_row();
-                    }
-                });
-
-            ui.add_space(8.0);
-            ui.heading("Spending by category (30 days)");
-            if self.spending.is_empty() {
-                ui.label("No spending in the last 30 days");
-            } else {
-                for item in self.spending.iter().take(6) {
+        if !self.budget_alerts.is_empty() {
+            ui.add_space(12.0);
+            pz_card_frame().show(ui, |ui| {
+                pz_section(
+                    ui,
+                    "Guardrails",
+                    "Budget alerts",
+                    Some("Approaching or over limit"),
+                );
+                ui.add_space(6.0);
+                for alert in self.budget_alerts.clone() {
+                    let name = self
+                        .budgets
+                        .iter()
+                        .find(|budget| budget.id == alert.budget_id)
+                        .map(|budget| budget.name.clone())
+                        .unwrap_or_else(|| alert.budget_id.clone());
+                    let color = health_color(alert.health);
                     ui.horizontal(|ui| {
-                        ui.label(format!("{} {}", item.icon, item.name));
-                        ui.monospace(format!("{:.2}", item.amount));
-                        ui.weak(format!("{:.0}%", item.percentage));
+                        ui.label(RichText::new(name).size(13.0).strong().color(PZ_TEXT));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{:.0}% · {}",
+                                    alert.percentage,
+                                    health_label(alert.health)
+                                ))
+                                .size(11.0)
+                                .color(color),
+                            );
+                        });
                     });
                     ui.add(
-                        egui::ProgressBar::new((item.percentage / 100.0) as f32)
-                            .desired_width(320.0),
+                        egui::ProgressBar::new((alert.percentage / 100.0).clamp(0.0, 1.0) as f32)
+                            .desired_height(6.0)
+                            .fill(color),
                     );
-                }
-            }
-
-            ui.add_space(8.0);
-            ui.heading("Asset positions");
-            egui::Grid::new("dashboard_assets")
-                .num_columns(4)
-                .striped(true)
-                .show(ui, |ui| {
-                    ui.label(RichText::new("Asset").strong());
-                    ui.label(RichText::new("Quantity").strong());
-                    ui.label(RichText::new("Cost basis").strong());
-                    ui.label(RichText::new("Returned").strong());
-                    ui.end_row();
-                    for (asset_id, position) in &snapshot.asset_positions {
-                        ui.label(asset_label(&self.assets, asset_id));
-                        ui.monospace(fmt_num(position.quantity));
-                        ui.monospace(format!("{:.2}", position.cost_basis));
-                        ui.monospace(format!("{:.2}", position.returned_cost));
-                        ui.end_row();
-                    }
-                    if snapshot.asset_positions.is_empty() {
-                        ui.label("No investment positions");
-                        ui.end_row();
-                    }
-                });
-        } else {
-            ui.colored_label(Color32::from_rgb(229, 57, 53), "Dashboard unavailable");
-        }
-
-        ui.add_space(8.0);
-        ui.heading("Sync status");
-        if let Some(sync) = self.sync.clone() {
-            ui.label(format!(
-                "{} · {} · pending {} · last synced {}",
-                if sync.online { "online" } else { "offline" },
-                if sync.authenticated {
-                    "authenticated"
-                } else {
-                    "guest"
-                },
-                sync.pending,
-                format_ms(sync.last_synced_at)
-            ));
-            if !sync.error.is_empty() {
-                ui.colored_label(Color32::from_rgb(229, 57, 53), &sync.error);
-            }
-        } else {
-            ui.label("Unavailable");
-        }
-
-        ui.add_space(8.0);
-        ui.heading("Budget alerts");
-        if self.budget_alerts.is_empty() {
-            ui.label("No budget alerts");
-        } else {
-            for alert in self.budget_alerts.clone() {
-                let name = self
-                    .budgets
-                    .iter()
-                    .find(|b| b.id == alert.budget_id)
-                    .map(|b| b.name.clone())
-                    .unwrap_or_else(|| alert.budget_id.clone());
-                ui.colored_label(
-                    health_color(alert.health),
-                    format!(
-                        "{} · {} · {:.0}% ({:.2}/{:.2})",
-                        name,
-                        health_label(alert.health),
-                        alert.percentage,
-                        alert.spent,
-                        alert.limit
-                    ),
-                );
-            }
-        }
-
-        ui.add_space(8.0);
-        ui.heading("Recent transactions");
-        egui::Grid::new("dashboard_recent")
-            .num_columns(5)
-            .striped(true)
-            .show(ui, |ui| {
-                ui.label(RichText::new("Date").strong());
-                ui.label(RichText::new("Type").strong());
-                ui.label(RichText::new("Amount").strong());
-                ui.label(RichText::new("Category").strong());
-                ui.label(RichText::new("Description").strong());
-                ui.end_row();
-                for tx in self.transactions.iter().take(5) {
-                    ui.label(format_date(tx.created_at));
-                    ui.label(tx_type_label(tx.tx_type));
-                    ui.monospace(format!("{} {}", fmt_num(tx.amount), tx.unit.code()));
                     ui.label(
-                        tx.category
-                            .as_deref()
-                            .map(|id| category_label(&self.categories, id))
-                            .unwrap_or_else(|| "—".to_string()),
+                        RichText::new(format!(
+                            "{} of {}",
+                            fmt_num(alert.spent),
+                            fmt_num(alert.limit)
+                        ))
+                        .size(10.5)
+                        .color(PZ_MUTED),
                     );
-                    ui.label(tx.description.clone().unwrap_or_default());
-                    ui.end_row();
-                }
-                if self.transactions.is_empty() {
-                    ui.label("No transactions yet");
-                    ui.end_row();
                 }
             });
+        }
+
+        if !self.spending.is_empty() {
+            ui.add_space(12.0);
+            pz_card_frame().show(ui, |ui| {
+                pz_section(ui, "Insights", "Spending by category", Some("Last 30 days"));
+                ui.add_space(6.0);
+                for item in self.spending.iter().take(6) {
+                    let color = parse_hex_color(&item.color);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("{} {}", item.icon, item.name))
+                                .size(13.0)
+                                .color(PZ_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{:.0}%", item.percentage))
+                                    .size(10.5)
+                                    .color(PZ_MUTED),
+                            );
+                            ui.label(
+                                RichText::new(fmt_num(item.amount))
+                                    .size(12.0)
+                                    .strong()
+                                    .color(PZ_TEXT2),
+                            );
+                        });
+                    });
+                    ui.add(
+                        egui::ProgressBar::new((item.percentage / 100.0).clamp(0.0, 1.0) as f32)
+                            .desired_height(6.0)
+                            .fill(color),
+                    );
+                }
+            });
+        }
+
+        ui.add_space(12.0);
+        pz_card_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    pz_section(ui, "Ledger", "Recent activity", Some("Newest first"));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(RichText::new("View all").size(11.0).color(PZ_ACCENT))
+                        .clicked()
+                    {
+                        self.tab = Tab::Transactions;
+                        self.refresh_all();
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            if self.transactions.is_empty() {
+                ui.label(
+                    RichText::new("No transactions yet. Add your first entry from the Ledger.")
+                        .size(11.5)
+                        .color(PZ_MUTED),
+                );
+            } else {
+                for tx in self.transactions.iter().take(5) {
+                    let color = tx_type_color(tx.tx_type);
+                    ui.horizontal(|ui| {
+                        let (bar, _) =
+                            ui.allocate_exact_size(egui::vec2(3.0, 30.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(bar, egui::CornerRadius::same(2), color);
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            let title = tx
+                                .description
+                                .clone()
+                                .filter(|title| !title.is_empty())
+                                .unwrap_or_else(|| tx_type_label(tx.tx_type).to_string());
+                            ui.label(RichText::new(title).size(13.0).color(PZ_TEXT));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} · {}",
+                                    tx_type_label(tx.tx_type),
+                                    format_date(tx.created_at)
+                                ))
+                                .size(10.0)
+                                .color(PZ_MUTED),
+                            );
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(fmt_signed_amount(tx))
+                                    .size(12.5)
+                                    .strong()
+                                    .color(color),
+                            );
+                        });
+                    });
+                }
+            }
+        });
+
+        ui.add_space(12.0);
+        pz_card_frame().show(ui, |ui| {
+            pz_section(
+                ui,
+                "Portfolio",
+                "Asset positions",
+                Some("Quantity and cost basis"),
+            );
+            ui.add_space(6.0);
+            if snapshot.asset_positions.is_empty() {
+                ui.label(
+                    RichText::new("No investment positions yet.")
+                        .size(11.5)
+                        .color(PZ_MUTED),
+                );
+            } else {
+                for (asset_id, position) in &snapshot.asset_positions {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(asset_label(&self.assets, asset_id))
+                                .size(13.0)
+                                .color(PZ_TEXT),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{} units", fmt_num(position.quantity)))
+                                    .size(12.0)
+                                    .color(PZ_TEXT),
+                            );
+                            ui.label(
+                                RichText::new(format!("cost {}", fmt_num(position.cost_basis)))
+                                    .size(10.0)
+                                    .color(PZ_MUTED),
+                            );
+                        });
+                    });
+                }
+            }
+        });
     }
 
     // -- UI: Transactions --------------------------------------------------
@@ -1745,15 +2421,7 @@ impl DesktopApp {
             self.edit_transaction(&tx);
         }
         if let Some(id) = delete {
-            let result = self.core.delete_transaction(&id, now_ms());
-            match result {
-                Ok(()) => {
-                    self.set_ok("Transaction deleted");
-                    self.refresh_transactions();
-                    self.refresh_dashboard();
-                }
-                Err(error) => self.error = error.to_string(),
-            }
+            self.request_delete(DeleteKind::Transaction, id);
         }
 
         self.tx_form_ui(ui);
@@ -2179,14 +2847,7 @@ impl DesktopApp {
             self.edit_journal(&entry);
         }
         if let Some(id) = delete {
-            let result = self.core.delete_journal(&id, now_ms());
-            match result {
-                Ok(()) => {
-                    self.set_ok("Journal entry deleted");
-                    self.refresh_journal();
-                }
-                Err(error) => self.error = error.to_string(),
-            }
+            self.request_delete(DeleteKind::Journal, id);
         }
 
         self.journal_form_ui(ui);
@@ -2322,15 +2983,7 @@ impl DesktopApp {
             self.edit_budget(&budget);
         }
         if let Some(id) = delete {
-            let result = self.core.delete_budget(&id, now_ms());
-            match result {
-                Ok(()) => {
-                    self.set_ok("Budget deleted");
-                    self.refresh_budgets();
-                    self.refresh_dashboard();
-                }
-                Err(error) => self.error = error.to_string(),
-            }
+            self.request_delete(DeleteKind::Budget, id);
         }
 
         if !self.budget_alerts.is_empty() {
@@ -2549,14 +3202,7 @@ impl DesktopApp {
             self.edit_recurring(&rule);
         }
         if let Some(id) = delete {
-            let result = self.core.delete_recurring(&id, now_ms());
-            match result {
-                Ok(()) => {
-                    self.set_ok("Recurring rule deleted");
-                    self.refresh_recurring();
-                }
-                Err(error) => self.error = error.to_string(),
-            }
+            self.request_delete(DeleteKind::Recurring, id);
         }
 
         self.recurring_form_ui(ui);
@@ -3004,7 +3650,9 @@ impl DesktopApp {
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.heading("Categories");
-            ui.label("Built-in categories are read-only. Custom categories sync with your account.");
+            ui.label(
+                "Built-in categories are read-only. Custom categories sync with your account.",
+            );
             let categories = self.categories.clone();
             let mut delete: Option<String> = None;
             for category in &categories {
@@ -3021,18 +3669,10 @@ impl DesktopApp {
                 });
             }
             if let Some(id) = delete {
-                match self.core.delete_category(&id, now_ms()) {
-                    Ok(()) => {
-                        self.set_ok("Category deleted");
-                        self.refresh_categories();
-                    }
-                    Err(error) => self.error = error.to_string(),
-                }
+                self.request_delete(DeleteKind::Category, id);
             }
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_category_icon).desired_width(40.0),
-                );
+                ui.add(egui::TextEdit::singleline(&mut self.new_category_icon).desired_width(40.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.new_category_name)
                         .desired_width(160.0)
@@ -3127,15 +3767,7 @@ impl DesktopApp {
                 self.edit_account(&account);
             }
             if let Some(id) = delete {
-                let result = self.core.delete_account(&id, now_ms());
-                match result {
-                    Ok(()) => {
-                        self.set_ok("Account deleted");
-                        self.refresh_accounts();
-                        self.refresh_dashboard();
-                    }
-                    Err(error) => self.error = error.to_string(),
-                }
+                self.request_delete(DeleteKind::Account, id);
             }
             self.account_form_ui(ui);
         });
@@ -3169,14 +3801,7 @@ impl DesktopApp {
                 self.edit_asset(&asset);
             }
             if let Some(id) = delete {
-                let result = self.core.delete_asset(&id, now_ms());
-                match result {
-                    Ok(()) => {
-                        self.set_ok("Asset deleted");
-                        self.refresh_assets();
-                    }
-                    Err(error) => self.error = error.to_string(),
-                }
+                self.request_delete(DeleteKind::Asset, id);
             }
             self.asset_form_ui(ui);
         });
@@ -3288,13 +3913,76 @@ impl DesktopApp {
             self.save_asset_form();
         }
     }
+
+    fn splash_screen(&mut self, ctx: &egui::Context) {
+        let texture = self.brand_texture.get_or_insert_with(|| {
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [BRAND_ICON_SIZE, BRAND_ICON_SIZE],
+                BRAND_ICON_RGBA,
+            );
+            ctx.load_texture("pocketzap-brand", image, egui::TextureOptions::LINEAR)
+        });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(Color32::from_rgb(11, 9, 18)))
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() * 0.28).max(24.0));
+                    ui.add(
+                        egui::Image::new((texture.id(), egui::vec2(112.0, 112.0)))
+                            .corner_radius(24.0),
+                    );
+                    ui.add_space(22.0);
+                    ui.label(
+                        RichText::new("PocketZap")
+                            .size(30.0)
+                            .strong()
+                            .color(Color32::from_rgb(239, 234, 247)),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Sovereign ledger & private journal")
+                            .size(13.0)
+                            .color(Color32::from_rgb(185, 176, 204)),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(BRAND_TAGLINE)
+                            .size(11.0)
+                            .color(Color32::from_rgb(125, 115, 150)),
+                    );
+                    ui.add_space(22.0);
+                    ui.add(
+                        egui::Spinner::new()
+                            .size(20.0)
+                            .color(Color32::from_rgb(139, 92, 246)),
+                    );
+                });
+            });
+    }
 }
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if !self.style_applied {
+            configure_pz_style(ctx);
+            self.style_applied = true;
+        }
+        if self.show_splash {
+            self.splash_screen(ctx);
+            if self.splash_started.elapsed() >= SPLASH_DURATION {
+                self.show_splash = false;
+            }
+            ctx.request_repaint_after(Duration::from_millis(16));
+            return;
+        }
+
+        self.handle_shortcuts(ctx);
         self.top_bar(ctx);
+        self.status_bar(ctx);
         self.side_bar(ctx);
         self.central(ctx);
+        self.delete_modal(ctx);
     }
 }
 
@@ -3359,7 +4047,12 @@ pub fn run_desktop_app() -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200.0, 820.0])
             .with_min_inner_size([900.0, 600.0])
-            .with_title("PocketZap"),
+            .with_title("PocketZap")
+            .with_icon(egui::IconData {
+                rgba: BRAND_ICON_RGBA.to_vec(),
+                width: BRAND_ICON_SIZE as u32,
+                height: BRAND_ICON_SIZE as u32,
+            }),
         ..Default::default()
     };
     eframe::run_native(

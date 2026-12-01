@@ -7,12 +7,15 @@
     <application
         android:name=".PocketZapApp"
         android:label="PocketZap"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:supportsRtl="true"
         android:theme="@style/Theme.PocketZap">
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:theme="@style/Theme.PocketZap.Splash"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

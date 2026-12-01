@@ -5,9 +5,26 @@ import RustBridge
 
 public struct DashboardView: View {
     private let model: AppModel
+    private let onOpenLedger: () -> Void
+    private let onOpenSettings: () -> Void
+    private let onAddExpense: () -> Void
+    private let onAddIncome: () -> Void
+    private let onWriteJournal: () -> Void
 
-    public init(model: AppModel) {
+    public init(
+        model: AppModel,
+        onOpenLedger: @escaping () -> Void = {},
+        onOpenSettings: @escaping () -> Void = {},
+        onAddExpense: @escaping () -> Void = {},
+        onAddIncome: @escaping () -> Void = {},
+        onWriteJournal: @escaping () -> Void = {}
+    ) {
         self.model = model
+        self.onOpenLedger = onOpenLedger
+        self.onOpenSettings = onOpenSettings
+        self.onAddExpense = onAddExpense
+        self.onAddIncome = onAddIncome
+        self.onWriteJournal = onWriteJournal
     }
 
     public var body: some View {
@@ -22,20 +39,24 @@ public struct DashboardView: View {
                     PocketZapErrorBanner(message: error) { model.clearError() }
                 }
 
-                balanceCard
+                if model.accounts.isEmpty && model.transactions.isEmpty {
+                    gettingStartedCard
+                }
+
+                balanceHero
+                quickActions
                 totalsCard
 
-                if !model.spendingByCategory.isEmpty {
-                    spendingCard
-                }
-
-                if !(model.dashboard?.assetPositions.isEmpty ?? true) {
-                    assetPositionsCard
-                }
                 if !model.budgetAlerts.isEmpty {
                     budgetAlertsCard
                 }
+                if !model.spendingByCategory.isEmpty {
+                    spendingCard
+                }
                 recentTransactionsCard
+                if !(model.dashboard?.assetPositions.isEmpty ?? true) {
+                    assetPositionsCard
+                }
 
                 if model.isLoading {
                     HStack {
@@ -50,8 +71,26 @@ public struct DashboardView: View {
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .background(PocketZapColors.bg)
+        .background {
+            ZStack {
+                PocketZapColors.bg
+                RadialGradient(
+                    colors: [PocketZapColors.accent.opacity(0.14), PocketZapColors.bg.opacity(0)],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: 460
+                )
+                RadialGradient(
+                    colors: [PocketZapColors.zap.opacity(0.05), PocketZapColors.bg.opacity(0)],
+                    center: .topTrailing,
+                    startRadius: 0,
+                    endRadius: 300
+                )
+            }
+            .ignoresSafeArea()
+        }
         .task { await model.bootstrap() }
+        .refreshable { await model.refreshAll() }
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -64,20 +103,31 @@ public struct DashboardView: View {
         }
     }
 
+    // MARK: - Header
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PocketZap")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(PocketZapColors.accent)
-                    Text(model.authenticated ? "Signed in as \(shortIdentity)" : "Local guest workspace")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketZapColors.text2)
-                }
-                Spacer()
-                syncBadge
+        HStack(alignment: .center, spacing: PocketZapSpacing.md) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(PocketZapTheme.accentGradient)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
             }
+            .frame(width: 42, height: 42)
+            .shadow(color: PocketZapTheme.heroShadow, radius: 10, x: 0, y: 4)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PocketZap")
+                    .font(.title2.bold())
+                    .foregroundStyle(PocketZapColors.text)
+                Text(model.authenticated ? shortIdentity : "Local guest workspace")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: PocketZapSpacing.sm)
+            syncBadge
         }
     }
 
@@ -95,174 +145,218 @@ public struct DashboardView: View {
         return HStack(spacing: PocketZapSpacing.xs) {
             Circle()
                 .fill(online ? PocketZapColors.income : PocketZapColors.muted)
-                .frame(width: 8, height: 8)
+                .frame(width: 7, height: 7)
             Text(pending > 0 ? "\(pending) pending" : (online ? "Synced" : "Offline"))
-                .font(.caption.weight(.medium))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(PocketZapColors.text2)
         }
         .padding(.horizontal, PocketZapSpacing.md)
-        .padding(.vertical, PocketZapSpacing.xs)
+        .padding(.vertical, PocketZapSpacing.sm)
         .background(PocketZapColors.surface2)
+        .overlay(Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
         .clipShape(Capsule())
     }
 
-    private var balanceCard: some View {
-        PocketZapCard {
+    // MARK: - Hero balance
+
+    private var balanceHero: some View {
+        let others = model.dashboard?.balancesByCurrency
+            .filter { $0.key.uppercased() != model.primaryCurrency.uppercased() && abs($0.value) > 0.0000001 }
+            .sorted { $0.key < $1.key } ?? []
+
+        return PocketZapHeroCard {
             VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
-                Text("Primary cash balance")
-                    .font(.caption)
-                    .foregroundStyle(PocketZapColors.muted)
+                HStack {
+                    Label("Cash balance", systemImage: "banknote.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.82))
+                    Spacer()
+                    Label("Private", systemImage: "lock.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
 
                 HStack(alignment: .firstTextBaseline, spacing: PocketZapSpacing.sm) {
                     Text(PocketZapFormat.number(model.primaryBalance, decimals: decimals(for: model.primaryCurrency)))
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .foregroundStyle(PocketZapColors.text)
-                        .minimumScaleFactor(0.6)
+                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .minimumScaleFactor(0.55)
                         .lineLimit(1)
+                        .contentTransition(.numericText())
                     Text(model.primaryCurrency)
                         .font(.title3.weight(.semibold))
-                        .foregroundStyle(PocketZapColors.text2)
+                        .foregroundStyle(.white.opacity(0.72))
                 }
 
                 if model.primaryCurrency.uppercased() == "SATS" {
-                    Text("≈ \(PocketZapFormat.btc(fromSats: model.primaryBalance))")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.text2)
-                    if let quote = model.primaryPrice {
-                        Text("1 BTC = \(PocketZapFormat.fiat(quote.btcRate, code: quote.currency))")
-                            .font(.caption)
-                            .foregroundStyle(PocketZapColors.muted)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("≈ \(PocketZapFormat.btc(fromSats: model.primaryBalance))")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.78))
+                        if let quote = model.primaryPrice {
+                            Text("1 BTC = \(PocketZapFormat.fiat(quote.btcRate, code: quote.currency))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.58))
+                        }
                     }
                 }
 
-                let others = model.dashboard?.balancesByCurrency
-                    .filter { $0.key.uppercased() != model.primaryCurrency.uppercased() && abs($0.value) > 0.0000001 }
-                    .sorted { $0.key < $1.key } ?? []
                 if !others.isEmpty {
-                    Divider().overlay(PocketZapColors.borderSoft)
-                    VStack(alignment: .leading, spacing: PocketZapSpacing.xs) {
-                        Text("Also held")
-                            .font(.caption2)
-                            .foregroundStyle(PocketZapColors.muted)
-                        ForEach(others, id: \.key) { entry in
-                            HStack {
-                                Text(entry.key)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(PocketZapColors.text2)
-                                Spacer()
-                                Text(PocketZapFormat.amount(entry.value, currency: entry.key))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(PocketZapColors.text)
+                    Divider().overlay(.white.opacity(0.18))
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: PocketZapSpacing.sm) {
+                            ForEach(others, id: \.key) { entry in
+                                HStack(spacing: 5) {
+                                    Text(entry.key)
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.white.opacity(0.7))
+                                    Text(PocketZapFormat.number(entry.value, decimals: decimals(for: entry.key)))
+                                        .font(.caption2.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(.white)
+                                }
+                                .padding(.horizontal, PocketZapSpacing.sm)
+                                .padding(.vertical, 5)
+                                .background(.white.opacity(0.14))
+                                .clipShape(Capsule())
                             }
                         }
                     }
                 }
             }
         }
+        .animation(.easeInOut(duration: 0.3), value: model.primaryBalance)
     }
+
+    private var quickActions: some View {
+        HStack(spacing: PocketZapSpacing.sm) {
+            PocketZapQuickAction(
+                title: "Expense",
+                systemImage: "arrow.up.right",
+                tint: PocketZapColors.expense,
+                action: onAddExpense
+            )
+            PocketZapQuickAction(
+                title: "Income",
+                systemImage: "arrow.down.left",
+                tint: PocketZapColors.income,
+                action: onAddIncome
+            )
+            PocketZapQuickAction(
+                title: "Journal",
+                systemImage: "square.and.pencil",
+                tint: PocketZapColors.zap,
+                action: onWriteJournal
+            )
+        }
+    }
+
+    // MARK: - Period totals
 
     private var totalsCard: some View {
         let totals = model.dashboard?.periodTotals
         return PocketZapCard {
             VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
-                PocketZapSectionHeader("This month", subtitle: "Operating totals from the Rust ledger")
-                HStack(alignment: .top, spacing: PocketZapSpacing.base) {
+                PocketZapSectionHeader(
+                    "Cash flow",
+                    subtitle: "Operating totals from the Rust ledger",
+                    eyebrow: "This month"
+                )
+                HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                     PocketZapStatTile(
                         title: "Income",
                         value: PocketZapFormat.amount(totals?.income ?? 0, currency: model.primaryCurrency),
-                        tint: PocketZapColors.income
+                        tint: PocketZapColors.income,
+                        systemImage: "arrow.down.left"
                     )
                     PocketZapStatTile(
                         title: "Expenses",
                         value: PocketZapFormat.amount(totals?.expenses ?? 0, currency: model.primaryCurrency),
-                        tint: PocketZapColors.expense
+                        tint: PocketZapColors.expense,
+                        systemImage: "arrow.up.right"
                     )
                 }
-                HStack(alignment: .top, spacing: PocketZapSpacing.base) {
+                HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                     PocketZapStatTile(
                         title: "Invested",
                         value: PocketZapFormat.amount(totals?.invested ?? 0, currency: model.primaryCurrency),
-                        tint: PocketZapColors.zap
+                        tint: PocketZapColors.zap,
+                        systemImage: "chart.line.uptrend.xyaxis"
                     )
                     PocketZapStatTile(
-                        title: "Net cash flow",
+                        title: "Net flow",
                         value: PocketZapFormat.amount(totals?.netCashFlow ?? 0, currency: model.primaryCurrency),
-                        tint: (totals?.netCashFlow ?? 0) >= 0 ? PocketZapColors.income : PocketZapColors.expense
+                        tint: (totals?.netCashFlow ?? 0) >= 0 ? PocketZapColors.income : PocketZapColors.expense,
+                        systemImage: "equal.circle"
                     )
                 }
             }
         }
     }
 
-    private var assetPositionsCard: some View {
-        let positions = (model.dashboard?.assetPositions.values).map { Array($0) } ?? []
-        let sorted = positions.sorted { $0.assetId < $1.assetId }
-        return PocketZapCard {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-                PocketZapSectionHeader("Asset positions", subtitle: "Quantity and cost basis")
-                ForEach(sorted, id: \.assetId) { position in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(assetName(for: position.assetId))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(PocketZapColors.text)
-                            Text(position.assetId)
-                                .font(.caption2)
-                                .foregroundStyle(PocketZapColors.muted)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(PocketZapFormat.number(position.quantity, decimals: 8))
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(PocketZapColors.text)
-                            Text("Cost \(PocketZapFormat.number(position.costBasis, decimals: 2))")
+    // MARK: - Budget alerts
+
+    private var budgetAlertsCard: some View {
+        PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+                PocketZapSectionHeader(
+                    "Budget alerts",
+                    subtitle: "Approaching or over limit",
+                    eyebrow: "Guardrails"
+                )
+                ForEach(Array(model.budgetAlerts.prefix(4))) { progress in
+                    HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
+                        PocketZapIconChip(
+                            systemImage: "exclamationmark.triangle.fill",
+                            tint: healthColor(progress),
+                            size: 32
+                        )
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text(model.budgets.first(where: { $0.id == progress.budgetId })?.name ?? progress.budgetId)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(PocketZapColors.text)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                PocketZapBadge(healthTitle(progress), tint: healthColor(progress))
+                            }
+                            PocketZapProgressBar(
+                                value: max(0, min(1, progress.percentage / 100)),
+                                tint: healthColor(progress),
+                                height: 6,
+                                label: progress.budgetId
+                            )
+                            Text("\(PocketZapFormat.number(progress.spent, decimals: 2)) of \(PocketZapFormat.number(progress.limit, decimals: 2)) · \(PocketZapFormat.percent(progress.percentage))")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(PocketZapColors.muted)
                         }
                     }
-                    if position.assetId != sorted.last?.assetId {
-                        Divider().overlay(PocketZapColors.borderSoft)
-                    }
                 }
             }
         }
     }
 
-    private var budgetAlertsCard: some View {
-        PocketZapCard {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-                PocketZapSectionHeader("Budget alerts", subtitle: "Approaching or over limit")
-                ForEach(model.budgetAlerts) { progress in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(model.budgets.first(where: { $0.id == progress.budgetId })?.name ?? progress.budgetId)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(PocketZapColors.text)
-                            Spacer()
-                            PocketZapBadge(healthTitle(progress), tint: healthColor(progress))
-                        }
-                        PocketZapProgressBar(
-                            value: max(0, min(1, progress.percentage / 100)),
-                            tint: healthColor(progress)
-                        )
-                        Text("\(PocketZapFormat.number(progress.spent, decimals: 2)) of \(PocketZapFormat.number(progress.limit, decimals: 2)) · \(PocketZapFormat.percent(progress.percentage))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(PocketZapColors.muted)
-                    }
-                }
-            }
-        }
-    }
+    // MARK: - Recent activity
 
     private var recentTransactionsCard: some View {
         PocketZapCard {
             VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-                PocketZapSectionHeader("Recent transactions", subtitle: "Newest first")
+                HStack(alignment: .center) {
+                    PocketZapSectionHeader(
+                        "Recent activity",
+                        subtitle: "Newest first",
+                        eyebrow: "Ledger"
+                    )
+                    Button("View all", action: onOpenLedger)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.accent)
+                }
                 if model.recentTransactions.isEmpty {
                     PocketZapEmptyState(
                         title: "No transactions yet",
-                        message: "Add income or expenses from the Ledger tab.",
-                        systemImage: "list.bullet.rectangle"
+                        message: "Add income or expenses to start your ledger.",
+                        systemImage: "list.bullet.rectangle",
+                        actionTitle: "Add transaction",
+                        action: onAddExpense
                     )
                 } else {
                     ForEach(model.recentTransactions) { tx in
@@ -279,23 +373,186 @@ public struct DashboardView: View {
     private func dashboardTransactionRow(_ tx: TransactionDTO) -> some View {
         let type = tx.txType ?? .expense
         return HStack(spacing: PocketZapSpacing.sm) {
-            Image(systemName: type.systemImage)
-                .foregroundStyle(tint(for: type))
+            PocketZapIconChip(systemImage: type.systemImage, tint: tint(for: type), size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tx.description?.isEmpty == false ? tx.description! : type.title)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(PocketZapColors.text)
                     .lineLimit(1)
                 Text(PocketZapFormat.dateTime(ms: tx.createdAt))
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.muted)
             }
-            Spacer()
-            Text("\(signedPrefix(type))\(PocketZapFormat.number(tx.amount, decimals: decimals(for: tx.unit))) \(tx.unit)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(tint(for: type))
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(signedPrefix(type))\(PocketZapFormat.number(tx.amount, decimals: decimals(for: tx.unit)))")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(tint(for: type))
+                Text(tx.unit)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    // MARK: - Spending
+
+    private var spendingCard: some View {
+        PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+                PocketZapSectionHeader(
+                    "Spending by category",
+                    subtitle: "Last 30 days",
+                    eyebrow: "Insights"
+                )
+                ForEach(Array(model.spendingByCategory.prefix(6))) { item in
+                    let tint = categoryColor(item.color)
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        Text(item.icon)
+                            .font(.system(size: 15))
+                            .frame(width: 32, height: 32)
+                            .background(tint.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: PocketZapSpacing.sm) {
+                                Text(item.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(PocketZapColors.text)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(PocketZapFormat.number(item.amount, decimals: 0))
+                                    .font(.callout.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(PocketZapColors.text2)
+                                Text(String(format: "%.0f%%", item.percentage))
+                                    .font(.caption2)
+                                    .foregroundStyle(PocketZapColors.muted)
+                                    .frame(width: 36, alignment: .trailing)
+                            }
+                            PocketZapProgressBar(
+                                value: fraction(item.percentage),
+                                tint: tint,
+                                height: 6,
+                                label: item.name
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
+
+    // MARK: - Assets
+
+    private var assetPositionsCard: some View {
+        let positions = (model.dashboard?.assetPositions.values).map { Array($0) } ?? []
+        let sorted = positions.sorted { $0.assetId < $1.assetId }
+        return PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+                PocketZapSectionHeader("Asset positions", subtitle: "Quantity and cost basis", eyebrow: "Portfolio")
+                ForEach(sorted, id: \.assetId) { position in
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        PocketZapIconChip(systemImage: "chart.line.uptrend.xyaxis", tint: PocketZapColors.zap, size: 34)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(assetName(for: position.assetId))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(PocketZapColors.text)
+                                .lineLimit(1)
+                            Text(position.assetId)
+                                .font(.caption2)
+                                .foregroundStyle(PocketZapColors.muted)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(PocketZapFormat.number(position.quantity, decimals: 8))
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                                .foregroundStyle(PocketZapColors.text)
+                            Text("Cost \(PocketZapFormat.number(position.costBasis, decimals: 2))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(PocketZapColors.muted)
+                        }
+                    }
+                    if position.assetId != sorted.last?.assetId {
+                        Divider().overlay(PocketZapColors.borderSoft)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Getting started
+
+    private var gettingStartedCard: some View {
+        PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+                PocketZapSectionHeader(
+                    "Set up in three steps",
+                    subtitle: "Your local-first zap ledger is ready",
+                    eyebrow: "Welcome"
+                )
+                stepRow(
+                    1,
+                    title: "Add a cash account",
+                    detail: "SATS, LAK, THB, or any currency you use",
+                    action: "Open ledger",
+                    onTap: onOpenLedger
+                )
+                stepRow(
+                    2,
+                    title: "Record your first entry",
+                    detail: "Income, expense, transfer, or investment",
+                    action: "Add entry",
+                    onTap: onAddExpense
+                )
+                stepRow(
+                    3,
+                    title: "Connect Nostr",
+                    detail: "Optional end-to-end encrypted sync",
+                    action: "Open settings",
+                    onTap: onOpenSettings
+                )
+            }
+        }
+    }
+
+    private func stepRow(
+        _ number: Int,
+        title: String,
+        detail: String,
+        action: String,
+        onTap: @escaping () -> Void
+    ) -> some View {
+        Button(action: onTap) {
+            HStack(alignment: .center, spacing: PocketZapSpacing.md) {
+                Text("\(number)")
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(PocketZapTheme.accentGradient))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Spacer(minLength: 8)
+                Text(action)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.accent)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Helpers
 
     private func assetName(for id: String) -> String {
         model.assets.first(where: { $0.id == id })?.name ?? id
@@ -333,42 +590,6 @@ public struct DashboardView: View {
 
     private func healthTitle(_ progress: BudgetProgressDTO) -> String {
         progress.healthValue?.title ?? progress.health
-    }
-
-    // MARK: - Spending by category
-
-    private var spendingCard: some View {
-        PocketZapCard {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
-                PocketZapSectionHeader("Spending by category", subtitle: "Last 30 days")
-                ForEach(Array(model.spendingByCategory.prefix(6))) { item in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: PocketZapSpacing.sm) {
-                            Text("\(item.icon) \(item.name)")
-                                .foregroundStyle(PocketZapColors.text)
-                            Spacer(minLength: 8)
-                            Text(PocketZapFormat.number(item.amount, decimals: 0))
-                                .font(.callout.weight(.medium))
-                                .foregroundStyle(PocketZapColors.text2)
-                            Text(String(format: "%.0f%%", item.percentage))
-                                .font(.caption2)
-                                .foregroundStyle(PocketZapColors.muted)
-                                .frame(width: 40, alignment: .trailing)
-                        }
-                        GeometryReader { geometry in
-                            ZStack(alignment: .leading) {
-                                Capsule()
-                                    .fill(PocketZapColors.surface2)
-                                Capsule()
-                                    .fill(categoryColor(item.color))
-                                    .frame(width: max(4, geometry.size.width * fraction(item.percentage)))
-                            }
-                        }
-                        .frame(height: 8)
-                    }
-                }
-            }
-        }
     }
 
     private func fraction(_ percentage: Double) -> CGFloat {

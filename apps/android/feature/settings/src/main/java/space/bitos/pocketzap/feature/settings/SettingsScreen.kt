@@ -52,6 +52,7 @@ fun SettingsScreen(
     val state = viewModel.state
     val clipboard = LocalClipboardManager.current
     var nsecInput by remember { mutableStateOf("") }
+    var confirmCategoryId by remember { mutableStateOf<String?>(null) }
     var relayInput by remember { mutableStateOf("") }
 
     LaunchedEffect(state.loggedOut) {
@@ -355,7 +356,7 @@ fun SettingsScreen(
                             color = PzColors.muted,
                         )
                         if (category.isCustom) {
-                            IconButton(onClick = { viewModel.deleteCategory(category.id) }) {
+                            IconButton(onClick = { confirmCategoryId = category.id }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete category")
                             }
                         } else {
@@ -398,6 +399,25 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    confirmCategoryId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmCategoryId = null },
+            title = { Text("Delete category?") },
+            text = { Text("Transactions keep their history but become uncategorized.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteCategory(id)
+                    confirmCategoryId = null
+                }) {
+                    Text("Delete", color = PzColors.expense)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCategoryId = null }) { Text("Cancel") }
+            },
+        )
     }
 
     state.generatedNsec?.let { nsec ->

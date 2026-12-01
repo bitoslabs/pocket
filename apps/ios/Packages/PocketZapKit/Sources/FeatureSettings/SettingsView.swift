@@ -25,6 +25,7 @@ public struct SettingsView: View {
     @State private var newCategoryIcon = "🏷️"
     @State private var newCategoryColor = "#8C8C8C"
     @State private var newCategoryType = CategoryType.expense
+    @State private var pendingCategoryDelete: CategoryDTO?
 
     public init(
         model: AppModel,
@@ -76,6 +77,24 @@ public struct SettingsView: View {
             }
         } message: {
             Text("This secret key is shown once and is stored in the Keychain. \(generatedNsec ?? "")")
+        }
+        .confirmationDialog(
+            "Delete category?",
+            isPresented: Binding(
+                get: { pendingCategoryDelete != nil },
+                set: { if !$0 { pendingCategoryDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let category = pendingCategoryDelete {
+                    Task { _ = await model.deleteCategory(category) }
+                }
+                pendingCategoryDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingCategoryDelete = nil }
+        } message: {
+            Text("Transactions that used this category keep their history but become uncategorized.")
         }
     }
 
@@ -424,7 +443,7 @@ public struct SettingsView: View {
                     Spacer()
                     if category.isCustom {
                         Button(role: .destructive) {
-                            Task { _ = await model.deleteCategory(category) }
+                            pendingCategoryDelete = category
                         } label: {
                             Image(systemName: "trash")
                         }

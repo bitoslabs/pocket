@@ -1,17 +1,29 @@
 package space.bitos.pocketzap.core.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,28 +33,35 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
-import space.bitos.pocketzap.core.designsystem.PocketZapRadius
+import androidx.compose.ui.unit.sp
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -54,17 +73,134 @@ fun PzCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = PzColors.surface,
-        contentColor = PzColors.text,
-        shape = RoundedCornerShape(PocketZapRadius.card.dp),
-        border = BorderStroke(1.dp, PzColors.borderSoft),
-    ) {
+    val shape = PzShapes.card
+    CompositionLocalProvider(LocalContentColor provides PzColors.text) {
         Column(
-            modifier = Modifier.padding(PocketZapSpacing.base.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .shadow(elevation = 14.dp, shape = shape)
+                .clip(shape)
+                .background(PzGradients.card)
+                .border(1.dp, PzColors.borderSoft, shape)
+                .padding(PocketZapSpacing.base.dp),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
             content = content,
+        )
+    }
+}
+
+/** Accent gradient hero surface for the primary balance. */
+@Composable
+fun PzHeroCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = PzShapes.hero
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .shadow(elevation = 20.dp, shape = shape)
+                .clip(shape)
+                .background(PzGradients.hero)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                .padding(PocketZapSpacing.lg.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun PzIconChip(
+    icon: ImageVector,
+    tint: Color,
+    size: Int = 34,
+) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape((size * 0.32f).dp))
+            .background(tint.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size((size * 0.44f).dp),
+        )
+    }
+}
+
+@Composable
+fun PzStatTile(
+    title: String,
+    value: String,
+    tint: Color,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val shape = PzShapes.tile
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PzColors.surface2.copy(alpha = 0.65f))
+            .border(1.dp, tint.copy(alpha = 0.18f), shape)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        PzIconChip(icon = icon, tint = tint, size = 32)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                letterSpacing = 0.7.sp,
+                color = PzColors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun PzQuickAction(
+    title: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = PzShapes.control
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(tint.copy(alpha = 0.12f))
+            .border(1.dp, tint.copy(alpha = 0.30f), shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = PocketZapSpacing.sm.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -73,23 +209,45 @@ fun PzCard(
 fun PzSectionTitle(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    eyebrow: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = PzColors.text,
-        )
-        if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) {
-                Text(actionLabel, color = PzColors.accent)
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (eyebrow != null) {
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.9.sp,
+                color = PzColors.accent,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.text,
+                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+            }
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction) {
+                    Text(actionLabel, color = PzColors.accent)
+                }
             }
         }
     }
@@ -97,17 +255,27 @@ fun PzSectionTitle(
 
 @Composable
 fun PzBanner(message: String, isError: Boolean = false, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = if (isError) PzColors.expense.copy(alpha = 0.15f) else PzColors.accent.copy(alpha = 0.15f),
-        shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, if (isError) PzColors.expense else PzColors.accent),
+    val tint = if (isError) PzColors.expense else PzColors.accent
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(PzShapes.control)
+            .background(tint.copy(alpha = 0.12f))
+            .border(1.dp, tint.copy(alpha = 0.32f), PzShapes.control)
+            .padding(PocketZapSpacing.md.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
+        Icon(
+            imageVector = if (isError) Icons.Filled.Warning else Icons.Filled.Info,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
         Text(
             text = message,
             color = if (isError) PzColors.expense else PzColors.text,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(PocketZapSpacing.md.dp),
         )
     }
 }
@@ -123,18 +291,80 @@ fun PzLoading(modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun PzSplashScreen(
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    tagline: String = "Powered by BitOS and Nostr · Bitcoin Lightning",
+) {
+    Box(
+        modifier = modifier.fillMaxSize().background(PzColors.bg),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = PocketZapSpacing.xl.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.pz_splash_logo),
+                contentDescription = "PocketZap",
+                modifier = Modifier.size(112.dp),
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
+            ) {
+                Text(
+                    "PocketZap",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text,
+                )
+                Text(
+                    "Sovereign ledger & private journal",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.text2,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    tagline,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            LinearProgressIndicator(
+                modifier = Modifier.width(132.dp),
+                color = PzColors.accent,
+                trackColor = PzColors.surface3,
+            )
+            if (message != null) {
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.muted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun PzEmpty(
     icon: ImageVector,
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth().padding(PocketZapSpacing.xl.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = PzColors.muted, modifier = Modifier.size(36.dp))
+        PzIconChip(icon = icon, tint = PzColors.muted, size = 44)
         Text(title, style = MaterialTheme.typography.titleSmall, color = PzColors.text)
         Text(
             subtitle,
@@ -142,6 +372,9 @@ fun PzEmpty(
             color = PzColors.muted,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null && onAction != null) {
+            PzPrimaryButton(text = actionLabel, onClick = onAction)
+        }
     }
 }
 
@@ -179,7 +412,7 @@ fun PzField(
             focusedContainerColor = PzColors.surface2,
             unfocusedContainerColor = PzColors.surface2,
         ),
-        shape = MaterialTheme.shapes.medium,
+        shape = PzShapes.control,
     )
 }
 
@@ -192,9 +425,9 @@ fun PzPrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.height(48.dp),
         enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
+        shape = PzShapes.control,
         colors = ButtonDefaults.buttonColors(containerColor = PzColors.accent),
     ) {
         Text(text, fontWeight = FontWeight.SemiBold)
@@ -210,9 +443,9 @@ fun PzSecondaryButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.height(48.dp),
         enabled = enabled,
-        shape = MaterialTheme.shapes.medium,
+        shape = PzShapes.control,
         border = BorderStroke(1.dp, PzColors.border),
     ) {
         Text(text, color = PzColors.text)
@@ -225,9 +458,22 @@ fun PzProgressBar(
     color: Color = PzColors.accent,
     modifier: Modifier = Modifier,
 ) {
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 350),
+        label = "progress",
+    )
     LinearProgressIndicator(
-        progress = { progress.coerceIn(0f, 1f) },
-        modifier = modifier.fillMaxWidth().height(8.dp),
+        progress = { animated },
+        modifier = modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    animated,
+                    0f..1f,
+                )
+            },
         color = color,
         trackColor = PzColors.surface3,
     )
@@ -266,7 +512,7 @@ fun PzDropdown(
                 focusedContainerColor = PzColors.surface2,
                 unfocusedContainerColor = PzColors.surface2,
             ),
-            shape = MaterialTheme.shapes.medium,
+            shape = PzShapes.control,
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (id, text) ->

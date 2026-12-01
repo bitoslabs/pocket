@@ -6,4 +6,8 @@
         <item name="android:navigationBarColor">#151020</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <style name="Theme.PocketZap.Splash" parent="Theme.PocketZap">
+        <item name="android:windowBackground">@drawable/pz_splash_background</item>
+    </style>
 </resources>

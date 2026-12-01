@@ -43,7 +43,8 @@
   },
   "loader": {
     "loading": "Loading your private corner…",
-    "aria": "Loading PocketZap"
+    "aria": "Loading PocketZap",
+    "tagline": "Powered by BitOS and Nostr · Bitcoin Lightning"
   },
   "header": {
     "searchPlaceholder": "Search entries, notes, categories…",

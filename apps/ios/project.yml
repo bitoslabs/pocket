@@ -22,6 +22,7 @@ targets:
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # Keep every exported C ABI entry point so the Swift bridge can resolve
         # it through dlsym(RTLD_DEFAULT) even with -dead_strip.
@@ -36,7 +37,9 @@ targets:
       path: PocketZapApp/Info.plist
       properties:
         CFBundleDisplayName: PocketZap
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIImageName: SplashLogo
+          UIColorName: LaunchBackground
         NSFaceIDUsageDescription: PocketZap uses Face ID to unlock the Nostr signing key stored in the Keychain.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

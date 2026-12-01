@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -52,7 +53,11 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     Scaffold(
         containerColor = PzColors.bg,
         bottomBar = {
-            NavigationBar(containerColor = PzColors.surface, contentColor = PzColors.text) {
+            NavigationBar(
+                containerColor = PzColors.surface,
+                contentColor = PzColors.text,
+                tonalElevation = 0.dp,
+            ) {
                 destinations.forEach { destination ->
                     NavigationBarItem(
                         selected = currentRoute == destination.route,
@@ -70,7 +75,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = PzColors.accent,
                             selectedTextColor = PzColors.accent,
-                            indicatorColor = PzColors.surface3,
+                            indicatorColor = PzColors.accent.copy(alpha = 0.16f),
                             unselectedIconColor = PzColors.muted,
                             unselectedTextColor = PzColors.muted,
                         ),
@@ -84,7 +89,19 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
             startDestination = "dashboard",
             modifier = Modifier.padding(padding),
         ) {
-            composable("dashboard") { DashboardScreen() }
+            composable("dashboard") {
+                DashboardScreen(
+                    onNavigate = { route ->
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            }
             composable("ledger") { TransactionsScreen() }
             composable("journal") { JournalScreen() }
             composable("budgets") { BudgetsScreen() }

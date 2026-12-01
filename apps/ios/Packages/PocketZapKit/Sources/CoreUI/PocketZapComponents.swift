@@ -4,16 +4,24 @@ import DesignSystem
 public struct PocketZapSectionHeader: View {
     private let title: String
     private let subtitle: String?
+    private let eyebrow: String?
 
-    public init(_ title: String, subtitle: String? = nil) {
+    public init(_ title: String, subtitle: String? = nil, eyebrow: String? = nil) {
         self.title = title
         self.subtitle = subtitle
+        self.eyebrow = eyebrow
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
+            if let eyebrow {
+                Text(eyebrow.uppercased())
+                    .font(.caption2.weight(.bold))
+                    .tracking(0.9)
+                    .foregroundStyle(PocketZapColors.accent)
+            }
             Text(title)
-                .font(.headline)
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(PocketZapColors.text)
             if let subtitle {
                 Text(subtitle)
@@ -25,29 +33,104 @@ public struct PocketZapSectionHeader: View {
     }
 }
 
+public struct PocketZapIconChip: View {
+    private let systemImage: String
+    private let tint: Color
+    private let size: CGFloat
+
+    public init(systemImage: String, tint: Color = PocketZapColors.accent, size: CGFloat = 36) {
+        self.systemImage = systemImage
+        self.tint = tint
+        self.size = size
+    }
+
+    public var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: size * 0.40, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.14))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
+    }
+}
+
 public struct PocketZapStatTile: View {
     private let title: String
     private let value: String
     private let tint: Color
+    private let systemImage: String
 
-    public init(title: String, value: String, tint: Color = PocketZapColors.text2) {
+    public init(
+        title: String,
+        value: String,
+        tint: Color = PocketZapColors.text2,
+        systemImage: String = "chart.bar.fill"
+    ) {
         self.title = title
         self.value = value
         self.tint = tint
+        self.systemImage = systemImage
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PocketZapSpacing.xs) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(PocketZapColors.muted)
-            Text(value)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+        HStack(spacing: PocketZapSpacing.sm) {
+            PocketZapIconChip(systemImage: systemImage, tint: tint, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.7)
+                    .foregroundStyle(PocketZapColors.muted)
+                    .lineLimit(1)
+                Text(value)
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .pocketZapTile(tint: tint, padding: 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(value)")
+    }
+}
+
+public struct PocketZapQuickAction: View {
+    private let title: String
+    private let systemImage: String
+    private let tint: Color
+    private let action: () -> Void
+
+    public init(title: String, systemImage: String, tint: Color, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.tint = tint
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .bold))
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 8)
+            .foregroundStyle(tint)
+            .background(tint.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous)
+                    .strokeBorder(tint.opacity(0.30), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 
@@ -55,11 +138,18 @@ public struct PocketZapProgressBar: View {
     private let value: Double
     private let tint: Color
     private let height: CGFloat
+    private let label: String
 
-    public init(value: Double, tint: Color = PocketZapColors.accent, height: CGFloat = 8) {
+    public init(
+        value: Double,
+        tint: Color = PocketZapColors.accent,
+        height: CGFloat = 8,
+        label: String = "Progress"
+    ) {
         self.value = value
         self.tint = tint
         self.height = height
+        self.label = label
     }
 
     public var body: some View {
@@ -68,11 +158,21 @@ public struct PocketZapProgressBar: View {
                 RoundedRectangle(cornerRadius: height / 2, style: .continuous)
                     .fill(PocketZapColors.surface3)
                 RoundedRectangle(cornerRadius: height / 2, style: .continuous)
-                    .fill(tint)
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.75), tint],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
                     .frame(width: max(0, min(1, value)) * geometry.size.width)
             }
         }
         .frame(height: height)
+        .animation(.easeInOut(duration: 0.35), value: value)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((min(max(value, 0), 1) * 100).rounded())) percent")
     }
 }
 
@@ -90,7 +190,7 @@ public struct PocketZapBadge: View {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, PocketZapSpacing.sm)
             .padding(.vertical, 3)
-            .background(tint.opacity(0.18))
+            .background(tint.opacity(0.16))
             .foregroundStyle(tint)
             .clipShape(Capsule())
     }
@@ -100,18 +200,26 @@ public struct PocketZapEmptyState: View {
     private let title: String
     private let message: String
     private let systemImage: String
+    private let actionTitle: String?
+    private let action: (() -> Void)?
 
-    public init(title: String, message: String, systemImage: String = "tray") {
+    public init(
+        title: String,
+        message: String,
+        systemImage: String = "tray",
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) {
         self.title = title
         self.message = message
         self.systemImage = systemImage
+        self.actionTitle = actionTitle
+        self.action = action
     }
 
     public var body: some View {
         VStack(spacing: PocketZapSpacing.sm) {
-            Image(systemName: systemImage)
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(PocketZapColors.muted)
+            PocketZapIconChip(systemImage: systemImage, tint: PocketZapColors.muted, size: 44)
             Text(title)
                 .font(.headline)
                 .foregroundStyle(PocketZapColors.text2)
@@ -119,6 +227,12 @@ public struct PocketZapEmptyState: View {
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(PocketZapColors.muted)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .tint(PocketZapColors.accent)
+                    .padding(.top, PocketZapSpacing.xs)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(PocketZapSpacing.lg)
@@ -150,7 +264,11 @@ public struct PocketZapErrorBanner: View {
         }
         .padding(PocketZapSpacing.md)
         .background(PocketZapColors.expense.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PocketZapTheme.tileRadius, style: .continuous)
+                .strokeBorder(PocketZapColors.expense.opacity(0.35), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: PocketZapTheme.tileRadius, style: .continuous))
     }
 }
 
@@ -173,6 +291,10 @@ public struct PocketZapUnavailableBanner: View {
         }
         .padding(PocketZapSpacing.md)
         .background(PocketZapColors.zap.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PocketZapTheme.tileRadius, style: .continuous)
+                .strokeBorder(PocketZapColors.zap.opacity(0.30), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: PocketZapTheme.tileRadius, style: .continuous))
     }
 }

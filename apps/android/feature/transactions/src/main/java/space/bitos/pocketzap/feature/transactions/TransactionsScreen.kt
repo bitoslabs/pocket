@@ -518,6 +518,8 @@ private fun AccountsAssetsDialog(
     var assetName by remember { mutableStateOf("") }
     var assetSubtype by remember { mutableStateOf(AssetSubtypes.CRYPTO) }
     var assetSymbol by remember { mutableStateOf("") }
+    var confirmAccountId by remember { mutableStateOf<String?>(null) }
+    var confirmAssetId by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -543,8 +545,22 @@ private fun AccountsAssetsDialog(
                                 color = PzColors.muted,
                             )
                         }
-                        IconButton(onClick = { onDeleteAccount(account.id) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete account", tint = PzColors.expense)
+                        if (confirmAccountId == account.id) {
+                            TextButton(onClick = { confirmAccountId = null }) { Text("Cancel") }
+                            TextButton(onClick = {
+                                onDeleteAccount(account.id)
+                                confirmAccountId = null
+                            }) {
+                                Text("Delete", color = PzColors.expense)
+                            }
+                        } else {
+                            IconButton(onClick = { confirmAccountId = account.id }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Delete account",
+                                    tint = PzColors.expense,
+                                )
+                            }
                         }
                     }
                 }
@@ -602,8 +618,22 @@ private fun AccountsAssetsDialog(
                                 color = PzColors.muted,
                             )
                         }
-                        IconButton(onClick = { onDeleteAsset(asset.id) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Delete asset", tint = PzColors.expense)
+                        if (confirmAssetId == asset.id) {
+                            TextButton(onClick = { confirmAssetId = null }) { Text("Cancel") }
+                            TextButton(onClick = {
+                                onDeleteAsset(asset.id)
+                                confirmAssetId = null
+                            }) {
+                                Text("Delete", color = PzColors.expense)
+                            }
+                        } else {
+                            IconButton(onClick = { confirmAssetId = asset.id }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Delete asset",
+                                    tint = PzColors.expense,
+                                )
+                            }
                         }
                     }
                 }

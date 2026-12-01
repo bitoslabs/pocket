@@ -2,6 +2,7 @@
   "name": "zapjournal",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Private journal and Lightning sats tracker on Nostr (pure web app)",
   "scripts": {

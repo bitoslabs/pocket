@@ -2398,6 +2398,16 @@
   animation: loaderRise 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 180ms both;
 }
 
+.loader-tag {
+  max-width: 280px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--muted) 72%, transparent);
+  animation: loaderRise 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) 240ms both;
+}
+
 /* --- Indeterminate progress --- */
 .loader-bar {
   width: 152px;

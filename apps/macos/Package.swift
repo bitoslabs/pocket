@@ -12,7 +12,8 @@ let package = Package(
             name: "PocketZapMacOS",
             dependencies: [
                 .product(name: "PocketZapKit", package: "PocketZapKit"),
-            ]
+            ],
+            resources: [.copy("Resources/AppIcon.icns")]
         ),
     ]
 )

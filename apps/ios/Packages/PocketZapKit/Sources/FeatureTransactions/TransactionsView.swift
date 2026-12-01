@@ -5,13 +5,16 @@ import RustBridge
 
 public struct TransactionsView: View {
     private let model: AppModel
+    private let intent: Binding<PocketZapIntent?>
 
     @State private var filter: TxType? = nil
     @State private var searchText = ""
     @State private var sheet: TxSheet?
+    @State private var pendingDelete: TransactionDTO?
 
-    public init(model: AppModel) {
+    public init(model: AppModel, intent: Binding<PocketZapIntent?> = .constant(nil)) {
         self.model = model
+        self.intent = intent
     }
 
     public var body: some View {
@@ -23,10 +26,12 @@ public struct TransactionsView: View {
         }
         .background(PocketZapColors.bg)
         .task { await model.bootstrap() }
+        .onAppear { consumeIntent() }
+        .onChange(of: intent.wrappedValue) { _, _ in consumeIntent() }
         .sheet(item: $sheet) { destination in
             switch destination {
-            case .create:
-                TransactionEditorView(model: model, existing: nil)
+            case .create(let type):
+                TransactionEditorView(model: model, existing: nil, initialType: type)
             case .edit(let transaction):
                 TransactionEditorView(model: model, existing: transaction)
             case .account:
@@ -34,6 +39,24 @@ public struct TransactionsView: View {
             case .asset:
                 AssetEditorView(model: model)
             }
+        }
+        .confirmationDialog(
+            "Delete transaction?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let transaction = pendingDelete {
+                    Task { await model.deleteTransaction(transaction) }
+                }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("This entry will be removed from your ledger on every synced device.")
         }
     }
 
@@ -52,7 +75,7 @@ public struct TransactionsView: View {
             Spacer()
             Menu {
                 Button {
-                    sheet = .create
+                    sheet = .create(type: nil)
                 } label: {
                     Label("New transaction", systemImage: "plus")
                 }
@@ -67,9 +90,13 @@ public struct TransactionsView: View {
                     Label("New asset", systemImage: "chart.line.uptrend.xyaxis")
                 }
             } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(PocketZapColors.accent)
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(PocketZapTheme.accentGradient)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: PocketZapTheme.heroShadow, radius: 10, x: 0, y: 4)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -96,8 +123,22 @@ public struct TransactionsView: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, PocketZapSpacing.md)
                 .padding(.vertical, 6)
-                .background(active ? PocketZapColors.accent : PocketZapColors.surface2)
+                .background(
+                    Group {
+                        if active {
+                            PocketZapTheme.accentGradient
+                        } else {
+                            PocketZapColors.surface2
+                        }
+                    }
+                )
                 .foregroundStyle(active ? Color.white : PocketZapColors.text2)
+                .overlay(
+                    Capsule().strokeBorder(
+                        active ? Color.white.opacity(0.18) : PocketZapColors.borderSoft,
+                        lineWidth: 1
+                    )
+                )
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -120,9 +161,13 @@ public struct TransactionsView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(PocketZapSpacing.sm)
-        .background(PocketZapColors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
+        .padding(PocketZapSpacing.md)
+        .background(PocketZapColors.surface2)
+        .overlay(
+            RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous))
         .padding(.horizontal, PocketZapSpacing.base)
         .padding(.bottom, PocketZapSpacing.sm)
     }
@@ -151,7 +196,9 @@ public struct TransactionsView: View {
                         PocketZapEmptyState(
                             title: "No matching transactions",
                             message: "Try another filter or add a new entry.",
-                            systemImage: "list.bullet.rectangle"
+                            systemImage: "list.bullet.rectangle",
+                            actionTitle: "Add transaction",
+                            action: { sheet = .create(type: nil) }
                         )
                     }
                     ForEach(filteredTransactions) { transaction in
@@ -165,7 +212,7 @@ public struct TransactionsView: View {
                                     Label("Edit", systemImage: "pencil")
                                 }
                                 Button(role: .destructive) {
-                                    Task { await model.deleteTransaction(transaction) }
+                                    pendingDelete = transaction
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -175,7 +222,21 @@ public struct TransactionsView: View {
                 .padding(.horizontal, PocketZapSpacing.base)
                 .padding(.bottom, PocketZapSpacing.xl)
             }
+            .refreshable { await model.refreshAll() }
         }
+    }
+
+    private func consumeIntent() {
+        guard let value = intent.wrappedValue else { return }
+        switch value {
+        case .newExpense:
+            sheet = .create(type: .expense)
+        case .newIncome:
+            sheet = .create(type: .income)
+        case .newJournal:
+            break
+        }
+        intent.wrappedValue = nil
     }
 
     private var filteredTransactions: [TransactionDTO] {
@@ -200,13 +261,7 @@ public struct TransactionsView: View {
     private func transactionRow(_ transaction: TransactionDTO) -> some View {
         let type = transaction.txType ?? .expense
         return HStack(alignment: .center, spacing: PocketZapSpacing.md) {
-            ZStack {
-                Circle()
-                    .fill(tint(for: type).opacity(0.16))
-                    .frame(width: 38, height: 38)
-                Image(systemName: type.systemImage)
-                    .foregroundStyle(tint(for: type))
-            }
+            PocketZapIconChip(systemImage: type.systemImage, tint: tint(for: type), size: 38)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title(for: transaction))
                     .font(.subheadline.weight(.medium))
@@ -237,8 +292,15 @@ public struct TransactionsView: View {
             }
         }
         .padding(PocketZapSpacing.md)
-        .background(PocketZapColors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(PocketZapTheme.cardGradient)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func title(for transaction: TransactionDTO) -> String {
@@ -283,14 +345,14 @@ public struct TransactionsView: View {
 }
 
 private enum TxSheet: Identifiable {
-    case create
+    case create(type: TxType?)
     case edit(TransactionDTO)
     case account
     case asset
 
     var id: String {
         switch self {
-        case .create: return "create"
+        case .create(let type): return "create-\(type?.title ?? "any")"
         case .edit(let transaction): return "edit-\(transaction.id)"
         case .account: return "account"
         case .asset: return "asset"
@@ -321,9 +383,12 @@ struct TransactionEditorView: View {
     @State private var isSaving = false
     @State private var sheet: EditorSheet?
 
-    init(model: AppModel, existing: TransactionDTO?) {
+    init(model: AppModel, existing: TransactionDTO?, initialType: TxType? = nil) {
         self.model = model
         self.existing = existing
+        if let initialType, existing == nil {
+            _type = State(initialValue: initialType)
+        }
         if let existing {
             _type = State(initialValue: existing.txType ?? .expense)
             _amountText = State(initialValue: String(existing.amount))
@@ -349,7 +414,12 @@ struct TransactionEditorView: View {
                             Text(option.title).tag(option)
                         }
                     }
+                    #if os(iOS)
                     TextField("Amount", text: $amountText)
+                        .keyboardType(.decimalPad)
+                    #else
+                    TextField("Amount", text: $amountText)
+                    #endif
                     Picker("Currency", selection: $currency) {
                         ForEach(currencyOptions, id: \.self) { code in
                             Text(code).tag(code)

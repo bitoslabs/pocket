@@ -52,6 +52,7 @@ export default {
   loader: {
     loading: 'กำลังโหลดมุมส่วนตัวของคุณ…',
     aria: 'กำลังโหลด PocketZap',
+    tagline: 'ขับเคลื่อนโดย BitOS และ Nostr · Bitcoin Lightning',
   },
 
   header: {

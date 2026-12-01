@@ -1,4 +1,4 @@
-.PHONY: help test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n build-apple build-android build-desktop check-macos check-desktop devices install-android
+.PHONY: help test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
 
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
 ANDROID_SDK := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(HOME)/Library/Android/sdk)
@@ -17,6 +17,7 @@ help:
 	@echo "  make check-macos    Build macOS SwiftUI package (apps/macos)"
 	@echo "  make check-desktop  Compile-check Windows & Linux desktop shells"
 	@echo "  make sync-i18n      Validate en/th/lo key parity in shared-resources/i18n"
+	@echo "  make icons          Regenerate PWA, Android, iOS, macOS, desktop, and splash icons"
 	@echo "  make build-apple    Build PocketZapCoreFFI.xcframework for iOS & macOS"
 	@echo "  make build-android  Cross-compile libpocketzap_ffi.so for Android ABIs"
 	@echo "  make build-desktop  Build native shared library for host desktop OS"
@@ -56,6 +57,9 @@ check-desktop:
 
 sync-i18n:
 	node scripts/sync-i18n.mjs --check
+
+icons:
+	node scripts/generate-icons.mjs
 
 build-apple:
 	./scripts/build-rust-apple.sh

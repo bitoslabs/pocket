@@ -1,6 +1,11 @@
 /**
- * Generate the PWA icon set (assets/icons/icon-<size>.png) from the
- * background-less icon (assets/icons/logo-icon.svg).
+ * Generate every PocketZap icon and splash asset from the canonical
+ * shared-resources logo:
+ *   - PWA icons (apps/web/assets/icons)
+ *   - Android launcher, adaptive, monochrome, and splash drawables
+ *   - iOS AppIcon asset catalog + splash image
+ *   - macOS AppIcon.icns
+ *   - desktop-ui window icon (raw RGBA)
  *
  * Pure Node (no dependencies): a small SVG parser + supersampled scanline
  * rasterizer covering the subset used by the logo — <path> (M/L/H/V/C/S/Q/T/Z),
@@ -8,8 +13,16 @@
  * declared in a <style> block. Shapes are painted in document order.
  */
 
+import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,9 +30,11 @@ const SIZES = [72, 96, 128, 144, 152, 192, 384, 512];
 const SUPERSAMPLE = 4;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, '..', 'apps', 'web');
-const iconsDir = join(root, 'assets', 'icons');
-const logoFile = join(iconsDir, 'logo-icon.svg');
+const repoRoot = join(here, '..');
+const sharedIconsDir = join(repoRoot, 'shared-resources', 'icons');
+const webIconsDir = join(repoRoot, 'apps', 'web', 'assets', 'icons');
+const logoFile = join(sharedIconsDir, 'logo.svg');
+const logoIconFile = join(sharedIconsDir, 'logo-icon.svg');
 
 // ---- path flattening ------------------------------------------------------
 
@@ -269,7 +284,7 @@ function parseSvg(svg) {
 
 // ---- rasterizer -----------------------------------------------------------
 
-function rasterize(size, { minX, minY, viewW, viewH, shapes }) {
+function rasterizeRgba(size, { minX, minY, viewW, viewH, shapes }) {
   const ss = SUPERSAMPLE;
   const w = size * ss;
   const h = size * ss;
@@ -360,7 +375,38 @@ function rasterize(size, { minX, minY, viewW, viewH, shapes }) {
       out[outIdx + 3] = Math.round((covered * 255) / area);
     }
   }
-  return encodePng(size, out);
+  return out;
+}
+
+/**
+ * Shrink the drawing inside a square canvas so the mark keeps its safe zone
+ * (used by Android adaptive icons and store artwork). A fraction of 0.66 keeps
+ * the artwork inside the ~72dp adaptive-icon keyhole.
+ */
+function insetViewBox(logo, fraction) {
+  const side = logo.viewW / fraction;
+  const pad = (side - logo.viewW) / 2;
+  return {
+    ...logo,
+    minX: logo.minX - pad,
+    minY: logo.minY - pad,
+    viewW: side,
+    viewH: logo.viewH / fraction,
+  };
+}
+
+function rasterize(size, logo, fraction = 1, opaque = false) {
+  const framed = fraction === 1 ? logo : insetViewBox(logo, fraction);
+  return encodePng(size, rasterizeRgba(size, framed), opaque);
+}
+
+function rasterizeOpaque(size, logo, fraction = 1) {
+  return rasterize(size, logo, fraction, true);
+}
+
+function writeFile(file, data) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, data);
 }
 
 // ---- PNG encoder ----------------------------------------------------------
@@ -383,18 +429,27 @@ function chunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crc]);
 }
 
-function encodePng(size, rgba) {
-  const stride = size * 4;
-  const raw = Buffer.alloc((stride + 1) * size);
+function encodePng(size, rgba, opaque = false) {
+  const channels = opaque ? 3 : 4;
+  const rowBytes = size * channels;
+  const raw = Buffer.alloc((rowBytes + 1) * size);
   for (let y = 0; y < size; y++) {
-    raw[y * (stride + 1)] = 0; // filter: none
-    rgba.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
+    const rowStart = y * (rowBytes + 1);
+    raw[rowStart] = 0; // filter: none
+    for (let x = 0; x < size; x++) {
+      const src = (y * size + x) * 4;
+      const dst = rowStart + 1 + x * channels;
+      raw[dst] = rgba[src];
+      raw[dst + 1] = rgba[src + 1];
+      raw[dst + 2] = rgba[src + 2];
+      if (!opaque) raw[dst + 3] = rgba[src + 3];
+    }
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
   ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[9] = opaque ? 2 : 6; // RGB or RGBA
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   return Buffer.concat([
     sig,
@@ -406,21 +461,279 @@ function encodePng(size, rgba) {
 
 // ---- main -----------------------------------------------------------------
 
-mkdirSync(iconsDir, { recursive: true });
-
-// The compact UI mark reproduces the logo with squircle container
-const logoSvgContent = readFileSync(join(iconsDir, 'logo.svg'), 'utf8');
-writeFileSync(join(iconsDir, 'logo-mark.svg'), logoSvgContent);
-console.log(`wrote ${join(iconsDir, 'logo-mark.svg')}`);
-
 const logo = parseSvg(readFileSync(logoFile, 'utf8'));
-if (!logo.shapes.length) {
-  console.error(`No drawable shapes found in ${logoFile}`);
+const logoIcon = parseSvg(readFileSync(logoIconFile, 'utf8'));
+if (!logo.shapes.length || !logoIcon.shapes.length) {
+  console.error(`No drawable shapes found in ${sharedIconsDir}`);
   process.exit(1);
 }
 
-for (const size of SIZES) {
-  const file = join(iconsDir, `icon-${size}.png`);
-  writeFileSync(file, rasterize(size, logo));
-  console.log(`wrote ${file}`);
+// Store icons must be full-bleed and opaque (iOS rejects alpha, and maskable
+// PWA icons need an opaque safe area), so paint the obsidian base behind the
+// squircle mark before the logo shapes.
+const appIconLogo = {
+  ...logo,
+  shapes: [
+    {
+      color: [0x1b, 0x13, 0x30],
+      subpaths: [
+        [
+          [logo.minX, logo.minY],
+          [logo.minX + logo.viewW, logo.minY],
+          [logo.minX + logo.viewW, logo.minY + logo.viewH],
+          [logo.minX, logo.minY + logo.viewH],
+        ],
+      ],
+    },
+    ...logo.shapes,
+  ],
+};
+
+const monochromeLogo = {
+  ...logoIcon,
+  shapes: logoIcon.shapes.map((shape) => ({ ...shape, color: [255, 255, 255] })),
+};
+
+// ---- Web / PWA ------------------------------------------------------------
+
+mkdirSync(webIconsDir, { recursive: true });
+const logoSvgContent = readFileSync(logoFile, 'utf8');
+for (const name of ['logo.svg', 'logo-mark.svg']) {
+  writeFile(join(webIconsDir, name), logoSvgContent);
 }
+writeFile(join(webIconsDir, 'logo-icon.svg'), readFileSync(logoIconFile, 'utf8'));
+
+for (const size of SIZES) {
+  writeFile(join(webIconsDir, `icon-${size}.png`), rasterizeOpaque(size, appIconLogo));
+}
+console.log(`wrote ${SIZES.length} PWA icons + logo SVGs -> ${webIconsDir}`);
+
+// ---- Android --------------------------------------------------------------
+
+const androidRes = join(repoRoot, 'apps', 'android', 'app', 'src', 'main', 'res');
+const androidUiRes = join(
+  repoRoot,
+  'apps',
+  'android',
+  'core',
+  'ui',
+  'src',
+  'main',
+  'res',
+);
+const androidDensities = [
+  ['mdpi', 1],
+  ['hdpi', 1.5],
+  ['xhdpi', 2],
+  ['xxhdpi', 3],
+  ['xxxhdpi', 4],
+];
+
+for (const [density, scale] of androidDensities) {
+  const dir = join(androidRes, `mipmap-${density}`);
+  const legacy = Math.round(48 * scale);
+  const adaptive = Math.round(108 * scale);
+  writeFile(join(dir, 'ic_launcher.png'), rasterizeOpaque(legacy, appIconLogo));
+  writeFile(join(dir, 'ic_launcher_round.png'), rasterizeOpaque(legacy, appIconLogo));
+  writeFile(
+    join(dir, 'ic_launcher_foreground.png'),
+    rasterize(adaptive, logoIcon, 0.66),
+  );
+  writeFile(
+    join(dir, 'ic_launcher_monochrome.png'),
+    rasterize(adaptive, monochromeLogo, 0.66),
+  );
+}
+
+const adaptiveIcon = `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>
+`;
+for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+  writeFile(join(androidRes, 'mipmap-anydpi-v26', name), adaptiveIcon);
+}
+
+writeFile(
+  join(androidRes, 'values', 'colors.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1B1330</color>
+    <color name="pz_splash_background">#0B0912</color>
+</resources>
+`,
+);
+
+writeFile(
+  join(androidRes, 'drawable', 'pz_splash_background.xml'),
+  `<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/pz_splash_background" />
+    <item
+        android:width="148dp"
+        android:height="148dp"
+        android:gravity="center">
+        <bitmap
+            android:gravity="fill"
+            android:src="@drawable/pz_splash_logo" />
+    </item>
+</layer-list>
+`,
+);
+
+writeFile(
+  join(androidUiRes, 'drawable-nodpi', 'pz_splash_logo.png'),
+  rasterize(512, logoIcon),
+);
+console.log(`wrote Android launcher + adaptive + splash assets`);
+
+// ---- iOS ------------------------------------------------------------------
+
+const iosAssets = join(repoRoot, 'apps', 'ios', 'PocketZapApp', 'Assets.xcassets');
+const appIconSet = join(iosAssets, 'AppIcon.appiconset');
+const splashImageSet = join(iosAssets, 'SplashLogo.imageset');
+const launchColors = join(iosAssets, 'LaunchBackground.colorset');
+const coreUiResources = join(
+  repoRoot,
+  'apps',
+  'ios',
+  'Packages',
+  'PocketZapKit',
+  'Sources',
+  'CoreUI',
+  'Resources',
+);
+
+writeFile(
+  join(iosAssets, 'Contents.json'),
+  `${JSON.stringify({ info: { author: 'xcode', version: 1 } }, null, 2)}\n`,
+);
+
+const appIconSpecs = [
+  ['AppIcon-20@2x.png', 40, 'iphone', '2x', '20x20'],
+  ['AppIcon-20@3x.png', 60, 'iphone', '3x', '20x20'],
+  ['AppIcon-29@2x.png', 58, 'iphone', '2x', '29x29'],
+  ['AppIcon-29@3x.png', 87, 'iphone', '3x', '29x29'],
+  ['AppIcon-40@2x.png', 80, 'iphone', '2x', '40x40'],
+  ['AppIcon-40@3x.png', 120, 'iphone', '3x', '40x40'],
+  ['AppIcon-60@2x.png', 120, 'iphone', '2x', '60x60'],
+  ['AppIcon-60@3x.png', 180, 'iphone', '3x', '60x60'],
+  ['AppIcon-76.png', 76, 'ipad', '1x', '76x76'],
+  ['AppIcon-76@2x.png', 152, 'ipad', '2x', '76x76'],
+  ['AppIcon-83.5@2x.png', 167, 'ipad', '2x', '83.5x83.5'],
+  ['AppIcon-1024.png', 1024, 'ios-marketing', '1x', '1024x1024'],
+];
+for (const [name, size] of appIconSpecs) {
+  writeFile(join(appIconSet, name), rasterizeOpaque(size, appIconLogo));
+}
+writeFile(
+  join(appIconSet, 'Contents.json'),
+  `${JSON.stringify(
+    {
+      images: appIconSpecs.map(([filename, , idiom, scale, size]) => ({
+        filename,
+        idiom,
+        scale,
+        size,
+      })),
+      info: { author: 'xcode', version: 1 },
+    },
+    null,
+    2,
+  )}\n`,
+);
+
+const splashScales = [
+  ['SplashLogo.png', 128],
+  ['SplashLogo@2x.png', 256],
+  ['SplashLogo@3x.png', 384],
+];
+for (const [name, size] of splashScales) {
+  const png = rasterize(size, logo);
+  writeFile(join(splashImageSet, name), png);
+  writeFile(join(coreUiResources, name), png);
+}
+writeFile(
+  join(splashImageSet, 'Contents.json'),
+  `${JSON.stringify(
+    {
+      images: [
+        { filename: 'SplashLogo.png', idiom: 'universal', scale: '1x' },
+        { filename: 'SplashLogo@2x.png', idiom: 'universal', scale: '2x' },
+        { filename: 'SplashLogo@3x.png', idiom: 'universal', scale: '3x' },
+      ],
+      info: { author: 'xcode', version: 1 },
+    },
+    null,
+    2,
+  )}\n`,
+);
+
+writeFile(
+  join(launchColors, 'Contents.json'),
+  `${JSON.stringify(
+    {
+      colors: [
+        {
+          color: {
+            'color-space': 'srgb',
+            components: { alpha: '1.000', blue: '0x12', green: '0x09', red: '0x0B' },
+          },
+          idiom: 'universal',
+        },
+      ],
+      info: { author: 'xcode', version: 1 },
+    },
+    null,
+    2,
+  )}\n`,
+);
+console.log(`wrote iOS AppIcon, splash image set, and launch color`);
+
+// ---- macOS ----------------------------------------------------------------
+
+if (process.platform === 'darwin') {
+  const macResources = join(
+    repoRoot,
+    'apps',
+    'macos',
+    'Sources',
+    'PocketZapMacOS',
+    'Resources',
+  );
+  const iconRoot = mkdtempSync(join(tmpdir(), 'pocketzap-icon-'));
+  const iconset = join(iconRoot, 'AppIcon.iconset');
+  const macIconSpecs = [
+    ['icon_16x16.png', 16],
+    ['icon_16x16@2x.png', 32],
+    ['icon_32x32.png', 32],
+    ['icon_32x32@2x.png', 64],
+    ['icon_128x128.png', 128],
+    ['icon_128x128@2x.png', 256],
+    ['icon_256x256.png', 256],
+    ['icon_256x256@2x.png', 512],
+    ['icon_512x512.png', 512],
+    ['icon_512x512@2x.png', 1024],
+  ];
+  for (const [name, size] of macIconSpecs) {
+    writeFile(join(iconset, name), rasterizeOpaque(size, appIconLogo));
+  }
+  const icns = join(macResources, 'AppIcon.icns');
+  mkdirSync(dirname(icns), { recursive: true });
+  try {
+    execFileSync('iconutil', ['-c', 'icns', iconset, '-o', icns]);
+    console.log(`wrote macOS AppIcon.icns`);
+  } catch (error) {
+    console.warn(`macOS AppIcon generation skipped: ${error.message}`);
+  } finally {
+    rmSync(iconRoot, { recursive: true, force: true });
+  }
+}
+
+// ---- Desktop (Windows / Linux egui shell) ---------------------------------
+
+const desktopAssets = join(repoRoot, 'apps', 'desktop-ui', 'assets');
+writeFile(join(desktopAssets, 'pz_icon_256.rgba'), rasterizeRgba(256, appIconLogo));
+console.log(`wrote desktop window icon`);

@@ -1,5 +1,6 @@
 import SwiftUI
 import DesignSystem
+import CoreUI
 import RustBridge
 import AppSecurity
 import FeatureDashboard
@@ -8,6 +9,14 @@ import FeatureJournal
 import FeatureBudgets
 import FeatureSettings
 
+private enum AppTab: Hashable {
+    case dashboard
+    case ledger
+    case journal
+    case budgets
+    case settings
+}
+
 public struct PocketZapRootView: View {
     private let model: AppModel
     private let vault: any SecretKeyVault
@@ -15,7 +24,10 @@ public struct PocketZapRootView: View {
 
     @State private var showLogin = false
     @State private var isLocked = false
+    @State private var isBooting = true
     @State private var didRunUnlock = false
+    @State private var selectedTab: AppTab = .dashboard
+    @State private var pendingIntent: PocketZapIntent?
 
     public init(
         model: AppModel,
@@ -28,61 +40,103 @@ public struct PocketZapRootView: View {
     }
 
     public var body: some View {
-        Group {
-            if isLocked {
-                LockScreen(
-                    model: model,
-                    vault: vault,
-                    biometricGate: biometricGate,
-                    onUnlock: { isLocked = false },
-                    onUseSecret: {
-                        isLocked = false
-                        showLogin = true
-                    },
-                    onGuest: {
-                        isLocked = false
-                    }
-                )
-            } else {
-                tabs
+        ZStack {
+            Group {
+                if isLocked {
+                    LockScreen(
+                        model: model,
+                        vault: vault,
+                        biometricGate: biometricGate,
+                        onUnlock: { isLocked = false },
+                        onUseSecret: {
+                            isLocked = false
+                            showLogin = true
+                        },
+                        onGuest: {
+                            isLocked = false
+                        }
+                    )
+                } else {
+                    tabs
+                }
+            }
+            .opacity(isBooting ? 0 : 1)
+            .allowsHitTesting(!isBooting)
+
+            if isBooting {
+                PocketZapSplashView()
+                    .transition(.opacity)
             }
         }
         .preferredColorScheme(.dark)
         .tint(PocketZapColors.accent)
-        .sheet(isPresented: $showLogin) {
+        .sheet(
+            isPresented: Binding(
+                get: { showLogin && !isBooting },
+                set: { showLogin = $0 }
+            )
+        ) {
             LoginView(model: model, vault: vault, biometricGate: biometricGate) {
                 showLogin = false
             }
         }
-        .task { await runUnlockFlow() }
+        .task { await start() }
+    }
+
+    private func start() async {
+        await runUnlockFlow()
+        try? await Task.sleep(for: .milliseconds(550))
+        withAnimation(.easeOut(duration: 0.35)) {
+            isBooting = false
+        }
     }
 
     private var tabs: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             NavigationStack {
-                DashboardView(model: model)
-                    .background(PocketZapColors.bg)
-                    .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                DashboardView(
+                    model: model,
+                    onOpenLedger: { selectedTab = .ledger },
+                    onOpenSettings: { selectedTab = .settings },
+                    onAddExpense: {
+                        pendingIntent = .newExpense
+                        selectedTab = .ledger
+                    },
+                    onAddIncome: {
+                        pendingIntent = .newIncome
+                        selectedTab = .ledger
+                    },
+                    onWriteJournal: {
+                        pendingIntent = .newJournal
+                        selectedTab = .journal
+                    }
+                )
+                .background(PocketZapColors.bg)
+                .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Home", systemImage: "bolt.fill") }
+            .tag(AppTab.dashboard)
 
             NavigationStack {
-                TransactionsView(model: model)
+                TransactionsView(model: model, intent: $pendingIntent)
                     .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Ledger", systemImage: "list.bullet.rectangle") }
+            .tag(AppTab.ledger)
 
             NavigationStack {
-                JournalView(model: model)
+                JournalView(model: model, intent: $pendingIntent)
                     .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Journal", systemImage: "lock.doc") }
+            .tag(AppTab.journal)
 
             NavigationStack {
                 BudgetsView(model: model)
                     .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Budgets", systemImage: "chart.pie") }
+            .tag(AppTab.budgets)
 
             NavigationStack {
                 SettingsView(model: model, vault: vault, biometricGate: biometricGate) {
@@ -91,8 +145,10 @@ public struct PocketZapRootView: View {
                 .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tag(AppTab.settings)
         }
         .tint(PocketZapColors.accent)
+        .pocketZapTabBarChrome()
     }
 
     private var accountMenu: some View {
@@ -143,5 +199,20 @@ public struct PocketZapRootView: View {
         } else {
             _ = await model.signIn(secret: nsec)
         }
+    }
+}
+
+
+private extension View {
+    @ViewBuilder
+    func pocketZapTabBarChrome() -> some View {
+        #if os(iOS)
+        self
+            .toolbarBackground(PocketZapColors.surface, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+            .toolbarColorScheme(.dark, for: .tabBar)
+        #else
+        self
+        #endif
     }
 }

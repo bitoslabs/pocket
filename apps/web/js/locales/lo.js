@@ -52,6 +52,7 @@ export default {
   loader: {
     loading: 'ກຳລັງໂຫຼດມຸມສ່ວນຕົວຂອງທ່ານ…',
     aria: 'ກຳລັງໂຫຼດ PocketZap',
+    tagline: 'ຂັບເຄື່ອນໂດຍ BitOS ແລະ Nostr · Bitcoin Lightning',
   },
 
   header: {

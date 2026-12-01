@@ -26,7 +26,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "DesignSystem"),
-        .target(name: "CoreUI", dependencies: ["DesignSystem"]),
+        .target(
+            name: "CoreUI",
+            dependencies: ["DesignSystem"],
+            resources: [.process("Resources")]
+        ),
         .target(name: "RustBridge"),
         .target(name: "AppSecurity"),
         .target(name: "FeatureDashboard", dependencies: ["DesignSystem", "CoreUI", "RustBridge"]),

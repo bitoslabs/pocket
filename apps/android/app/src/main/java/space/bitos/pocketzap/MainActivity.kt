@@ -14,6 +14,7 @@ import space.bitos.pocketzap.feature.auth.AuthScreen
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_PocketZap)
         super.onCreate(savedInstanceState)
         setContent {
             PocketZapTheme {

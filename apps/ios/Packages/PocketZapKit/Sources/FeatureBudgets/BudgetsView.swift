@@ -9,6 +9,8 @@ public struct BudgetsView: View {
     @State private var tab: BudgetTab = .budgets
     @State private var sheet: BudgetSheet?
     @State private var isGenerating = false
+    @State private var pendingBudgetDelete: BudgetDTO?
+    @State private var pendingRecurringDelete: RecurringRuleDTO?
 
     public init(model: AppModel) {
         self.model = model
@@ -46,6 +48,42 @@ public struct BudgetsView: View {
         }
         .background(PocketZapColors.bg)
         .task { await model.bootstrap() }
+        .confirmationDialog(
+            "Delete budget?",
+            isPresented: Binding(
+                get: { pendingBudgetDelete != nil },
+                set: { if !$0 { pendingBudgetDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let budget = pendingBudgetDelete {
+                    Task { await model.deleteBudget(budget) }
+                }
+                pendingBudgetDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingBudgetDelete = nil }
+        } message: {
+            Text("Spending history stays in your ledger; the budget target is removed.")
+        }
+        .confirmationDialog(
+            "Delete recurring rule?",
+            isPresented: Binding(
+                get: { pendingRecurringDelete != nil },
+                set: { if !$0 { pendingRecurringDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let rule = pendingRecurringDelete {
+                    Task { await model.deleteRecurring(rule) }
+                }
+                pendingRecurringDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingRecurringDelete = nil }
+        } message: {
+            Text("Future scheduled transactions will no longer be generated.")
+        }
         .sheet(item: $sheet) { destination in
             switch destination {
             case .budget(let budget):
@@ -119,7 +157,7 @@ public struct BudgetsView: View {
                                 Label("Edit", systemImage: "pencil")
                             }
                             Button(role: .destructive) {
-                                Task { await model.deleteBudget(budget) }
+                                pendingBudgetDelete = budget
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -130,6 +168,7 @@ public struct BudgetsView: View {
             .padding(.horizontal, PocketZapSpacing.base)
             .padding(.bottom, PocketZapSpacing.xl)
         }
+        .refreshable { await model.refreshAll() }
     }
 
     private func budgetCard(_ budget: BudgetDTO) -> some View {
@@ -226,7 +265,7 @@ public struct BudgetsView: View {
                                 Label("Edit", systemImage: "pencil")
                             }
                             Button(role: .destructive) {
-                                Task { await model.deleteRecurring(rule) }
+                                pendingRecurringDelete = rule
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -237,6 +276,7 @@ public struct BudgetsView: View {
             .padding(.horizontal, PocketZapSpacing.base)
             .padding(.bottom, PocketZapSpacing.xl)
         }
+        .refreshable { await model.refreshAll() }
     }
 
     private func upcomingRow(_ rule: RecurringRuleDTO) -> some View {

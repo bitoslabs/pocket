@@ -36,6 +36,7 @@ import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
+import space.bitos.pocketzap.core.ui.PzSplashScreen
 
 @Composable
 fun AuthScreen(
@@ -43,6 +44,10 @@ fun AuthScreen(
     viewModel: AuthViewModel = viewModel(),
 ) {
     val state = viewModel.state
+    if (state.booting) {
+        PzSplashScreen()
+        return
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val gate = remember(context) { BiometricGate.from(context) }

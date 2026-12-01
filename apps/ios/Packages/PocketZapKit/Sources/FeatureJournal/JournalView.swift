@@ -5,13 +5,16 @@ import RustBridge
 
 public struct JournalView: View {
     private let model: AppModel
+    private let intent: Binding<PocketZapIntent?>
 
     @State private var searchText = ""
     @State private var selectedTag: String?
     @State private var sheet: JournalSheet?
+    @State private var pendingDelete: JournalEntryDTO?
 
-    public init(model: AppModel) {
+    public init(model: AppModel, intent: Binding<PocketZapIntent?> = .constant(nil)) {
         self.model = model
+        self.intent = intent
     }
 
     public var body: some View {
@@ -23,6 +26,8 @@ public struct JournalView: View {
         }
         .background(PocketZapColors.bg)
         .task { await model.bootstrap() }
+        .onAppear { consumeIntent() }
+        .onChange(of: intent.wrappedValue) { _, _ in consumeIntent() }
         .sheet(item: $sheet) { destination in
             switch destination {
             case .create:
@@ -30,6 +35,24 @@ public struct JournalView: View {
             case .edit(let entry):
                 JournalEditorView(model: model, existing: entry)
             }
+        }
+        .confirmationDialog(
+            "Delete journal entry?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let entry = pendingDelete {
+                    Task { await model.deleteJournal(entry) }
+                }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("This private note will be removed on every synced device.")
         }
     }
 
@@ -48,8 +71,12 @@ public struct JournalView: View {
                 sheet = .create
             } label: {
                 Image(systemName: "square.and.pencil")
-                    .font(.title2)
-                    .foregroundStyle(PocketZapColors.accent)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(PocketZapTheme.accentGradient)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: PocketZapTheme.heroShadow, radius: 10, x: 0, y: 4)
             }
             .buttonStyle(.plain)
         }
@@ -142,7 +169,9 @@ public struct JournalView: View {
                         PocketZapEmptyState(
                             title: "Nothing here yet",
                             message: "Write a private note to get started.",
-                            systemImage: "lock.doc"
+                            systemImage: "lock.doc",
+                            actionTitle: "Write a note",
+                            action: { sheet = .create }
                         )
                     }
                     ForEach(filteredEntries) { entry in
@@ -156,7 +185,7 @@ public struct JournalView: View {
                                     Label("Edit", systemImage: "pencil")
                                 }
                                 Button(role: .destructive) {
-                                    Task { await model.deleteJournal(entry) }
+                                    pendingDelete = entry
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
@@ -166,12 +195,14 @@ public struct JournalView: View {
                 .padding(.horizontal, PocketZapSpacing.base)
                 .padding(.bottom, PocketZapSpacing.xl)
             }
+            .refreshable { await model.refreshAll() }
         }
     }
 
     private func journalCard(_ entry: JournalEntryDTO) -> some View {
         VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
+                PocketZapIconChip(systemImage: "lock.doc.fill", tint: PocketZapColors.accent, size: 34)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.title.isEmpty ? "Untitled" : entry.title)
                         .font(.headline)
@@ -203,8 +234,21 @@ public struct JournalView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(PocketZapSpacing.md)
-        .background(PocketZapColors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(PocketZapTheme.cardGradient)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func consumeIntent() {
+        guard intent.wrappedValue == .newJournal else { return }
+        sheet = .create
+        intent.wrappedValue = nil
     }
 
     private var filteredEntries: [JournalEntryDTO] {

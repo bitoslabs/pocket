@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import PocketZapKit
 import RustBridge
 import AppSecurity
 import DesignSystem
+import CoreUI
 import FeatureDashboard
 import FeatureTransactions
 import FeatureJournal
@@ -15,31 +17,53 @@ struct PocketZapMacOSApp: App {
     @State private var selection: SidebarSection? = .dashboard
     @State private var isLocked = false
     @State private var showLogin = false
+    @State private var isBooting = true
     @State private var didBootstrap = false
+
+    init() {
+        if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) {
+            NSApplication.shared.applicationIconImage = image
+        }
+    }
 
     var body: some Scene {
         WindowGroup("PocketZap") {
-            Group {
-                if isLocked {
-                    LockScreen(
-                        model: session.model,
-                        vault: session.vault,
-                        biometricGate: session.biometricGate,
-                        onUnlock: { isLocked = false },
-                        onUseSecret: {
-                            isLocked = false
-                            showLogin = true
-                        },
-                        onGuest: { isLocked = false }
-                    )
-                } else {
-                    splitView
+            ZStack {
+                Group {
+                    if isLocked {
+                        LockScreen(
+                            model: session.model,
+                            vault: session.vault,
+                            biometricGate: session.biometricGate,
+                            onUnlock: { isLocked = false },
+                            onUseSecret: {
+                                isLocked = false
+                                showLogin = true
+                            },
+                            onGuest: { isLocked = false }
+                        )
+                    } else {
+                        splitView
+                    }
+                }
+                .opacity(isBooting ? 0 : 1)
+                .allowsHitTesting(!isBooting)
+
+                if isBooting {
+                    PocketZapSplashView()
+                        .transition(.opacity)
                 }
             }
             .frame(minWidth: 960, minHeight: 640)
             .preferredColorScheme(.dark)
             .tint(PocketZapColors.accent)
-            .sheet(isPresented: $showLogin) {
+            .sheet(
+                isPresented: Binding(
+                    get: { showLogin && !isBooting },
+                    set: { showLogin = $0 }
+                )
+            ) {
                 LoginView(
                     model: session.model,
                     vault: session.vault,
@@ -152,6 +176,10 @@ struct PocketZapMacOSApp: App {
             isLocked = true
         case .needsLogin:
             showLogin = true
+        }
+        try? await Task.sleep(for: .milliseconds(550))
+        withAnimation(.easeOut(duration: 0.35)) {
+            isBooting = false
         }
     }
 }

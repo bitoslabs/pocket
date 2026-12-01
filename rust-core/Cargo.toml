@@ -6,6 +6,8 @@ members = [
     "crates/pocketzap-nostr",
     "crates/pocketzap-sync",
     "crates/pocketzap-ffi",
+    "crates/pocketzap-cli",
+    "crates/xtask",
 ]
 
 [workspace.package]
@@ -21,6 +23,7 @@ pocketzap-domain = { path = "crates/pocketzap-domain" }
 pocketzap-storage = { path = "crates/pocketzap-storage" }
 pocketzap-nostr = { path = "crates/pocketzap-nostr" }
 pocketzap-sync = { path = "crates/pocketzap-sync" }
+pocketzap-ffi = { path = "crates/pocketzap-ffi" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

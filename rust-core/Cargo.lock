@@ -144,6 +144,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "pocketzap-cli"
+version = "0.1.0"
+dependencies = [
+ "pocketzap-ffi",
+ "serde_json",
+]
+
+[[package]]
 name = "pocketzap-domain"
 version = "0.1.0"
 dependencies = [
@@ -399,6 +407,10 @@ checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "xtask"
+version = "0.1.0"
 
 [[package]]
 name = "zerocopy"

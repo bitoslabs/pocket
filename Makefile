@@ -1,4 +1,4 @@
-.PHONY: help test-all test-web check-web check-rust test-rust clippy-rust sync-i18n build-apple build-android build-desktop check-macos check-desktop
+.PHONY: help test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n build-apple build-android build-desktop check-macos check-desktop
 
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
 
@@ -17,7 +17,13 @@ help:
 	@echo "  make build-android  Cross-compile libpocketzap_ffi.so for Android ABIs"
 	@echo "  make build-desktop  Build native shared library for host desktop OS"
 
-test-all: test-web check-web test-rust clippy-rust sync-i18n
+test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n
+
+check-layers:
+	cd rust-core && $(CARGO_BIN) run --quiet -p xtask -- layers
+
+sync-tokens:
+	node scripts/sync-design-tokens.mjs
 
 test-web:
 	npm test

@@ -1,0 +1,44 @@
+{
+  "brand": "PocketZap",
+  "colors": {
+    "bg": "#0b0912",
+    "surface": "#151020",
+    "surface2": "#1d1729",
+    "surface3": "#251f35",
+    "border": "#2a2340",
+    "borderSoft": "#221c33",
+    "text": "#efeaf7",
+    "text2": "#b9b0cc",
+    "muted": "#7d7396",
+    "accent": "#8b5cf6",
+    "zap": "#ffc24b",
+    "income": "#4ade80",
+    "expense": "#f87171"
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "base": 16,
+    "lg": 20,
+    "xl": 24,
+    "xxl": 32
+  },
+  "radius": {
+    "xs": 4,
+    "sm": 8,
+    "md": 10,
+    "button": 12,
+    "input": 12,
+    "xl": 14,
+    "card": 18,
+    "modal": 22
+  },
+  "typography": {
+    "display": "Space Grotesk",
+    "body": "Inter",
+    "mono": "JetBrains Mono",
+    "lao": "Chanthavong",
+    "pixel": "Rainy Hearts"
+  }
+}

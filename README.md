@@ -88,7 +88,20 @@ record shape, and `docs/rust-contract.md` for the engine internals.
 ```sh
 make test-all       # web tests + Rust tests + clippy + i18n + layer boundaries
 make check-desktop  # cargo check Windows & Linux shells
-make build-apple    # build PocketZapCoreFFI.xcframework
+make build-apple    # build multi-platform PocketZapCoreFFI.xcframework (macOS + iOS + simulator)
 make build-android  # cross-compile libpocketzap_ffi.so
 make build-desktop  # host native library
 ```
+
+### Apple project generation
+
+```sh
+rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+make build-apple                 # produces apps/ios/Artifacts/PocketZapCoreFFI.xcframework
+brew install xcodegen
+cd apps/ios && xcodegen generate  # produces PocketZapApp.xcodeproj
+```
+
+The iOS app links the static core; the Swift bridge resolves the ABI through
+`dlsym(RTLD_DEFAULT)` (the linker keeps the symbols via `-u` + `-export_dynamic`).
+The macOS app auto-loads the development dylib from `rust-core/target/release/`.

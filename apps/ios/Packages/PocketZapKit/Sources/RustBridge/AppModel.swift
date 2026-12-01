@@ -493,6 +493,42 @@ public final class AppModel {
 
     // MARK: - Relays
 
+    // MARK: - Encrypted backup
+
+    /// Export every owned record as a NIP-04 self-encrypted backup document.
+    public func exportBackupCiphertext() async -> String? {
+        guard requireCore() else { return nil }
+        do {
+            let value = try await client.invoke(method: "backup.export", params: [:])
+            guard let object = value as? [String: Any],
+                  let ciphertext = object["ciphertext"] as? String
+            else {
+                errorMessage = "Backup export returned an unexpected response."
+                return nil
+            }
+            return ciphertext
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    /// Restore a backup produced by `exportBackupCiphertext()`.
+    @discardableResult
+    public func importBackup(_ ciphertext: String) async -> Bool {
+        guard requireCore() else { return false }
+        let trimmed = ciphertext.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        do {
+            _ = try await client.invoke(method: "backup.import", params: ["ciphertext": trimmed])
+            await refreshAll()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
     @discardableResult
     public func addRelay(url: String) async -> Bool {
         guard requireCore() else { return false }

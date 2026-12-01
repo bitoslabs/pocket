@@ -19,6 +19,8 @@ public struct SettingsView: View {
     @State private var fiatText = ""
     @State private var conversionResult = ""
     @State private var isWorking = false
+    @State private var backupText = ""
+    @State private var restoreText = ""
 
     public init(
         model: AppModel,
@@ -51,6 +53,7 @@ public struct SettingsView: View {
                 relaysCard
                 priceCard
                 syncCard
+                backupCard
                 preferencesCard
             }
             .padding(PocketZapSpacing.base)
@@ -395,6 +398,59 @@ public struct SettingsView: View {
         Task {
             _ = await operation()
             isWorking = false
+        }
+    }
+
+    // MARK: - Encrypted backup
+
+    private var backupCard: some View {
+        SettingsCard(title: "Encrypted backup") {
+            Text("Exports every owned record as a NIP-04 document encrypted to your Nostr key.")
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.muted)
+            Button("Export encrypted backup") {
+                isWorking = true
+                Task {
+                    if let text = await model.exportBackupCiphertext() {
+                        backupText = text
+                    }
+                    isWorking = false
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(isWorking || !model.authenticated)
+
+            if !backupText.isEmpty {
+                TextEditor(text: $backupText)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(minHeight: 90)
+                    .padding(6)
+                    .background(PocketZapColors.surface2)
+                    .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
+            }
+
+            Text("Restore a backup")
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.text2)
+            TextEditor(text: $restoreText)
+                .font(.system(.caption, design: .monospaced))
+                .frame(minHeight: 70)
+                .padding(6)
+                .background(PocketZapColors.surface2)
+                .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
+            Button("Restore backup") {
+                isWorking = true
+                Task {
+                    _ = await model.importBackup(restoreText)
+                    isWorking = false
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(
+                isWorking
+                    || !model.authenticated
+                    || restoreText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            )
         }
     }
 

@@ -362,6 +362,16 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
     suspend fun syncRetryNow(): FlushReport =
         callWrite("sync.retryNow", JsonObject(emptyMap()), FlushReport.serializer())
 
+    // ---- Encrypted backup ------------------------------------------------
+
+    suspend fun exportBackup(): BackupExport =
+        callWrite("backup.export", JsonObject(emptyMap()), BackupExport.serializer())
+
+    suspend fun importBackup(ciphertext: String): BackupImport {
+        val params = buildJsonObject { put("ciphertext", ciphertext) }
+        return callWrite("backup.import", params, BackupImport.serializer())
+    }
+
     // ---- Price -----------------------------------------------------------
 
     suspend fun refreshPrice(currency: String): PriceQuote {

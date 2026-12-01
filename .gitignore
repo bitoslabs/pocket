@@ -46,3 +46,10 @@ apps/macos/.build/
 apps/android/.gradle/
 apps/android/local.properties
 apps/android/**/build/
+
+# Cross-compiled Android Rust core (regenerate with `make build-android`)
+apps/android/core/rust-bridge/src/main/jniLibs/
+
+# XcodeGen-generated Info.plist (regenerate with `xcodegen generate`)
+apps/ios/PocketZapApp/Info.plist
+apps/ios/Artifacts/

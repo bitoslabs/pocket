@@ -96,6 +96,20 @@ public actor RustCoreClient: PocketZapCoreClient {
         }
         loadAttempted = true
 
+        // 1. Statically linked core. The iOS app target links
+        // `PocketZapCoreFFI.xcframework`, so the exported C symbols live in the
+        // main executable and are reachable through `dlsym(RTLD_DEFAULT, ...)`.
+        if let api = Self.resolveAPIFromDefault() {
+            if api.abiVersion() == 2,
+               let core = Self.createCore(api: api, databasePath: Self.databasePath()) {
+                self.api = api
+                coreHandle = core
+                loadError = nil
+                return true
+            }
+        }
+
+        // 2. Runtime-loaded dylib (macOS development / embedded frameworks).
         for candidate in Self.libraryCandidates() {
             guard let library = Self.openLibrary(candidate) else { continue }
             guard let api = Self.resolveAPI(in: library) else {
@@ -127,6 +141,28 @@ public actor RustCoreClient: PocketZapCoreClient {
 
     private static func openLibrary(_ path: String) -> UnsafeMutableRawPointer? {
         path.withCString { dlopen($0, RTLD_NOW) }
+    }
+
+    private static func resolveAPIFromDefault() -> CoreAPI? {
+        // Darwin's RTLD_DEFAULT is (void *)-2; dlsym searches every loaded
+        // image, including symbols statically linked into the app executable.
+        guard let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2) else {
+            return nil
+        }
+        guard let newSym = dlsym(defaultHandle, "pocketzap_core_new"),
+              let freeSym = dlsym(defaultHandle, "pocketzap_core_free"),
+              let stringSym = dlsym(defaultHandle, "pocketzap_string_free"),
+              let invokeSym = dlsym(defaultHandle, "pocketzap_invoke"),
+              let abiSym = dlsym(defaultHandle, "pocketzap_abi_version")
+        else { return nil }
+
+        return CoreAPI(
+            coreNew: unsafeBitCast(newSym, to: PZCoreNewFn.self),
+            coreFree: unsafeBitCast(freeSym, to: PZCoreFreeFn.self),
+            stringFree: unsafeBitCast(stringSym, to: PZStringFreeFn.self),
+            invoke: unsafeBitCast(invokeSym, to: PZInvokeFn.self),
+            abiVersion: unsafeBitCast(abiSym, to: PZAbiVersionFn.self)
+        )
     }
 
     private static func resolveAPI(in library: UnsafeMutableRawPointer) -> CoreAPI? {

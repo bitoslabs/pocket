@@ -23,6 +23,15 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # Keep every exported C ABI entry point so the Swift bridge can resolve
+        # it through dlsym(RTLD_DEFAULT) even with -dead_strip.
+        OTHER_LDFLAGS:
+          - "-Wl,-export_dynamic"
+          - "-Wl,-u,_pocketzap_abi_version"
+          - "-Wl,-u,_pocketzap_core_new"
+          - "-Wl,-u,_pocketzap_core_free"
+          - "-Wl,-u,_pocketzap_string_free"
+          - "-Wl,-u,_pocketzap_invoke"
     info:
       path: PocketZapApp/Info.plist
       properties:
@@ -36,3 +45,6 @@ targets:
     dependencies:
       - package: PocketZapKit
         product: PocketZapKit
+      # Built by `make build-apple`. Static slices for macOS, iOS device, and
+      # iOS simulator; the Swift bridge resolves the ABI via dlsym.
+      - framework: Artifacts/PocketZapCoreFFI.xcframework

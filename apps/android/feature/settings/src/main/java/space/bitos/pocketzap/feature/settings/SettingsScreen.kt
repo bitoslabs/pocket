@@ -291,6 +291,43 @@ fun SettingsScreen(
                 }
             }
         }
+
+        item {
+            PzCard {
+                PzSectionTitle(
+                    "Encrypted backup",
+                    actionLabel = "Export",
+                    onAction = viewModel::exportBackup,
+                )
+                Text(
+                    "Exports every owned record as a NIP-04 document encrypted to your Nostr key. " +
+                        "Paste a backup document below to restore it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.muted,
+                )
+                if (state.backupText.isNotBlank()) {
+                    PzField(
+                        value = state.backupText,
+                        onValueChange = viewModel::setBackupText,
+                        label = "Backup document",
+                        singleLine = false,
+                        minLines = 4,
+                    )
+                }
+                PzField(
+                    value = state.restoreText,
+                    onValueChange = viewModel::setRestoreText,
+                    label = "Restore document",
+                    singleLine = false,
+                    minLines = 3,
+                )
+                PzPrimaryButton(
+                    text = "Restore backup",
+                    onClick = viewModel::importBackup,
+                    enabled = state.restoreText.isNotBlank(),
+                )
+            }
+        }
     }
 
     state.generatedNsec?.let { nsec ->

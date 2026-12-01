@@ -345,3 +345,16 @@ data class PullReport(
     val merged: Int = 0,
     val error: String = "",
 )
+
+@Serializable
+data class BackupExport(
+    val ciphertext: String = "",
+    val exportedAt: Long = 0L,
+    val counts: Map<String, Int> = emptyMap(),
+)
+
+@Serializable
+data class BackupImport(
+    val imported: Int = 0,
+    val entities: Map<String, Int> = emptyMap(),
+)

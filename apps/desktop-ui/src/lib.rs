@@ -560,6 +560,8 @@ struct DesktopApp {
     price_currency: String,
     generated_nsec: Option<String>,
     sync_report: String,
+    backup_text: String,
+    restore_text: String,
     id_seq: u64,
 }
 
@@ -611,6 +613,8 @@ impl DesktopApp {
             price_currency: "USD".to_string(),
             generated_nsec: None,
             sync_report: String::new(),
+            backup_text: String::new(),
+            restore_text: String::new(),
             id_seq: 0,
         };
         app.refresh_all();
@@ -2901,6 +2905,58 @@ impl DesktopApp {
             });
             if !self.sync_report.is_empty() {
                 ui.label(&self.sync_report);
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading("Encrypted backup");
+            ui.label("Export every owned record as a NIP-04 document encrypted to your Nostr key.");
+            ui.horizontal(|ui| {
+                if ui.button("Export backup").clicked() {
+                    match self.core.export_backup(now_ms()) {
+                        Ok(export) => {
+                            let total: usize = export.counts.values().sum();
+                            self.backup_text = export.ciphertext;
+                            self.set_ok(format!("Exported {total} records"));
+                        }
+                        Err(error) => self.error = error.to_string(),
+                    }
+                }
+                if ui.button("Clear export").clicked() {
+                    self.backup_text.clear();
+                }
+            });
+            if !self.backup_text.is_empty() {
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.backup_text)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY),
+                );
+            }
+            ui.separator();
+            ui.label("Paste a backup document to restore:");
+            ui.add(
+                egui::TextEdit::multiline(&mut self.restore_text)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY),
+            );
+            if ui
+                .add_enabled(
+                    !self.restore_text.trim().is_empty(),
+                    egui::Button::new("Restore backup"),
+                )
+                .clicked()
+            {
+                let payload = self.restore_text.trim().to_string();
+                match self.core.import_backup(&payload, now_ms()) {
+                    Ok(report) => {
+                        self.restore_text.clear();
+                        self.set_ok(format!("Restored {} records", report.imported));
+                        self.refresh_all();
+                    }
+                    Err(error) => self.error = error.to_string(),
+                }
             }
         });
 

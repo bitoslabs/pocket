@@ -31,6 +31,8 @@ data class SettingsUiState(
     val storedKeyAvailable: Boolean = false,
     val encryptedStorageAvailable: Boolean = true,
     val loggedOut: Boolean = false,
+    val backupText: String = "",
+    val restoreText: String = "",
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -221,6 +223,44 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 state = state.copy(syncStatus = repository.syncStatus())
             } catch (t: Throwable) {
                 state = state.copy(error = t.message ?: "Could not refresh sync status")
+            }
+        }
+    }
+
+    fun setBackupText(value: String) {
+        state = state.copy(backupText = value)
+    }
+
+    fun setRestoreText(value: String) {
+        state = state.copy(restoreText = value)
+    }
+
+    fun exportBackup() {
+        viewModelScope.launch {
+            try {
+                val result = repository.exportBackup()
+                state = state.copy(
+                    backupText = result.ciphertext,
+                    message = "Encrypted backup exported (${result.counts.values.sum()} records)",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Backup export failed")
+            }
+        }
+    }
+
+    fun importBackup() {
+        val payload = state.restoreText.trim()
+        if (payload.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val report = repository.importBackup(payload)
+                state = state.copy(
+                    restoreText = "",
+                    message = "Restored ${report.imported} records",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Backup import failed")
             }
         }
     }

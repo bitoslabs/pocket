@@ -101,6 +101,14 @@ const TOOLS: &[(&str, &str)] = &[
         "Reset backoff and publish pending records now.",
     ),
     (
+        "backup.export",
+        "Encrypt all owned records into a portable NIP-04 backup.",
+    ),
+    (
+        "backup.import",
+        "Decrypt and restore a backup for the active account.",
+    ),
+    (
         "price.refresh",
         "Fetch BTC/fiat rate (Coinbase/CoinGecko x open.er-api).",
     ),

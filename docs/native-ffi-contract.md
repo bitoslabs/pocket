@@ -67,6 +67,8 @@ uses the current time. All timestamps in records are Unix milliseconds except
 | `sync.pull` | — | `{fetched, merged, error}` |
 | `sync.pullZaps` | — | `{fetched, merged, error}` (kind 9735 receipts) |
 | `sync.retryNow` | — | `FlushReport` |
+| `backup.export` | — | `{ciphertext, exportedAt, counts}` (NIP-04 self-encrypted) |
+| `backup.import` | `{ciphertext}` | `{imported, entities}` |
 | `price.refresh` | `{currency}` | `{currency, btcRate, btcUsd, updatedAtMs}` |
 | `price.cached` | — | `PriceQuote[]` |
 | `price.satsToFiat` | `{sats, rate}` | `number` |

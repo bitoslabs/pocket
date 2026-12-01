@@ -947,7 +947,7 @@ public struct SettingsView: View {
                     Text("Typeface")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(PocketZapColors.text)
-                    Text("Default, Mono or Playful")
+                    Text("System, Serif, Mono or Playful")
                         .font(.caption2)
                         .foregroundStyle(PocketZapColors.muted)
                 }

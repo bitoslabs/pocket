@@ -46,7 +46,9 @@ enum class PzThemeMode(val key: String, val label: String) {
 }
 
 enum class PzFontStyle(val key: String, val label: String) {
-    System("system", "Default"),
+    System("system", "System"),
+    Chanthavong("chanthavong", "Chanthavong"),
+    Serif("serif", "Serif"),
     Mono("mono", "Mono"),
     Playful("playful", "Playful");
 
@@ -362,6 +364,8 @@ private fun pocketZapTypography(style: PzFontStyle): Typography {
     val base = Typography()
     val family = when (style) {
         PzFontStyle.System -> FontFamily.Default
+        PzFontStyle.Chanthavong -> FontFamily(Font(R.font.chanthavong))
+        PzFontStyle.Serif -> FontFamily.Serif
         PzFontStyle.Mono -> FontFamily.Monospace
         PzFontStyle.Playful -> FontFamily(Font(R.font.rainyhearts))
     }

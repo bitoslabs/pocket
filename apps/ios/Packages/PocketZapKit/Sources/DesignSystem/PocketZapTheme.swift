@@ -34,6 +34,7 @@ public enum PocketZapThemeMode: String, CaseIterable, Identifiable {
 
 public enum PocketZapFontStyle: String, CaseIterable, Identifiable {
     case system
+    case serif
     case mono
     case playful
 
@@ -41,7 +42,8 @@ public enum PocketZapFontStyle: String, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .system: return "Default"
+        case .system: return "System"
+        case .serif: return "Serif"
         case .mono: return "Mono"
         case .playful: return "Playful"
         }
@@ -50,6 +52,7 @@ public enum PocketZapFontStyle: String, CaseIterable, Identifiable {
     public var design: Font.Design {
         switch self {
         case .system: return .default
+        case .serif: return .serif
         case .mono: return .monospaced
         case .playful: return .rounded
         }

@@ -737,22 +737,29 @@ private fun AppearanceSection() {
                             color = PzColors.text,
                         )
                         Text(
-                            "Default, Mono or Playful",
+                            "System, Chanthavong, Serif, Mono, Playful",
                             style = MaterialTheme.typography.labelSmall,
                             color = PzColors.muted,
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PzFontStyle.entries.forEach { font ->
-                        AppearanceChoice(
-                            text = font.label,
-                            selected = state.font == font,
-                            modifier = Modifier.weight(1f),
-                        ) { controller.setFont(font) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PzFontStyle.entries.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            row.forEach { font ->
+                                AppearanceChoice(
+                                    text = font.label,
+                                    selected = state.font == font,
+                                    modifier = Modifier.weight(1f),
+                                ) { controller.setFont(font) }
+                            }
+                            repeat(3 - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }

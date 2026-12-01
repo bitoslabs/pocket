@@ -4,6 +4,7 @@ import CoreUI
 import RustBridge
 
 public struct TransactionsView: View {
+    @Environment(\.pocketZapCompact) private var compact
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
 
@@ -291,7 +292,7 @@ public struct TransactionsView: View {
                 }
             }
         }
-        .padding(PocketZapSpacing.md)
+        .padding(compact ? 10 : PocketZapSpacing.md)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(PocketZapTheme.cardGradient)

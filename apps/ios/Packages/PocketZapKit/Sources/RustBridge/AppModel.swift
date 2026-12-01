@@ -24,6 +24,7 @@ public final class AppModel {
     public private(set) var transactions: [TransactionDTO] = []
     public private(set) var stats: TransactionStatsDTO?
     public private(set) var spendingByCategory: [CategorySpendingDTO] = []
+    public private(set) var spendingTrend: CategoryTrendDTO?
     public private(set) var journal: [JournalEntryDTO] = []
     public private(set) var journalTags: [String: Int] = [:]
     public private(set) var categories: [CategoryDTO] = []
@@ -160,6 +161,7 @@ public final class AppModel {
         } catch { handle(error) }
         do { stats = try await client.transactionStats() } catch { handle(error) }
         do { spendingByCategory = try await client.spendingByCategory(days: 30) } catch { handle(error) }
+        do { spendingTrend = try await client.spendingTrend(days: 30) } catch { handle(error) }
     }
 
     public func refreshTransactions() async {

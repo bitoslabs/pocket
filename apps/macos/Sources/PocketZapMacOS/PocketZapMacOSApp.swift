@@ -19,6 +19,7 @@ struct PocketZapMacOSApp: App {
     @State private var showLogin = false
     @State private var isBooting = true
     @State private var didBootstrap = false
+    @StateObject private var theme = PocketZapThemeStore()
 
     init() {
         if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
@@ -45,6 +46,7 @@ struct PocketZapMacOSApp: App {
                         )
                     } else {
                         splitView
+                            .id(theme.accentHex)
                     }
                 }
                 .opacity(isBooting ? 0 : 1)
@@ -56,8 +58,11 @@ struct PocketZapMacOSApp: App {
                 }
             }
             .frame(minWidth: 960, minHeight: 640)
-            .preferredColorScheme(.dark)
-            .tint(PocketZapColors.accent)
+            .preferredColorScheme(theme.colorScheme)
+            .tint(theme.accent)
+            .fontDesign(theme.fontDesign)
+            .environmentObject(theme)
+            .environment(\.pocketZapCompact, theme.compact)
             .sheet(
                 isPresented: Binding(
                     get: { showLogin && !isBooting },
@@ -73,6 +78,10 @@ struct PocketZapMacOSApp: App {
                 }
             }
             .task { await bootstrap() }
+            .onAppear { applyWindowAppearance(theme.mode) }
+            .onChange(of: theme.mode) { _, mode in
+                applyWindowAppearance(mode)
+            }
         }
     }
 
@@ -98,7 +107,15 @@ struct PocketZapMacOSApp: App {
     private func detailView(for section: SidebarSection) -> some View {
         switch section {
         case .dashboard:
-            DashboardView(model: session.model)
+            DashboardView(
+                model: session.model,
+                onOpenLedger: { selection = .transactions },
+                onOpenSettings: { selection = .settings },
+                onOpenBudgets: { selection = .budgets },
+                onAddExpense: { selection = .transactions },
+                onAddIncome: { selection = .transactions },
+                onWriteJournal: { selection = .journal }
+            )
         case .transactions:
             TransactionsView(model: session.model)
         case .journal:
@@ -163,6 +180,17 @@ struct PocketZapMacOSApp: App {
             return npub.count > 18 ? "\(npub.prefix(12))…\(npub.suffix(4))" : npub
         }
         return session.model.owner
+    }
+
+    private func applyWindowAppearance(_ mode: PocketZapThemeMode) {
+        switch mode {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     private func bootstrap() async {

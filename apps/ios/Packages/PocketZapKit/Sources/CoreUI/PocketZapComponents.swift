@@ -59,6 +59,7 @@ public struct PocketZapStatTile: View {
     private let value: String
     private let tint: Color
     private let systemImage: String
+    @Environment(\.pocketZapCompact) private var compact
 
     public init(
         title: String,
@@ -90,7 +91,7 @@ public struct PocketZapStatTile: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .pocketZapTile(tint: tint, padding: 10)
+        .pocketZapTile(tint: tint, padding: compact ? 8 : 10)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(value)")
     }

@@ -210,6 +210,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         return call("transactions.categoryTrends", params, CategoryTrend.serializer(), CategoryTrend())
     }
 
+    suspend fun spendingTrend(days: Int = 30): CategoryTrend {
+        val params = buildJsonObject { put("days", days) }
+        return call("transactions.spendingTrend", params, CategoryTrend.serializer(), CategoryTrend())
+    }
+
     // ---- Journal ---------------------------------------------------------
 
     suspend fun journal(

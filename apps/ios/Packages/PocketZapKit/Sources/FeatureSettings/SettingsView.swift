@@ -5,6 +5,9 @@ import RustBridge
 import AppSecurity
 
 public struct SettingsView: View {
+    @EnvironmentObject private var theme: PocketZapThemeStore
+    @Environment(\.pocketZapCompact) private var compact
+
     private let model: AppModel
     private let vault: any SecretKeyVault
     private let biometricGate: BiometricGate
@@ -26,6 +29,7 @@ public struct SettingsView: View {
     @State private var newCategoryColor = "#8C8C8C"
     @State private var newCategoryType = CategoryType.expense
     @State private var pendingCategoryDelete: CategoryDTO?
+    @State private var accentDraft = ""
 
     public init(
         model: AppModel,
@@ -41,7 +45,7 @@ public struct SettingsView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.base) {
+            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.base) {
                 Text("Settings")
                     .font(.largeTitle.bold())
                     .foregroundStyle(PocketZapColors.text)
@@ -68,6 +72,7 @@ public struct SettingsView: View {
         }
         .background(PocketZapColors.bg)
         .task { await model.bootstrap() }
+        .onAppear { accentDraft = theme.accentHex }
         .alert("Save your nsec", isPresented: Binding(
             get: { generatedNsec != nil },
             set: { if !$0 { generatedNsec = nil } }
@@ -554,13 +559,173 @@ public struct SettingsView: View {
     // MARK: - Preferences
 
     private var preferencesCard: some View {
-        SettingsCard(title: "Appearance & language") {
-            Text("Theme follows the system appearance. A user-selectable theme is not wired in the native shell yet.")
-                .font(.caption)
+        SettingsCard(title: "Appearance") {
+            Text("Theme")
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(PocketZapColors.muted)
+
+            HStack(spacing: PocketZapSpacing.xs) {
+                ForEach(PocketZapThemeMode.allCases) { mode in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { theme.mode = mode }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: mode.systemImage)
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(mode.title)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .foregroundStyle(theme.mode == mode ? theme.accent : PocketZapColors.text2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(theme.mode == mode ? theme.accent.opacity(0.14) : PocketZapColors.surface2)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(
+                                    theme.mode == mode ? theme.accent.opacity(0.45) : PocketZapColors.borderSoft,
+                                    lineWidth: 1
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(theme.mode == mode ? .isSelected : [])
+                }
+            }
+
+            HStack {
+                Text("Accent")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+                Spacer()
+                Text(theme.accentHex)
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(theme.accent)
+            }
+            .padding(.top, PocketZapSpacing.xs)
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 30, maximum: 34), spacing: PocketZapSpacing.sm)],
+                alignment: .leading,
+                spacing: PocketZapSpacing.sm
+            ) {
+                ForEach(PocketZapAccents.presets) { preset in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { theme.accentHex = preset.hex }
+                    } label: {
+                        Circle()
+                            .fill(Color(hex: preset.hex) ?? theme.accent)
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Circle().strokeBorder(
+                                    theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame
+                                        ? PocketZapColors.text
+                                        : Color.white.opacity(0.22),
+                                    lineWidth: 2
+                                )
+                            )
+                            .scaleEffect(
+                                theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame ? 1.12 : 1
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(preset.name)
+                    .accessibilityAddTraits(
+                        theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame ? .isSelected : []
+                    )
+                }
+            }
+
+            HStack(spacing: PocketZapSpacing.sm) {
+                TextField("#RRGGBB", text: $accentDraft)
+                    .textFieldStyle(.plain)
+                    .font(.caption.monospaced())
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+                    .padding(.horizontal, PocketZapSpacing.sm)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(PocketZapColors.surface2)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                    )
+                Button("Apply") {
+                    if let color = Color(hex: accentDraft) {
+                        theme.accentHex = color.pocketZapHex ?? accentDraft.uppercased()
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+                .tint(theme.accent)
+            }
+
+            HStack {
+                Text("Font")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+                Spacer()
+                Text(theme.font.title)
+                    .font(.caption2)
+                    .foregroundStyle(theme.accent)
+            }
+            .padding(.top, PocketZapSpacing.xs)
+
+            HStack(spacing: PocketZapSpacing.xs) {
+                ForEach(PocketZapFontStyle.allCases) { style in
+                    Button {
+                        theme.font = style
+                    } label: {
+                        Text(style.title)
+                            .font(.caption2.weight(.semibold))
+                            .fontDesign(style.design)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .foregroundStyle(theme.font == style ? theme.accent : PocketZapColors.text2)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(theme.font == style ? theme.accent.opacity(0.14) : PocketZapColors.surface2)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(
+                                        theme.font == style ? theme.accent.opacity(0.45) : PocketZapColors.borderSoft,
+                                        lineWidth: 1
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(theme.font == style ? .isSelected : [])
+                }
+            }
+
+            Toggle(
+                isOn: Binding(
+                    get: { theme.compact },
+                    set: { theme.compact = $0 }
+                )
+            ) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Compact mode")
+                        .font(.subheadline)
+                        .foregroundStyle(PocketZapColors.text)
+                    Text("Tighter cards, rows, and spacing")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+            .tint(theme.accent)
+            .padding(.top, PocketZapSpacing.xs)
+
             Text("Locale: \(Locale.current.identifier)")
-                .font(.caption)
-                .foregroundStyle(PocketZapColors.text2)
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
         }
     }
 }
@@ -568,6 +733,7 @@ public struct SettingsView: View {
 private struct SettingsCard<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
+    @Environment(\.pocketZapCompact) private var compact
 
     init(title: String, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -575,15 +741,13 @@ private struct SettingsCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+        VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.xs : PocketZapSpacing.sm) {
             Text(title)
                 .font(.headline)
                 .foregroundStyle(PocketZapColors.text)
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(PocketZapSpacing.base)
-        .background(PocketZapColors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous))
+        .pocketZapCard(padding: compact ? 14 : 18)
     }
 }

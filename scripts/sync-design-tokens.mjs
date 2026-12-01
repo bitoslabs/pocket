@@ -27,8 +27,21 @@ function hexToKotlinArgb(hex) {
 
 const swiftColors = Object.entries(tokens.colors)
   .map(([name, hex]) => {
-    const { r, g, b } = hexToRgbDoubles(hex);
-    return `    public static let ${name} = Color(red: ${r}, green: ${g}, blue: ${b})`;
+    if (name === 'accent') {
+      return [
+        '    /// Driven by the native appearance settings at runtime.',
+        '    public static var accent: Color { PocketZapAccentRuntime.color }',
+      ].join('\n');
+    }
+    const lightHex = (tokens.colorsLight && tokens.colorsLight[name]) || hex;
+    const dark = hexToRgbDoubles(hex);
+    const light = hexToRgbDoubles(lightHex);
+    return [
+      `    public static let ${name} = pzDynamic(`,
+      `        light: Color(red: ${light.r}, green: ${light.g}, blue: ${light.b}),`,
+      `        dark: Color(red: ${dark.r}, green: ${dark.g}, blue: ${dark.b})`,
+      '    )',
+    ].join('\n');
   })
   .join('\n');
 
@@ -42,13 +55,33 @@ const swiftRadius = Object.entries(tokens.radius)
 
 const swiftOut = `// Auto-generated from shared-resources/design-tokens.json — DO NOT EDIT BY HAND.
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+private func pzDynamic(light: Color, dark: Color) -> Color {
+#if canImport(UIKit)
+    return Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
+    })
+#elseif canImport(AppKit)
+    return Color(NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark ? NSColor(dark) : NSColor(light)
+    })
+#else
+    return dark
+#endif
+}
 
 public enum PocketZapColors {
 ${swiftColors}
-    /// Legacy alias for accent
-    public static let primary = accent
-    public static let surfaceDark = bg
-    public static let cardDark = surface
+    /// Legacy aliases (computed so they follow light/dark + accent changes).
+    public static var primary: Color { accent }
+    public static var surfaceDark: Color { bg }
+    public static var cardDark: Color { surface }
 }
 
 public enum PocketZapSpacing {
@@ -73,6 +106,10 @@ const ktColors = Object.entries(tokens.colors)
   .map(([name, hex]) => `    const val ${name}: Long = ${hexToKotlinArgb(hex)}L`)
   .join('\n');
 
+const ktLightColors = Object.entries(tokens.colorsLight || tokens.colors)
+  .map(([name, hex]) => `    const val ${name}: Long = ${hexToKotlinArgb(hex)}L`)
+  .join('\n');
+
 const ktSpacing = Object.entries(tokens.spacing)
   .map(([name, val]) => `    const val ${name}: Int = ${val}`)
   .join('\n');
@@ -86,6 +123,10 @@ package space.bitos.pocketzap.core.designsystem
 
 object PocketZapColors {
 ${ktColors}
+}
+
+object PocketZapColorsLight {
+${ktLightColors}
 }
 
 object PocketZapSpacing {

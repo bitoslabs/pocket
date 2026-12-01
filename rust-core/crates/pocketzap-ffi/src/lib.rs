@@ -681,7 +681,11 @@ impl PocketZapCore {
         let start = at_ms - i64::from(days.max(1)) * 86_400_000;
         let txs: Vec<Transaction> = self.filter_transactions(&TransactionFilter {
             tx_type: Some("expense".into()),
-            category: Some(category_id.to_string()),
+            category: if category_id.is_empty() {
+                None
+            } else {
+                Some(category_id.to_string())
+            },
             start_date: Some(start),
             end_date: None,
             limit: None,
@@ -706,6 +710,15 @@ impl PocketZapCore {
             trend: calculate_trend(&values),
             daily_spending: daily,
         })
+    }
+
+    /// Daily expense trend across every category (empty category = all).
+    pub fn spending_trend(
+        &self,
+        days: u32,
+        at_ms: i64,
+    ) -> Result<CategoryTrend, ContractError> {
+        self.category_trends("", days, at_ms)
     }
 
     // ---- Journal -----------------------------------------------------------
@@ -1633,6 +1646,10 @@ impl PocketZapCore {
                 let category_id = require_str(&params, "categoryId")?;
                 let days = params.get("days").and_then(Value::as_u64).unwrap_or(30) as u32;
                 serde_json::to_value(self.category_trends(category_id, days, at_ms)?)?
+            }
+            "transactions.spendingTrend" => {
+                let days = params.get("days").and_then(Value::as_u64).unwrap_or(30) as u32;
+                serde_json::to_value(self.spending_trend(days, at_ms)?)?
             }
             "journal.list" => {
                 let filter: JournalFilter =

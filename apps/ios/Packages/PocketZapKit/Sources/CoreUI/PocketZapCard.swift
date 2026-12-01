@@ -3,19 +3,21 @@ import DesignSystem
 
 public struct PocketZapCard<Content: View>: View {
     private let content: Content
+    @Environment(\.pocketZapCompact) private var compact
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
 
     public var body: some View {
-        content.pocketZapCard()
+        content.pocketZapCard(padding: compact ? 14 : 18)
     }
 }
 
 /// Accent gradient hero surface for the primary balance.
 public struct PocketZapHeroCard<Content: View>: View {
     private let content: Content
+    @Environment(\.pocketZapCompact) private var compact
 
     public init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -23,7 +25,7 @@ public struct PocketZapHeroCard<Content: View>: View {
 
     public var body: some View {
         content
-            .padding(20)
+            .padding(compact ? 16 : 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 ZStack {

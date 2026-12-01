@@ -94,6 +94,10 @@ public extension PocketZapCoreClient {
         try await invokeDecoded([CategorySpendingDTO].self, method: "transactions.spendingByCategory", params: ["days": days])
     }
 
+    func spendingTrend(days: Int = 30) async throws -> CategoryTrendDTO {
+        try await invokeDecoded(CategoryTrendDTO.self, method: "transactions.spendingTrend", params: ["days": days])
+    }
+
     // Journal -----------------------------------------------------------------
 
     func listJournal(

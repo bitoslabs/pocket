@@ -7,7 +7,8 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui;
@@ -19,8 +20,8 @@ use pocketzap_domain::{
     LedgerAccount, RecurringFrequency, RecurringRule, Transaction, TxType,
 };
 use pocketzap_ffi::{
-    CategorySpending, ContractError, CoreConfig, DashboardSnapshot, JournalFilter, PocketZapCore,
-    RecurringStats, SyncStatus, TransactionFilter, TransactionStats,
+    CategorySpending, CategoryTrend, ContractError, CoreConfig, DashboardSnapshot, JournalFilter,
+    PocketZapCore, RecurringStats, SyncStatus, TransactionFilter, TransactionStats,
 };
 
 const MS_PER_DAY: i64 = 86_400_000;
@@ -62,71 +63,429 @@ const CURRENCIES: [&str; 7] = ["SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY"]
 const MOODS: [&str; 6] = ["none", "great", "good", "neutral", "stressed", "reflective"];
 
 // ---------------------------------------------------------------------------
-// Visual language
+// Appearance
 // ---------------------------------------------------------------------------
 
-const PZ_BG: Color32 = Color32::from_rgb(11, 9, 18);
-const PZ_SURFACE: Color32 = Color32::from_rgb(21, 16, 32);
-const PZ_SURFACE2: Color32 = Color32::from_rgb(29, 23, 41);
-const PZ_SURFACE3: Color32 = Color32::from_rgb(37, 31, 53);
-const PZ_BORDER: Color32 = Color32::from_rgb(42, 35, 64);
-const PZ_BORDER_SOFT: Color32 = Color32::from_rgb(34, 28, 51);
-const PZ_TEXT: Color32 = Color32::from_rgb(239, 234, 247);
-const PZ_TEXT2: Color32 = Color32::from_rgb(185, 176, 204);
-const PZ_MUTED: Color32 = Color32::from_rgb(125, 115, 150);
-const PZ_ACCENT: Color32 = Color32::from_rgb(139, 92, 246);
-const PZ_ACCENT_DEEP: Color32 = Color32::from_rgb(74, 40, 160);
-const PZ_ZAP: Color32 = Color32::from_rgb(255, 194, 75);
-const PZ_INCOME: Color32 = Color32::from_rgb(74, 222, 128);
-const PZ_EXPENSE: Color32 = Color32::from_rgb(248, 113, 113);
+const DK_BG: Color32 = Color32::from_rgb(11, 9, 18);
+const DK_SURFACE: Color32 = Color32::from_rgb(21, 16, 32);
+const DK_SURFACE2: Color32 = Color32::from_rgb(29, 23, 41);
+const DK_SURFACE3: Color32 = Color32::from_rgb(37, 31, 53);
+const DK_BORDER: Color32 = Color32::from_rgb(42, 35, 64);
+const DK_BORDER_SOFT: Color32 = Color32::from_rgb(34, 28, 51);
+const DK_TEXT: Color32 = Color32::from_rgb(239, 234, 247);
+const DK_TEXT2: Color32 = Color32::from_rgb(185, 176, 204);
+const DK_MUTED: Color32 = Color32::from_rgb(125, 115, 150);
+const DK_ACCENT: Color32 = Color32::from_rgb(139, 92, 246);
+const DK_ZAP: Color32 = Color32::from_rgb(255, 194, 75);
+const DK_INCOME: Color32 = Color32::from_rgb(74, 222, 128);
+const DK_EXPENSE: Color32 = Color32::from_rgb(248, 113, 113);
 
-fn configure_pz_style(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    let mut visuals = egui::Visuals::dark();
-    visuals.override_text_color = Some(PZ_TEXT);
-    visuals.panel_fill = PZ_BG;
-    visuals.window_fill = PZ_SURFACE;
-    visuals.extreme_bg_color = PZ_SURFACE2;
-    visuals.faint_bg_color = PZ_SURFACE2;
-    visuals.hyperlink_color = PZ_ACCENT;
-    visuals.selection.bg_fill = PZ_ACCENT.gamma_multiply(0.45);
-    visuals.selection.stroke = egui::Stroke::new(1.0_f32, PZ_TEXT);
-    visuals.widgets.noninteractive.bg_fill = PZ_SURFACE;
-    visuals.widgets.noninteractive.weak_bg_fill = PZ_SURFACE2;
-    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT);
-    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, PZ_TEXT2);
-    visuals.widgets.inactive.bg_fill = PZ_SURFACE2;
-    visuals.widgets.inactive.weak_bg_fill = PZ_SURFACE2;
-    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, PZ_BORDER);
-    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, PZ_TEXT);
-    visuals.widgets.hovered.bg_fill = PZ_SURFACE3;
-    visuals.widgets.hovered.weak_bg_fill = PZ_SURFACE3;
-    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, PZ_ACCENT);
-    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, PZ_TEXT);
-    visuals.widgets.active.bg_fill = PZ_ACCENT;
-    visuals.widgets.active.weak_bg_fill = PZ_ACCENT;
-    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, PZ_ACCENT);
+const LT_BG: Color32 = Color32::from_rgb(245, 243, 251);
+const LT_SURFACE: Color32 = Color32::from_rgb(255, 255, 255);
+const LT_SURFACE2: Color32 = Color32::from_rgb(241, 236, 250);
+const LT_SURFACE3: Color32 = Color32::from_rgb(230, 221, 245);
+const LT_BORDER: Color32 = Color32::from_rgb(217, 208, 236);
+const LT_BORDER_SOFT: Color32 = Color32::from_rgb(232, 225, 245);
+const LT_TEXT: Color32 = Color32::from_rgb(27, 22, 48);
+const LT_TEXT2: Color32 = Color32::from_rgb(75, 66, 101);
+const LT_MUTED: Color32 = Color32::from_rgb(133, 124, 158);
+const LT_ZAP: Color32 = Color32::from_rgb(245, 158, 11);
+const LT_INCOME: Color32 = Color32::from_rgb(34, 197, 94);
+const LT_EXPENSE: Color32 = Color32::from_rgb(239, 68, 68);
+
+const PZ_RAINY_HEARTS: &[u8] =
+    include_bytes!("../../../shared-resources/fonts/rainyhearts.ttf");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PzMode {
+    Dark,
+    Light,
+}
+
+impl PzMode {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    fn from_key(value: &str) -> Self {
+        if value.eq_ignore_ascii_case("light") {
+            Self::Light
+        } else {
+            Self::Dark
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PzFont {
+    System,
+    Mono,
+    Playful,
+}
+
+impl PzFont {
+    fn label(self) -> &'static str {
+        match self {
+            Self::System => "Default",
+            Self::Mono => "Mono",
+            Self::Playful => "Playful",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Mono => "mono",
+            Self::Playful => "playful",
+        }
+    }
+
+    fn from_key(value: &str) -> Self {
+        match value.to_ascii_lowercase().as_str() {
+            "mono" => Self::Mono,
+            "playful" | "rainy" | "rainy-hearts" => Self::Playful,
+            _ => Self::System,
+        }
+    }
+}
+
+struct PzAccentPreset {
+    name: &'static str,
+    hex: &'static str,
+}
+
+const PZ_ACCENT_PRESETS: [PzAccentPreset; 9] = [
+    PzAccentPreset { name: "Violet", hex: "#8B5CF6" },
+    PzAccentPreset { name: "Indigo", hex: "#6366F1" },
+    PzAccentPreset { name: "Blue", hex: "#3B82F6" },
+    PzAccentPreset { name: "Cyan", hex: "#22D3EE" },
+    PzAccentPreset { name: "Emerald", hex: "#22C55E" },
+    PzAccentPreset { name: "Amber", hex: "#F59E0B" },
+    PzAccentPreset { name: "Orange", hex: "#F97316" },
+    PzAccentPreset { name: "Rose", hex: "#F43F5E" },
+    PzAccentPreset { name: "Pink", hex: "#EC4899" },
+];
+
+#[derive(Clone)]
+struct PzAppearance {
+    mode: PzMode,
+    accent_hex: String,
+    font: PzFont,
+    compact: bool,
+}
+
+impl Default for PzAppearance {
+    fn default() -> Self {
+        Self {
+            mode: PzMode::Dark,
+            accent_hex: "#8B5CF6".to_string(),
+            font: PzFont::System,
+            compact: false,
+        }
+    }
+}
+
+impl PzAppearance {
+    fn load(path: Option<&Path>) -> Self {
+        let mut appearance = Self::default();
+        let Some(path) = path else {
+            return appearance;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return appearance;
+        };
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "mode" => appearance.mode = PzMode::from_key(value),
+                "accent" => {
+                    if let Some(hex) = normalize_hex(value) {
+                        appearance.accent_hex = hex;
+                    }
+                }
+                "font" => appearance.font = PzFont::from_key(value),
+                "compact" => {
+                    appearance.compact = value == "1" || value.eq_ignore_ascii_case("true");
+                }
+                _ => {}
+            }
+        }
+        appearance
+    }
+
+    fn save(&self, path: Option<&Path>) {
+        let Some(path) = path else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let text = format!(
+            "mode={}\naccent={}\nfont={}\ncompact={}\n",
+            self.mode.key(),
+            self.accent_hex,
+            self.font.key(),
+            if self.compact { 1 } else { 0 }
+        );
+        let _ = std::fs::write(path, text);
+    }
+}
+
+fn normalize_hex(value: &str) -> Option<String> {
+    let trimmed = value.trim().trim_start_matches('#');
+    let expanded = if trimmed.len() == 3 {
+        trimmed
+            .chars()
+            .flat_map(|character| [character, character])
+            .collect::<String>()
+    } else {
+        trimmed.to_string()
+    };
+    if expanded.len() == 6 && expanded.chars().all(|character| character.is_ascii_hexdigit()) {
+        Some(format!("#{}", expanded.to_uppercase()))
+    } else {
+        None
+    }
+}
+
+fn parse_hex(value: &str) -> Color32 {
+    let Some(hex) = normalize_hex(value) else {
+        return DK_ACCENT;
+    };
+    let number = u32::from_str_radix(&hex[1..], 16).unwrap_or(0);
+    Color32::from_rgb(
+        ((number >> 16) & 0xFF) as u8,
+        ((number >> 8) & 0xFF) as u8,
+        (number & 0xFF) as u8,
+    )
+}
+
+fn blend_color(from: Color32, to: Color32, amount: f32) -> Color32 {
+    let mix = |a: u8, b: u8| {
+        (a as f32 + (b as f32 - a as f32) * amount).clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(
+        mix(from.r(), to.r()),
+        mix(from.g(), to.g()),
+        mix(from.b(), to.b()),
+    )
+}
+
+#[derive(Clone, Copy)]
+struct PzPalette {
+    dark: bool,
+    compact: bool,
+    bg: Color32,
+    surface: Color32,
+    surface2: Color32,
+    surface3: Color32,
+    border: Color32,
+    border_soft: Color32,
+    text: Color32,
+    text2: Color32,
+    muted: Color32,
+    accent: Color32,
+    accent_deep: Color32,
+    zap: Color32,
+    income: Color32,
+    expense: Color32,
+}
+
+impl PzPalette {
+    fn for_appearance(appearance: &PzAppearance) -> Self {
+        let dark = matches!(appearance.mode, PzMode::Dark);
+        let accent = parse_hex(&appearance.accent_hex);
+        let (bg, surface, surface2, surface3, border, border_soft, text, text2, muted, zap, income, expense) =
+            if dark {
+                (
+                    DK_BG,
+                    DK_SURFACE,
+                    DK_SURFACE2,
+                    DK_SURFACE3,
+                    DK_BORDER,
+                    DK_BORDER_SOFT,
+                    DK_TEXT,
+                    DK_TEXT2,
+                    DK_MUTED,
+                    DK_ZAP,
+                    DK_INCOME,
+                    DK_EXPENSE,
+                )
+            } else {
+                (
+                    LT_BG,
+                    LT_SURFACE,
+                    LT_SURFACE2,
+                    LT_SURFACE3,
+                    LT_BORDER,
+                    LT_BORDER_SOFT,
+                    LT_TEXT,
+                    LT_TEXT2,
+                    LT_MUTED,
+                    LT_ZAP,
+                    LT_INCOME,
+                    LT_EXPENSE,
+                )
+            };
+        Self {
+            dark,
+            compact: appearance.compact,
+            bg,
+            surface,
+            surface2,
+            surface3,
+            border,
+            border_soft,
+            text,
+            text2,
+            muted,
+            accent,
+            accent_deep: blend_color(accent, Color32::BLACK, 0.34),
+            zap,
+            income,
+            expense,
+        }
+    }
+}
+
+static PZ_PALETTE: OnceLock<RwLock<PzPalette>> = OnceLock::new();
+
+fn pz_palette_lock() -> &'static RwLock<PzPalette> {
+    PZ_PALETTE.get_or_init(|| RwLock::new(PzPalette::for_appearance(&PzAppearance::default())))
+}
+
+fn pz() -> PzPalette {
+    *pz_palette_lock()
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+fn set_pz_palette(palette: PzPalette) {
+    *pz_palette_lock()
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = palette;
+}
+
+fn configure_pz_fonts(ctx: &egui::Context, font: PzFont) {
+    let mut fonts = egui::FontDefinitions::default();
+    if font == PzFont::Playful {
+        fonts.font_data.insert(
+            "pz_rainy".to_owned(),
+            Arc::new(egui::FontData::from_static(PZ_RAINY_HEARTS)),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "pz_rainy".to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
+fn configure_pz_style(ctx: &egui::Context, appearance: &PzAppearance) {
+    let palette = PzPalette::for_appearance(appearance);
+    set_pz_palette(palette);
+    configure_pz_fonts(ctx, appearance.font);
+
+    let mut style = egui::Style::default();
+    let mut visuals = if palette.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    visuals.override_text_color = Some(palette.text);
+    visuals.panel_fill = palette.bg;
+    visuals.window_fill = palette.surface;
+    visuals.extreme_bg_color = palette.surface2;
+    visuals.faint_bg_color = palette.surface2;
+    visuals.hyperlink_color = palette.accent;
+    visuals.selection.bg_fill = palette.accent.gamma_multiply(0.45);
+    visuals.selection.stroke = egui::Stroke::new(1.0_f32, palette.text);
+    visuals.widgets.noninteractive.bg_fill = palette.surface;
+    visuals.widgets.noninteractive.weak_bg_fill = palette.surface2;
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, palette.border_soft);
+    visuals.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, palette.text2);
+    visuals.widgets.inactive.bg_fill = palette.surface2;
+    visuals.widgets.inactive.weak_bg_fill = palette.surface2;
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, palette.border);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, palette.text);
+    visuals.widgets.hovered.bg_fill = palette.surface3;
+    visuals.widgets.hovered.weak_bg_fill = palette.surface3;
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, palette.accent);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, palette.text);
+    visuals.widgets.active.bg_fill = palette.accent;
+    visuals.widgets.active.weak_bg_fill = palette.accent;
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, palette.accent);
     visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, Color32::WHITE);
     visuals.window_corner_radius = egui::CornerRadius::same(18);
     visuals.menu_corner_radius = egui::CornerRadius::same(12);
     style.visuals = visuals;
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 7.0);
-    style.spacing.interact_size.y = 30.0;
+
+    let gap = if palette.compact { 6.0 } else { 8.0 };
+    style.spacing.item_spacing = egui::vec2(gap, gap);
+    style.spacing.button_padding = if palette.compact {
+        egui::vec2(10.0, 5.0)
+    } else {
+        egui::vec2(12.0, 7.0)
+    };
+    style.spacing.interact_size.y = if palette.compact { 26.0 } else { 30.0 };
+
+    match appearance.font {
+        PzFont::System => {}
+        PzFont::Mono => {
+            for text_style in style.text_styles.values_mut() {
+                text_style.family = egui::FontFamily::Monospace;
+            }
+        }
+        PzFont::Playful => {
+            for text_style in style.text_styles.values_mut() {
+                text_style.family = egui::FontFamily::Proportional;
+            }
+        }
+    }
+
     ctx.set_style(style);
 }
 
+fn pz_gap() -> f32 {
+    if pz().compact {
+        8.0
+    } else {
+        12.0
+    }
+}
+
 fn pz_card_frame() -> egui::Frame {
+    let palette = pz();
+    let padding = if palette.compact { 12 } else { 16 };
+    let shadow = if palette.dark {
+        Color32::from_rgba_premultiplied(0, 0, 0, 90)
+    } else {
+        Color32::from_rgba_premultiplied(27, 22, 48, 26)
+    };
     egui::Frame::NONE
-        .fill(PZ_SURFACE)
-        .stroke(egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT))
+        .fill(palette.surface)
+        .stroke(egui::Stroke::new(1.0_f32, palette.border_soft))
         .corner_radius(egui::CornerRadius::same(18))
-        .inner_margin(egui::Margin::same(16))
+        .inner_margin(egui::Margin::same(padding))
         .shadow(egui::epaint::Shadow {
             offset: [0, 10],
             blur: 28,
             spread: 0,
-            color: Color32::from_rgba_premultiplied(0, 0, 0, 90),
+            color: shadow,
         })
 }
 
@@ -143,59 +502,59 @@ fn pz_chip(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
 }
 
 fn pz_section(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: Option<&str>) {
+    let palette = pz();
     ui.label(
         RichText::new(eyebrow.to_uppercase())
             .size(10.0)
             .strong()
-            .color(PZ_ACCENT),
+            .color(palette.accent),
     );
-    ui.label(RichText::new(title).size(18.0).strong().color(PZ_TEXT));
+    ui.label(RichText::new(title).size(18.0).strong().color(palette.text));
     if let Some(subtitle) = subtitle {
-        ui.label(RichText::new(subtitle).size(11.0).color(PZ_MUTED));
+        ui.label(RichText::new(subtitle).size(11.0).color(palette.muted));
     }
 }
 
 fn pz_stat(ui: &mut egui::Ui, label: &str, value: f64, color: Color32) {
+    let palette = pz();
     egui::Frame::NONE
-        .fill(PZ_SURFACE2)
+        .fill(palette.surface2)
         .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.18)))
         .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::same(10))
+        .inner_margin(egui::Margin::same(if palette.compact { 8 } else { 10 }))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(label.to_uppercase())
                     .size(9.5)
-                    .color(PZ_MUTED),
+                    .color(palette.muted),
             );
-            ui.label(
-                RichText::new(fmt_num(value))
-                    .size(16.0)
-                    .strong()
-                    .color(color),
-            );
+            ui.label(RichText::new(fmt_num(value)).size(16.0).strong().color(color));
         });
 }
 
 fn pz_quick_action(ui: &mut egui::Ui, label: &str, color: Color32) -> bool {
+    let height = if pz().compact { 30.0 } else { 34.0 };
     ui.add(
         egui::Button::new(RichText::new(label).size(12.0).strong().color(color))
             .fill(color.gamma_multiply(0.12))
             .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.35)))
             .corner_radius(egui::CornerRadius::same(10))
-            .min_size(egui::vec2(104.0, 34.0)),
+            .min_size(egui::vec2(104.0, height)),
     )
     .clicked()
 }
 
 fn pz_nav_item(ui: &mut egui::Ui, label: &str, selected: bool, index: usize) -> egui::Response {
+    let palette = pz();
+    let height = if palette.compact { 30.0 } else { 34.0 };
     let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::click());
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
     let hovered = response.hovered();
     let background = if selected {
-        PZ_ACCENT.gamma_multiply(0.18)
+        palette.accent.gamma_multiply(0.18)
     } else if hovered {
-        PZ_SURFACE2
+        palette.surface2
     } else {
         Color32::TRANSPARENT
     };
@@ -207,12 +566,12 @@ fn pz_nav_item(ui: &mut egui::Ui, label: &str, selected: bool, index: usize) -> 
             egui::vec2(3.0, 18.0),
         );
         ui.painter()
-            .rect_filled(bar, egui::CornerRadius::same(2), PZ_ACCENT);
+            .rect_filled(bar, egui::CornerRadius::same(2), palette.accent);
     }
     let color = if selected || hovered {
-        PZ_TEXT
+        palette.text
     } else {
-        PZ_TEXT2
+        palette.text2
     };
     ui.painter().text(
         rect.left_center() + egui::vec2(14.0, 0.0),
@@ -226,16 +585,17 @@ fn pz_nav_item(ui: &mut egui::Ui, label: &str, selected: bool, index: usize) -> 
         egui::Align2::RIGHT_CENTER,
         index.to_string(),
         egui::FontId::proportional(10.0),
-        PZ_MUTED,
+        palette.muted,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn tx_type_color(tx_type: TxType) -> Color32 {
+    let palette = pz();
     match tx_type {
-        TxType::Income | TxType::InvestmentReturn => PZ_INCOME,
-        TxType::Expense | TxType::Investment => PZ_EXPENSE,
-        TxType::Transfer | TxType::Adjustment => PZ_TEXT2,
+        TxType::Income | TxType::InvestmentReturn => palette.income,
+        TxType::Expense | TxType::Investment => palette.expense,
+        TxType::Transfer | TxType::Adjustment => palette.text2,
     }
 }
 
@@ -249,17 +609,7 @@ fn fmt_signed_amount(tx: &Transaction) -> String {
 }
 
 fn parse_hex_color(hex: &str) -> Color32 {
-    let value = hex.trim().trim_start_matches('#');
-    if value.len() == 6 {
-        if let Ok(rgb) = u32::from_str_radix(value, 16) {
-            return Color32::from_rgb(
-                ((rgb >> 16) & 0xFF) as u8,
-                ((rgb >> 8) & 0xFF) as u8,
-                (rgb & 0xFF) as u8,
-            );
-        }
-    }
-    PZ_ACCENT
+    parse_hex(hex)
 }
 
 const SPLASH_DURATION: Duration = Duration::from_millis(1_200);
@@ -364,6 +714,11 @@ fn month_bounds(at_ms: i64) -> (i64, i64) {
 // ---------------------------------------------------------------------------
 // Small formatting helpers
 // ---------------------------------------------------------------------------
+
+fn weekday_label(day_index: i64) -> String {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    DAYS[(day_index + 4).rem_euclid(7) as usize].to_string()
+}
 
 fn fmt_num(value: f64) -> String {
     if !value.is_finite() {
@@ -761,6 +1116,9 @@ struct DesktopApp {
     core: PocketZapCore,
     db_label: String,
     style_applied: bool,
+    appearance: PzAppearance,
+    appearance_path: Option<PathBuf>,
+    accent_input: String,
     tab: Tab,
     error: String,
     status: String,
@@ -780,6 +1138,7 @@ struct DesktopApp {
     dashboard: Option<DashboardSnapshot>,
     stats: Option<TransactionStats>,
     spending: Vec<CategorySpending>,
+    spending_trend: Option<CategoryTrend>,
     sync: Option<SyncStatus>,
     relays: Vec<String>,
     relay_statuses: Vec<(String, bool, String)>,
@@ -821,10 +1180,16 @@ struct DesktopApp {
 
 impl DesktopApp {
     fn new(core: PocketZapCore, db_label: String) -> Self {
+        let appearance_path = default_appearance_path();
+        let appearance = PzAppearance::load(appearance_path.as_deref());
+        let accent_input = appearance.accent_hex.clone();
         let mut app = Self {
             core,
             db_label,
             style_applied: false,
+            appearance,
+            appearance_path,
+            accent_input,
             tab: Tab::Dashboard,
             error: String::new(),
             status: "Ready".to_string(),
@@ -843,6 +1208,7 @@ impl DesktopApp {
             dashboard: None,
             stats: None,
             spending: Vec::new(),
+            spending_trend: None,
             sync: None,
             relays: Vec::new(),
             relay_statuses: Vec::new(),
@@ -900,6 +1266,13 @@ impl DesktopApp {
     fn set_ok(&mut self, message: impl Into<String>) {
         self.status = message.into();
         self.error.clear();
+    }
+
+    fn apply_appearance(&mut self, ctx: &egui::Context) {
+        self.appearance.save(self.appearance_path.as_deref());
+        self.accent_input = self.appearance.accent_hex.clone();
+        self.style_applied = false;
+        ctx.request_repaint();
     }
 
     fn next_id(&mut self, prefix: &str) -> String {
@@ -1027,19 +1400,19 @@ impl DesktopApp {
         egui::TopBottomPanel::bottom("pocketzap_status")
             .frame(
                 egui::Frame::NONE
-                    .fill(PZ_SURFACE)
+                    .fill(pz().surface)
                     .inner_margin(egui::Margin::symmetric(16, 7))
-                    .stroke(egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT)),
+                    .stroke(egui::Stroke::new(1.0_f32, pz().border_soft)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if !self.error.is_empty() {
                         ui.colored_label(
-                            PZ_EXPENSE,
+                            pz().expense,
                             RichText::new(format!("Error · {}", self.error)).size(11.0),
                         );
                     } else {
-                        ui.colored_label(PZ_INCOME, RichText::new(&self.status).size(11.0));
+                        ui.colored_label(pz().income, RichText::new(&self.status).size(11.0));
                     }
                     ui.separator();
                     if let Some(sync) = &self.sync {
@@ -1050,14 +1423,14 @@ impl DesktopApp {
                                 sync.pending
                             ))
                             .size(10.5)
-                            .color(PZ_MUTED),
+                            .color(pz().muted),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(
                             RichText::new("Cmd/Ctrl+1-6 tabs · Cmd/Ctrl+R refresh")
                                 .size(10.0)
-                                .color(PZ_MUTED),
+                                .color(pz().muted),
                         );
                     });
                 });
@@ -1208,6 +1581,10 @@ impl DesktopApp {
         let spending = self.core.spending_by_category(30, now);
         if let Some(value) = self.capture(spending) {
             self.spending = value;
+        }
+        let trend = self.core.spending_trend(30, now);
+        if let Some(value) = self.capture(trend) {
+            self.spending_trend = Some(value);
         }
     }
 
@@ -1822,16 +2199,16 @@ impl DesktopApp {
         egui::TopBottomPanel::top("pocketzap_top")
             .frame(
                 egui::Frame::NONE
-                    .fill(PZ_SURFACE)
+                    .fill(pz().surface)
                     .inner_margin(egui::Margin::symmetric(16, 9))
-                    .stroke(egui::Stroke::new(1.0_f32, PZ_BORDER_SOFT)),
+                    .stroke(egui::Stroke::new(1.0_f32, pz().border_soft)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
                     ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(8), PZ_ACCENT);
+                        .rect_filled(rect, egui::CornerRadius::same(8), pz().accent);
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
@@ -1844,18 +2221,18 @@ impl DesktopApp {
                         RichText::new("PocketZap")
                             .size(17.0)
                             .strong()
-                            .color(PZ_TEXT),
+                            .color(pz().text),
                     );
-                    ui.label(RichText::new("Sovereign ledger").size(11.0).color(PZ_MUTED));
+                    ui.label(RichText::new("Sovereign ledger").size(11.0).color(pz().muted));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        pz_chip(ui, "SQLite", PZ_TEXT2, PZ_SURFACE2);
+                        pz_chip(ui, "SQLite", pz().text2, pz().surface2);
                         if let Some(sync) = &self.sync {
                             let (text, color) = if sync.online {
-                                ("Synced", PZ_INCOME)
+                                ("Synced", pz().income)
                             } else {
-                                ("Offline", PZ_MUTED)
+                                ("Offline", pz().muted)
                             };
-                            pz_chip(ui, text, color, PZ_SURFACE2);
+                            pz_chip(ui, text, color, pz().surface2);
                         }
                         let owner = self
                             .account_info
@@ -1865,7 +2242,7 @@ impl DesktopApp {
                             .unwrap_or("");
                         if !owner.is_empty() {
                             let short: String = owner.chars().take(16).collect();
-                            pz_chip(ui, &format!("@{short}"), PZ_TEXT2, PZ_SURFACE2);
+                            pz_chip(ui, &format!("@{short}"), pz().text2, pz().surface2);
                         }
                     });
                 });
@@ -1875,10 +2252,10 @@ impl DesktopApp {
     fn side_bar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("pocketzap_nav")
             .resizable(false)
-            .default_width(208.0)
+            .default_width(if pz().compact { 184.0 } else { 208.0 })
             .frame(
                 egui::Frame::NONE
-                    .fill(PZ_BG)
+                    .fill(pz().bg)
                     .inner_margin(egui::Margin::symmetric(12, 14)),
             )
             .show(ctx, |ui| {
@@ -1886,7 +2263,7 @@ impl DesktopApp {
                     RichText::new("WORKSPACE")
                         .size(9.5)
                         .strong()
-                        .color(PZ_MUTED),
+                        .color(pz().muted),
                 );
                 ui.add_space(4.0);
                 for (index, tab) in Tab::ALL.iter().copied().enumerate() {
@@ -1901,7 +2278,7 @@ impl DesktopApp {
                 ui.separator();
                 let refresh = ui.add(
                     egui::Button::new(RichText::new("Refresh all").size(12.0))
-                        .fill(PZ_SURFACE2)
+                        .fill(pz().surface2)
                         .corner_radius(egui::CornerRadius::same(9))
                         .min_size(egui::vec2(ui.available_width(), 32.0)),
                 );
@@ -1913,14 +2290,14 @@ impl DesktopApp {
                     ui.label(
                         RichText::new("Cmd/Ctrl+1-6 · Cmd/Ctrl+R")
                             .size(9.5)
-                            .color(PZ_MUTED),
+                            .color(pz().muted),
                     );
                     ui.add_space(6.0);
                     if let Some(sync) = &self.sync {
                         ui.label(
                             RichText::new(format!("Pending {}", sync.pending))
                                 .size(10.5)
-                                .color(PZ_TEXT2),
+                                .color(pz().text2),
                         );
                         ui.label(
                             RichText::new(if sync.authenticated {
@@ -1930,13 +2307,13 @@ impl DesktopApp {
                             })
                             .size(10.5)
                             .color(if sync.authenticated {
-                                PZ_INCOME
+                                pz().income
                             } else {
-                                PZ_MUTED
+                                pz().muted
                             }),
                         );
                     }
-                    ui.label(RichText::new(&self.db_label).size(9.5).color(PZ_MUTED));
+                    ui.label(RichText::new(&self.db_label).size(9.5).color(pz().muted));
                     ui.add_space(8.0);
                 });
             });
@@ -1966,20 +2343,20 @@ impl DesktopApp {
                     RichText::new("OVERVIEW")
                         .size(10.0)
                         .strong()
-                        .color(PZ_ACCENT),
+                        .color(pz().accent),
                 );
                 ui.label(
                     RichText::new("Dashboard")
                         .size(26.0)
                         .strong()
-                        .color(PZ_TEXT),
+                        .color(pz().text),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(
                         egui::Button::new(RichText::new("Refresh").size(12.0))
-                            .fill(PZ_SURFACE2)
+                            .fill(pz().surface2)
                             .corner_radius(egui::CornerRadius::same(9)),
                     )
                     .clicked()
@@ -1989,7 +2366,7 @@ impl DesktopApp {
                 }
             });
         });
-        ui.add_space(12.0);
+        ui.add_space(pz_gap());
 
         if self.accounts.is_empty() && self.transactions.is_empty() {
             pz_card_frame().show(ui, |ui| {
@@ -2015,26 +2392,26 @@ impl DesktopApp {
                     }
                 });
             });
-            ui.add_space(12.0);
+            ui.add_space(pz_gap());
         }
 
         let Some(snapshot) = self.dashboard.clone() else {
-            ui.colored_label(PZ_EXPENSE, "Dashboard unavailable");
+            ui.colored_label(pz().expense, "Dashboard unavailable");
             return;
         };
 
         let primary_unit = snapshot.balances_by_currency.keys().next().cloned();
 
         egui::Frame::NONE
-            .fill(PZ_ACCENT_DEEP)
-            .stroke(egui::Stroke::new(1.0_f32, PZ_ACCENT.gamma_multiply(0.65)))
+            .fill(pz().accent_deep)
+            .stroke(egui::Stroke::new(1.0_f32, pz().accent.gamma_multiply(0.65)))
             .corner_radius(egui::CornerRadius::same(20))
             .inner_margin(egui::Margin::same(20))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 14],
                 blur: 32,
                 spread: 0,
-                color: PZ_ACCENT.gamma_multiply(0.35),
+                color: pz().accent.gamma_multiply(0.35),
             })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -2091,17 +2468,17 @@ impl DesktopApp {
                 }
             });
 
-        ui.add_space(12.0);
+        ui.add_space(pz_gap());
         let mut go_ledger = false;
         let mut go_journal = false;
         ui.horizontal(|ui| {
-            if pz_quick_action(ui, "Expense", PZ_EXPENSE) {
+            if pz_quick_action(ui, "Expense", pz().expense) {
                 go_ledger = true;
             }
-            if pz_quick_action(ui, "Income", PZ_INCOME) {
+            if pz_quick_action(ui, "Income", pz().income) {
                 go_ledger = true;
             }
-            if pz_quick_action(ui, "Journal", PZ_ZAP) {
+            if pz_quick_action(ui, "Journal", pz().zap) {
                 go_journal = true;
             }
         });
@@ -2114,7 +2491,130 @@ impl DesktopApp {
             self.refresh_all();
         }
 
-        ui.add_space(12.0);
+        if let Some(trend) = self.spending_trend.clone() {
+            ui.add_space(pz_gap());
+            pz_card_frame().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        pz_section(ui, "Analytics", "Weekly spending", Some("Last 7 days"));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (label, color) = match trend.trend.as_str() {
+                            "increasing" => ("Rising", pz().expense),
+                            "decreasing" => ("Falling", pz().income),
+                            _ => ("Stable", pz().muted),
+                        };
+                        pz_chip(ui, label, color, pz().surface2);
+                    });
+                });
+                ui.add_space(6.0);
+                let today = now_ms() / MS_PER_DAY;
+                let bars: Vec<(String, f64)> = (0..7)
+                    .map(|offset| {
+                        let day = today - 6 + offset;
+                        (
+                            weekday_label(day),
+                            trend.daily_spending.get(&day.to_string()).copied().unwrap_or(0.0),
+                        )
+                    })
+                    .collect();
+                let max_value = bars
+                    .iter()
+                    .map(|(_, value)| *value)
+                    .fold(0.0_f64, f64::max)
+                    .max(1.0);
+                let chart_height = 94.0_f64;
+                ui.horizontal(|ui| {
+                    for (label, value) in &bars {
+                        let (rect, _) = ui.allocate_exact_size(
+                            egui::vec2(30.0, chart_height as f32),
+                            egui::Sense::hover(),
+                        );
+                        let bar_height =
+                            (value / max_value * (chart_height - 18.0)).max(3.0) as f32;
+                        let bar_rect = egui::Rect::from_min_max(
+                            egui::pos2(rect.left() + 6.0, rect.bottom() - 18.0 - bar_height),
+                            egui::pos2(rect.right() - 6.0, rect.bottom() - 18.0),
+                        );
+                        let color = if *value >= max_value {
+                            pz().accent
+                        } else {
+                            pz().accent.gamma_multiply(0.55)
+                        };
+                        ui.painter()
+                            .rect_filled(bar_rect, egui::CornerRadius::same(5), color);
+                        ui.painter().text(
+                            egui::pos2(rect.center().x, rect.bottom() - 8.0),
+                            egui::Align2::CENTER_CENTER,
+                            label,
+                            egui::FontId::proportional(9.0),
+                            pz().muted,
+                        );
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("Daily avg {}", fmt_num(trend.daily_average)))
+                            .size(10.5)
+                            .color(pz().muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{} expenses", trend.transaction_count))
+                                .size(10.5)
+                                .color(pz().muted),
+                        );
+                    });
+                });
+            });
+        }
+
+        let mut go_budgets = false;
+        if let Some(progress) = self.budget_progress.first().cloned() {
+            let name = self
+                .budgets
+                .iter()
+                .find(|budget| budget.id == progress.budget_id)
+                .map(|budget| budget.name.clone())
+                .unwrap_or_else(|| "Budget goal".to_string());
+            let color = health_color(progress.health);
+            ui.add_space(pz_gap());
+            pz_card_frame().show(ui, |ui| {
+                pz_section(ui, "Goal", "Budget focus", Some("Stay on track this period"));
+                ui.add_space(4.0);
+                ui.label(RichText::new(name).size(14.0).strong().color(pz().text));
+                ui.add(
+                    egui::ProgressBar::new((progress.percentage / 100.0).clamp(0.0, 1.0) as f32)
+                        .desired_height(8.0)
+                        .fill(color),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} of {}",
+                            fmt_num(progress.spent),
+                            fmt_num(progress.limit)
+                        ))
+                        .size(10.5)
+                        .color(pz().muted),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(RichText::new("View budgets").size(11.0).color(pz().accent))
+                            .clicked()
+                        {
+                            go_budgets = true;
+                        }
+                    });
+                });
+            });
+        }
+        if go_budgets {
+            self.tab = Tab::Budgets;
+            self.refresh_all();
+        }
+
+        ui.add_space(pz_gap());
         pz_card_frame().show(ui, |ui| {
             pz_section(
                 ui,
@@ -2125,40 +2625,40 @@ impl DesktopApp {
             ui.add_space(6.0);
             let totals = &snapshot.period_totals;
             ui.columns(2, |cols| {
-                pz_stat(&mut cols[0], "Income", totals.income, PZ_INCOME);
-                pz_stat(&mut cols[1], "Expenses", totals.expenses, PZ_EXPENSE);
+                pz_stat(&mut cols[0], "Income", totals.income, pz().income);
+                pz_stat(&mut cols[1], "Expenses", totals.expenses, pz().expense);
             });
             ui.add_space(6.0);
             ui.columns(2, |cols| {
-                pz_stat(&mut cols[0], "Invested", totals.invested, PZ_ZAP);
+                pz_stat(&mut cols[0], "Invested", totals.invested, pz().zap);
                 let net_color = if totals.net_cash_flow >= 0.0 {
-                    PZ_INCOME
+                    pz().income
                 } else {
-                    PZ_EXPENSE
+                    pz().expense
                 };
                 pz_stat(&mut cols[1], "Net flow", totals.net_cash_flow, net_color);
             });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Returned").size(11.0).color(PZ_MUTED));
+                ui.label(RichText::new("Returned").size(11.0).color(pz().muted));
                 ui.label(
                     RichText::new(fmt_num(totals.returned))
                         .size(12.0)
                         .strong()
-                        .color(PZ_INCOME),
+                        .color(pz().income),
                 );
                 if totals.adjustments != 0.0 {
                     ui.label(
                         RichText::new(format!("Adjustments {}", fmt_num(totals.adjustments)))
                             .size(11.0)
-                            .color(PZ_MUTED),
+                            .color(pz().muted),
                     );
                 }
             });
         });
 
         if !self.budget_alerts.is_empty() {
-            ui.add_space(12.0);
+            ui.add_space(pz_gap());
             pz_card_frame().show(ui, |ui| {
                 pz_section(
                     ui,
@@ -2176,7 +2676,7 @@ impl DesktopApp {
                         .unwrap_or_else(|| alert.budget_id.clone());
                     let color = health_color(alert.health);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(name).size(13.0).strong().color(PZ_TEXT));
+                        ui.label(RichText::new(name).size(13.0).strong().color(pz().text));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
                                 RichText::new(format!(
@@ -2201,14 +2701,14 @@ impl DesktopApp {
                             fmt_num(alert.limit)
                         ))
                         .size(10.5)
-                        .color(PZ_MUTED),
+                        .color(pz().muted),
                     );
                 }
             });
         }
 
         if !self.spending.is_empty() {
-            ui.add_space(12.0);
+            ui.add_space(pz_gap());
             pz_card_frame().show(ui, |ui| {
                 pz_section(ui, "Insights", "Spending by category", Some("Last 30 days"));
                 ui.add_space(6.0);
@@ -2218,19 +2718,19 @@ impl DesktopApp {
                         ui.label(
                             RichText::new(format!("{} {}", item.icon, item.name))
                                 .size(13.0)
-                                .color(PZ_TEXT),
+                                .color(pz().text),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
                                 RichText::new(format!("{:.0}%", item.percentage))
                                     .size(10.5)
-                                    .color(PZ_MUTED),
+                                    .color(pz().muted),
                             );
                             ui.label(
                                 RichText::new(fmt_num(item.amount))
                                     .size(12.0)
                                     .strong()
-                                    .color(PZ_TEXT2),
+                                    .color(pz().text2),
                             );
                         });
                     });
@@ -2243,7 +2743,7 @@ impl DesktopApp {
             });
         }
 
-        ui.add_space(12.0);
+        ui.add_space(pz_gap());
         pz_card_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -2251,7 +2751,7 @@ impl DesktopApp {
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .button(RichText::new("View all").size(11.0).color(PZ_ACCENT))
+                        .button(RichText::new("View all").size(11.0).color(pz().accent))
                         .clicked()
                     {
                         self.tab = Tab::Transactions;
@@ -2264,7 +2764,7 @@ impl DesktopApp {
                 ui.label(
                     RichText::new("No transactions yet. Add your first entry from the Ledger.")
                         .size(11.5)
-                        .color(PZ_MUTED),
+                        .color(pz().muted),
                 );
             } else {
                 for tx in self.transactions.iter().take(5) {
@@ -2281,7 +2781,7 @@ impl DesktopApp {
                                 .clone()
                                 .filter(|title| !title.is_empty())
                                 .unwrap_or_else(|| tx_type_label(tx.tx_type).to_string());
-                            ui.label(RichText::new(title).size(13.0).color(PZ_TEXT));
+                            ui.label(RichText::new(title).size(13.0).color(pz().text));
                             ui.label(
                                 RichText::new(format!(
                                     "{} · {}",
@@ -2289,7 +2789,7 @@ impl DesktopApp {
                                     format_date(tx.created_at)
                                 ))
                                 .size(10.0)
-                                .color(PZ_MUTED),
+                                .color(pz().muted),
                             );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2305,7 +2805,7 @@ impl DesktopApp {
             }
         });
 
-        ui.add_space(12.0);
+        ui.add_space(pz_gap());
         pz_card_frame().show(ui, |ui| {
             pz_section(
                 ui,
@@ -2318,7 +2818,7 @@ impl DesktopApp {
                 ui.label(
                     RichText::new("No investment positions yet.")
                         .size(11.5)
-                        .color(PZ_MUTED),
+                        .color(pz().muted),
                 );
             } else {
                 for (asset_id, position) in &snapshot.asset_positions {
@@ -2326,18 +2826,18 @@ impl DesktopApp {
                         ui.label(
                             RichText::new(asset_label(&self.assets, asset_id))
                                 .size(13.0)
-                                .color(PZ_TEXT),
+                                .color(pz().text),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
                                 RichText::new(format!("{} units", fmt_num(position.quantity)))
                                     .size(12.0)
-                                    .color(PZ_TEXT),
+                                    .color(pz().text),
                             );
                             ui.label(
                                 RichText::new(format!("cost {}", fmt_num(position.cost_basis)))
                                     .size(10.0)
-                                    .color(PZ_MUTED),
+                                    .color(pz().muted),
                             );
                         });
                     });
@@ -3315,6 +3815,97 @@ impl DesktopApp {
         ui.heading("Settings");
         ui.separator();
 
+        let mut appearance_changed = false;
+        pz_card_frame().show(ui, |ui| {
+            pz_section(
+                ui,
+                "Appearance",
+                "Theme & style",
+                Some("Same preferences as the web app"),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Theme").size(11.0).color(pz().muted));
+                for mode in [PzMode::Dark, PzMode::Light] {
+                    if ui
+                        .selectable_label(self.appearance.mode == mode, mode.label())
+                        .clicked()
+                        && self.appearance.mode != mode
+                    {
+                        self.appearance.mode = mode;
+                        appearance_changed = true;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Accent").size(11.0).color(pz().muted));
+                for preset in &PZ_ACCENT_PRESETS {
+                    let selected = self.appearance.accent_hex.eq_ignore_ascii_case(preset.hex);
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+                    ui.painter()
+                        .circle_filled(rect.center(), 9.0, parse_hex(preset.hex));
+                    if selected {
+                        ui.painter().circle_stroke(
+                            rect.center(),
+                            11.5,
+                            egui::Stroke::new(2.0_f32, pz().text),
+                        );
+                    }
+                    let response = response.on_hover_text(preset.name);
+                    if response.clicked() {
+                        self.appearance.accent_hex = preset.hex.to_string();
+                        appearance_changed = true;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Custom").size(11.0).color(pz().muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.accent_input)
+                        .desired_width(90.0)
+                        .hint_text("#RRGGBB"),
+                );
+                if ui.button("Apply").clicked() {
+                    if let Some(hex) = normalize_hex(&self.accent_input) {
+                        self.appearance.accent_hex = hex;
+                        appearance_changed = true;
+                    }
+                }
+                ui.label(
+                    RichText::new(&self.appearance.accent_hex)
+                        .size(10.5)
+                        .color(pz().accent),
+                );
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Font").size(11.0).color(pz().muted));
+                for font in [PzFont::System, PzFont::Mono, PzFont::Playful] {
+                    if ui
+                        .selectable_label(self.appearance.font == font, font.label())
+                        .clicked()
+                        && self.appearance.font != font
+                    {
+                        self.appearance.font = font;
+                        appearance_changed = true;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            if ui
+                .checkbox(&mut self.appearance.compact, "Compact mode")
+                .changed()
+            {
+                appearance_changed = true;
+            }
+        });
+        if appearance_changed {
+            self.apply_appearance(ui.ctx());
+        }
+
+        ui.add_space(8.0);
         ui.group(|ui| {
             ui.heading("Identity");
             ui.label(format!("Owner: {}", self.info_str("owner")));
@@ -3924,7 +4515,7 @@ impl DesktopApp {
         });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::from_rgb(11, 9, 18)))
+            .frame(egui::Frame::NONE.fill(pz().bg))
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.28).max(24.0));
@@ -3937,25 +4528,25 @@ impl DesktopApp {
                         RichText::new("PocketZap")
                             .size(30.0)
                             .strong()
-                            .color(Color32::from_rgb(239, 234, 247)),
+                            .color(pz().text),
                     );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Sovereign ledger & private journal")
                             .size(13.0)
-                            .color(Color32::from_rgb(185, 176, 204)),
+                            .color(pz().text2),
                     );
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(BRAND_TAGLINE)
                             .size(11.0)
-                            .color(Color32::from_rgb(125, 115, 150)),
+                            .color(pz().muted),
                     );
                     ui.add_space(22.0);
                     ui.add(
                         egui::Spinner::new()
                             .size(20.0)
-                            .color(Color32::from_rgb(139, 92, 246)),
+                            .color(pz().accent),
                     );
                 });
             });
@@ -3965,7 +4556,7 @@ impl DesktopApp {
 impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.style_applied {
-            configure_pz_style(ctx);
+            configure_pz_style(ctx, &self.appearance);
             self.style_applied = true;
         }
         if self.show_splash {
@@ -3989,6 +4580,10 @@ impl eframe::App for DesktopApp {
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
+
+fn default_appearance_path() -> Option<PathBuf> {
+    default_db_path().and_then(|path| path.parent().map(|dir| dir.join("appearance.conf")))
+}
 
 fn default_db_path() -> Option<PathBuf> {
     if cfg!(target_os = "windows") {

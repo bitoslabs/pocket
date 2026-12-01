@@ -74,16 +74,18 @@ fun PzCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = PzShapes.card
+    val compact = LocalPocketZapCompact.current
+    val elevation = if (LocalPocketZapPalette.current.dark) 14.dp else 8.dp
     CompositionLocalProvider(LocalContentColor provides PzColors.text) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .shadow(elevation = 14.dp, shape = shape)
+                .shadow(elevation = elevation, shape = shape)
                 .clip(shape)
                 .background(PzGradients.card)
                 .border(1.dp, PzColors.borderSoft, shape)
-                .padding(PocketZapSpacing.base.dp),
-            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                .padding(if (compact) 12.dp else PocketZapSpacing.base.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PocketZapSpacing.sm.dp),
             content = content,
         )
     }
@@ -96,16 +98,18 @@ fun PzHeroCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = PzShapes.hero
+    val compact = LocalPocketZapCompact.current
+    val elevation = if (LocalPocketZapPalette.current.dark) 20.dp else 12.dp
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .shadow(elevation = 20.dp, shape = shape)
+                .shadow(elevation = elevation, shape = shape)
                 .clip(shape)
                 .background(PzGradients.hero)
                 .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
-                .padding(PocketZapSpacing.lg.dp),
-            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                .padding(if (compact) 16.dp else PocketZapSpacing.lg.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PocketZapSpacing.sm.dp),
             content = content,
         )
     }
@@ -142,13 +146,14 @@ fun PzStatTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = PzShapes.tile
+    val compact = LocalPocketZapCompact.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(PzColors.surface2.copy(alpha = 0.65f))
             .border(1.dp, tint.copy(alpha = 0.18f), shape)
-            .padding(10.dp),
+            .padding(if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
@@ -189,7 +194,10 @@ fun PzQuickAction(
             .background(tint.copy(alpha = 0.12f))
             .border(1.dp, tint.copy(alpha = 0.30f), shape)
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = PocketZapSpacing.sm.dp),
+            .padding(
+                vertical = if (LocalPocketZapCompact.current) 10.dp else 12.dp,
+                horizontal = PocketZapSpacing.sm.dp,
+            ),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -262,7 +270,7 @@ fun PzBanner(message: String, isError: Boolean = false, modifier: Modifier = Mod
             .clip(PzShapes.control)
             .background(tint.copy(alpha = 0.12f))
             .border(1.dp, tint.copy(alpha = 0.32f), PzShapes.control)
-            .padding(PocketZapSpacing.md.dp),
+            .padding(if (LocalPocketZapCompact.current) 10.dp else PocketZapSpacing.md.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
@@ -359,12 +367,13 @@ fun PzEmpty(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val compact = LocalPocketZapCompact.current
     Column(
-        modifier = modifier.fillMaxWidth().padding(PocketZapSpacing.xl.dp),
+        modifier = modifier.fillMaxWidth().padding(if (compact) 16.dp else PocketZapSpacing.xl.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
-        PzIconChip(icon = icon, tint = PzColors.muted, size = 44)
+        PzIconChip(icon = icon, tint = PzColors.muted, size = if (compact) 38 else 44)
         Text(title, style = MaterialTheme.typography.titleSmall, color = PzColors.text)
         Text(
             subtitle,
@@ -425,7 +434,7 @@ fun PzPrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(if (LocalPocketZapCompact.current) 44.dp else 48.dp),
         enabled = enabled,
         shape = PzShapes.control,
         colors = ButtonDefaults.buttonColors(containerColor = PzColors.accent),
@@ -443,7 +452,7 @@ fun PzSecondaryButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.height(if (LocalPocketZapCompact.current) 44.dp else 48.dp),
         enabled = enabled,
         shape = PzShapes.control,
         border = BorderStroke(1.dp, PzColors.border),
@@ -467,7 +476,7 @@ fun PzProgressBar(
         progress = { animated },
         modifier = modifier
             .fillMaxWidth()
-            .height(8.dp)
+            .height(if (LocalPocketZapCompact.current) 6.dp else 8.dp)
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     animated,
@@ -593,6 +602,7 @@ fun txTypeLabel(type: String): String = when (type) {
     else -> type.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
+@Composable
 fun txTypeColor(type: String): Color = when (type) {
     "income", "investment_return" -> PzColors.income
     "expense" -> PzColors.expense
@@ -600,6 +610,7 @@ fun txTypeColor(type: String): Color = when (type) {
     else -> PzColors.text2
 }
 
+@Composable
 fun budgetHealthColor(health: String): Color = when (health) {
     "danger" -> PzColors.expense
     "warning" -> PzColors.zap

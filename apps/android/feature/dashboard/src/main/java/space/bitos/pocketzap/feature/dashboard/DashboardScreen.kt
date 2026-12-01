@@ -2,6 +2,7 @@ package space.bitos.pocketzap.feature.dashboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,12 +28,15 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +59,7 @@ import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AssetPosition
 import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.CategorySpending
+import space.bitos.pocketzap.core.rustbridge.CategoryTrend
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
 import space.bitos.pocketzap.core.rustbridge.PeriodTotals
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
@@ -68,6 +73,9 @@ import space.bitos.pocketzap.core.ui.PzGradients
 import space.bitos.pocketzap.core.ui.PzHeroCard
 import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzKeyValueRow
+import space.bitos.pocketzap.core.ui.LocalPocketZapCompact
+import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
+import space.bitos.pocketzap.core.ui.PzThemeMode
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzProgressBar
 import space.bitos.pocketzap.core.ui.PzQuickAction
@@ -80,8 +88,10 @@ import space.bitos.pocketzap.core.ui.formatDate
 import space.bitos.pocketzap.core.ui.txTypeColor
 import space.bitos.pocketzap.core.ui.txTypeLabel
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun DashboardScreen(
@@ -89,6 +99,7 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = viewModel(),
 ) {
     val state = viewModel.state
+    val compact = LocalPocketZapCompact.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -106,10 +117,12 @@ fun DashboardScreen(
             contentPadding = PaddingValues(
             start = PocketZapSpacing.base.dp,
             end = PocketZapSpacing.base.dp,
-            top = PocketZapSpacing.lg.dp,
-            bottom = PocketZapSpacing.xxl.dp,
+            top = if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp,
+            bottom = if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xxl.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+        verticalArrangement = Arrangement.spacedBy(
+            if (compact) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp,
+        ),
     ) {
         item { DashboardHeader(sync = state.snapshot?.sync, onRefresh = viewModel::load) }
 
@@ -140,6 +153,18 @@ fun DashboardScreen(
 
             item { QuickActions(onNavigate) }
 
+            item { WeeklySpendingCard(state.trend) }
+
+            if (state.budgetProgress.isNotEmpty()) {
+                item {
+                    BudgetGoalCard(
+                        progress = state.budgetProgress.first(),
+                        nameFor = viewModel::budgetName,
+                        onNavigate = onNavigate,
+                    )
+                }
+            }
+
             item { PeriodTotalsCard(snapshot.periodTotals) }
 
             if (state.budgetAlerts.isNotEmpty()) {
@@ -165,6 +190,12 @@ fun DashboardScreen(
 
 @Composable
 private fun DashboardHeader(sync: SyncStatus?, onRefresh: () -> Unit) {
+    val themeController = LocalPocketZapThemeController.current
+    val dark = when (themeController?.state?.mode) {
+        PzThemeMode.System -> isSystemInDarkTheme()
+        PzThemeMode.Light -> false
+        PzThemeMode.Dark, null -> true
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +232,13 @@ private fun DashboardHeader(sync: SyncStatus?, onRefresh: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date()),
+                        text = "${
+                            when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+                                in 5..11 -> "Good morning"
+                                in 12..17 -> "Good afternoon"
+                                else -> "Good evening"
+                            }
+                        } · ${SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())}",
                         style = MaterialTheme.typography.bodySmall,
                         color = PzColors.muted,
                     )
@@ -225,6 +262,19 @@ private fun DashboardHeader(sync: SyncStatus?, onRefresh: () -> Unit) {
                         )
                     }
                 }
+            }
+        }
+        if (themeController != null) {
+            IconButton(
+                onClick = {
+                    themeController.setMode(if (dark) PzThemeMode.Light else PzThemeMode.Dark)
+                },
+            ) {
+                Icon(
+                    imageVector = if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                    contentDescription = if (dark) "Switch to light mode" else "Switch to dark mode",
+                    tint = PzColors.accent,
+                )
             }
         }
         IconButton(onClick = onRefresh) {
@@ -460,6 +510,180 @@ private fun BudgetAlertsCard(alerts: List<BudgetProgress>, nameFor: (String) -> 
     }
 }
 
+private data class WeeklyBar(val day: Long, val label: String, val value: Double)
+
+@Composable
+private fun WeeklySpendingCard(trend: CategoryTrend?) {
+    val today = System.currentTimeMillis() / 86_400_000L
+    val values = trend?.dailySpending ?: emptyMap()
+    val formatter = SimpleDateFormat("EEE", Locale.getDefault()).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    val bars = (0 until 7).map { index ->
+        val day = today - 6 + index
+        WeeklyBar(
+            day = day,
+            label = formatter.format(Date(day * 86_400_000L)),
+            value = values[day.toString()] ?: 0.0,
+        )
+    }
+    val maxValue = bars.maxOfOrNull { it.value }?.coerceAtLeast(1.0) ?: 1.0
+    val total = bars.sumOf { it.value }
+    val trendKey = trend?.trend ?: "stable"
+    val trendTint = when (trendKey) {
+        "increasing" -> PzColors.expense
+        "decreasing" -> PzColors.income
+        else -> PzColors.muted
+    }
+    val trendLabel = when (trendKey) {
+        "increasing" -> "Rising"
+        "decreasing" -> "Falling"
+        else -> "Stable"
+    }
+
+    PzCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            PzSectionTitle(
+                title = "Weekly spending",
+                eyebrow = "Analytics",
+                subtitle = "Last 7 days · ${formatAmount(total)}",
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                trendLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = trendTint,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(trendTint.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+
+        if (total <= 0.0) {
+            Text(
+                "No spending in the last 7 days.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(108.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                bars.forEach { bar ->
+                    val fraction = (bar.value / maxValue).toFloat()
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.58f)
+                                .height((84.0 * fraction).coerceAtLeast(4.0).dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(PzGradients.accent),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            bar.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Daily avg ${formatAmount(trend?.dailyAverage ?: 0.0)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+                Text(
+                    "${trend?.transactionCount ?: 0} expenses",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetGoalCard(
+    progress: BudgetProgress,
+    nameFor: (String) -> String,
+    onNavigate: (String) -> Unit,
+) {
+    val tint = budgetHealthColor(progress.health)
+    PzCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.base.dp),
+        ) {
+            Box(modifier = Modifier.size(74.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { (progress.percentage / 100.0).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxSize(),
+                    color = tint,
+                    trackColor = PzColors.surface3,
+                    strokeWidth = 9.dp,
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "${progress.percentage.toInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tint,
+                    )
+                    Text(
+                        "used",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "GOAL",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp,
+                    color = PzColors.accent,
+                )
+                Text(
+                    nameFor(progress.budgetId),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = PzColors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${formatAmount(progress.spent)} of ${formatAmount(progress.limit)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.text2,
+                )
+                TextButton(onClick = { onNavigate("budgets") }) {
+                    Text(
+                        "View budgets",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PzColors.accent,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SpendingCard(spending: List<CategorySpending>) {
     PzCard {
@@ -561,7 +785,9 @@ private fun RecentActivityCard(
 private fun TransactionRow(tx: Transaction) {
     val tint = txTypeColor(tx.type)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(
+            vertical = if (LocalPocketZapCompact.current) 2.dp else 4.dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -677,6 +903,7 @@ private fun AssetRow(assetId: String, position: AssetPosition, nameFor: (String)
     }
 }
 
+@Composable
 private fun categoryColor(hex: String): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(PzColors.accent)
 

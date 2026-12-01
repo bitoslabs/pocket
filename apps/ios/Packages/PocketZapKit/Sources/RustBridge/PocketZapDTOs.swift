@@ -310,6 +310,16 @@ public struct TransactionStatsDTO: Codable, Sendable, Hashable {
     public var expenseCount: Int
 }
 
+public struct CategoryTrendDTO: Codable, Sendable, Hashable {
+    public var categoryId: String
+    public var total: Double
+    public var average: Double
+    public var transactionCount: Int
+    public var dailyAverage: Double
+    public var trend: String
+    public var dailySpending: [String: Double]
+}
+
 public struct CategorySpendingDTO: Codable, Sendable, Identifiable, Hashable {
     public var categoryId: String
     public var name: String

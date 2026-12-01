@@ -17,6 +17,7 @@ private enum AppTab: Hashable {
     case settings
 }
 
+@MainActor
 public struct PocketZapRootView: View {
     private let model: AppModel
     private let vault: any SecretKeyVault
@@ -28,6 +29,7 @@ public struct PocketZapRootView: View {
     @State private var didRunUnlock = false
     @State private var selectedTab: AppTab = .dashboard
     @State private var pendingIntent: PocketZapIntent?
+    @StateObject private var theme = PocketZapThemeStore()
 
     public init(
         model: AppModel,
@@ -68,8 +70,11 @@ public struct PocketZapRootView: View {
                     .transition(.opacity)
             }
         }
-        .preferredColorScheme(.dark)
-        .tint(PocketZapColors.accent)
+        .preferredColorScheme(theme.colorScheme)
+        .tint(theme.accent)
+        .fontDesign(theme.fontDesign)
+        .environmentObject(theme)
+        .environment(\.pocketZapCompact, theme.compact)
         .sheet(
             isPresented: Binding(
                 get: { showLogin && !isBooting },
@@ -98,6 +103,7 @@ public struct PocketZapRootView: View {
                     model: model,
                     onOpenLedger: { selectedTab = .ledger },
                     onOpenSettings: { selectedTab = .settings },
+                    onOpenBudgets: { selectedTab = .budgets },
                     onAddExpense: {
                         pendingIntent = .newExpense
                         selectedTab = .ledger
@@ -147,12 +153,21 @@ public struct PocketZapRootView: View {
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(AppTab.settings)
         }
-        .tint(PocketZapColors.accent)
-        .pocketZapTabBarChrome()
+        .tint(theme.accent)
+        .pocketZapTabBarChrome(scheme: theme.colorScheme)
+        .id(theme.accentHex)
     }
 
     private var accountMenu: some View {
         Menu {
+            Button {
+                theme.mode = theme.mode == .dark ? .light : .dark
+            } label: {
+                Label(
+                    theme.mode == .dark ? "Light mode" : "Dark mode",
+                    systemImage: theme.mode == .dark ? "sun.max.fill" : "moon.fill"
+                )
+            }
             if model.authenticated {
                 Label(model.npub?.prefix(18).description ?? model.owner, systemImage: "person.crop.circle.badge.checkmark")
                 Button {
@@ -205,12 +220,12 @@ public struct PocketZapRootView: View {
 
 private extension View {
     @ViewBuilder
-    func pocketZapTabBarChrome() -> some View {
+    func pocketZapTabBarChrome(scheme: ColorScheme?) -> some View {
         #if os(iOS)
         self
             .toolbarBackground(PocketZapColors.surface, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.dark, for: .tabBar)
+            .toolbarColorScheme(scheme, for: .tabBar)
         #else
         self
         #endif

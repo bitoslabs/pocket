@@ -4,9 +4,11 @@ import CoreUI
 import RustBridge
 
 public struct DashboardView: View {
+    @Environment(\.pocketZapCompact) private var compact
     private let model: AppModel
     private let onOpenLedger: () -> Void
     private let onOpenSettings: () -> Void
+    private let onOpenBudgets: () -> Void
     private let onAddExpense: () -> Void
     private let onAddIncome: () -> Void
     private let onWriteJournal: () -> Void
@@ -15,6 +17,7 @@ public struct DashboardView: View {
         model: AppModel,
         onOpenLedger: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {},
+        onOpenBudgets: @escaping () -> Void = {},
         onAddExpense: @escaping () -> Void = {},
         onAddIncome: @escaping () -> Void = {},
         onWriteJournal: @escaping () -> Void = {}
@@ -22,6 +25,7 @@ public struct DashboardView: View {
         self.model = model
         self.onOpenLedger = onOpenLedger
         self.onOpenSettings = onOpenSettings
+        self.onOpenBudgets = onOpenBudgets
         self.onAddExpense = onAddExpense
         self.onAddIncome = onAddIncome
         self.onWriteJournal = onWriteJournal
@@ -29,7 +33,7 @@ public struct DashboardView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.base) {
+            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.sm : PocketZapSpacing.base) {
                 header
 
                 if !model.isAvailable {
@@ -45,6 +49,8 @@ public struct DashboardView: View {
 
                 balanceHero
                 quickActions
+                weeklySpendingCard
+                budgetGoalCard
                 totalsCard
 
                 if !model.budgetAlerts.isEmpty {
@@ -67,7 +73,7 @@ public struct DashboardView: View {
                     .padding(.vertical, PocketZapSpacing.sm)
                 }
             }
-            .padding(PocketZapSpacing.base)
+            .padding(compact ? PocketZapSpacing.md : PocketZapSpacing.base)
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -121,7 +127,7 @@ public struct DashboardView: View {
                 Text("PocketZap")
                     .font(.title2.bold())
                     .foregroundStyle(PocketZapColors.text)
-                Text(model.authenticated ? shortIdentity : "Local guest workspace")
+                Text("\(greeting), \(model.authenticated ? shortIdentity : "guest")")
                     .font(.caption)
                     .foregroundStyle(PocketZapColors.muted)
                     .lineLimit(1)
@@ -247,6 +253,165 @@ public struct DashboardView: View {
                 tint: PocketZapColors.zap,
                 action: onWriteJournal
             )
+        }
+    }
+
+    // MARK: - Weekly analytics
+
+    private var greeting: String {
+        let hour = Calendar.current.component(.hour, from: Date())
+        switch hour {
+        case 5..<12: return "Good morning"
+        case 12..<18: return "Good afternoon"
+        default: return "Good evening"
+        }
+    }
+
+    private struct SpendingBar: Identifiable {
+        let id: Int64
+        let label: String
+        let value: Double
+    }
+
+    private var weeklyBars: [SpendingBar] {
+        let today = Int64(floor(Date().timeIntervalSince1970 / 86_400))
+        let values = model.spendingTrend?.dailySpending ?? [:]
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE"
+        return (0..<7).map { index in
+            let day = today - 6 + Int64(index)
+            let date = Date(timeIntervalSince1970: TimeInterval(day * 86_400))
+            return SpendingBar(
+                id: day,
+                label: formatter.string(from: date),
+                value: values[String(day)] ?? 0
+            )
+        }
+    }
+
+    private var weeklySpendingCard: some View {
+        let bars = weeklyBars
+        let maxValue = max(bars.map(\.value).max() ?? 0, 1)
+        let total = bars.reduce(0) { $0 + $1.value }
+        let trend = model.spendingTrend?.trend ?? "stable"
+        return PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+                HStack(alignment: .top) {
+                    PocketZapSectionHeader(
+                        "Weekly spending",
+                        subtitle: "Last 7 days · \(PocketZapFormat.amount(total, currency: model.primaryCurrency))",
+                        eyebrow: "Analytics"
+                    )
+                    Spacer(minLength: PocketZapSpacing.sm)
+                    PocketZapBadge(trendTitle(trend), tint: trendColor(trend))
+                }
+
+                if total <= 0 {
+                    Text("No spending in the last 7 days.")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                } else {
+                    HStack(alignment: .bottom, spacing: PocketZapSpacing.sm) {
+                        ForEach(bars) { bar in
+                            VStack(spacing: 6) {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: bar.value >= maxValue
+                                                ? [PocketZapColors.accent, PocketZapColors.accent.opacity(0.55)]
+                                                : [PocketZapColors.accent.opacity(0.55), PocketZapColors.accent.opacity(0.20)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .frame(height: max(4, 84 * (bar.value / maxValue)))
+                                Text(bar.label)
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(PocketZapColors.muted)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: 108, alignment: .bottom)
+
+                    HStack {
+                        Text("Daily avg \(PocketZapFormat.amount(model.spendingTrend?.dailyAverage ?? 0, currency: model.primaryCurrency))")
+                        Spacer()
+                        Text("\(model.spendingTrend?.transactionCount ?? 0) expenses")
+                    }
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Weekly spending chart")
+    }
+
+    @ViewBuilder
+    private var budgetGoalCard: some View {
+        if let progress = model.budgetProgress.first {
+            let budget = model.budgets.first(where: { $0.id == progress.budgetId })
+            let fraction = min(max(progress.percentage / 100, 0), 1)
+            let tint = healthColor(progress)
+            PocketZapCard {
+                HStack(spacing: PocketZapSpacing.md) {
+                    ZStack {
+                        Circle()
+                            .stroke(PocketZapColors.surface3, lineWidth: 9)
+                        Circle()
+                            .trim(from: 0, to: fraction)
+                            .stroke(tint, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        VStack(spacing: 0) {
+                            Text("\(Int(progress.percentage.rounded()))%")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .foregroundStyle(tint)
+                            Text("used")
+                                .font(.system(size: 8, weight: .medium))
+                                .foregroundStyle(PocketZapColors.muted)
+                        }
+                    }
+                    .frame(width: 74, height: 74)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("GOAL")
+                            .font(.caption2.weight(.bold))
+                            .tracking(0.9)
+                            .foregroundStyle(PocketZapColors.accent)
+                        Text(budget?.name ?? "Budget goal")
+                            .font(.headline)
+                            .foregroundStyle(PocketZapColors.text)
+                            .lineLimit(1)
+                        Text("\(PocketZapFormat.number(progress.spent, decimals: 0)) of \(PocketZapFormat.number(progress.limit, decimals: 0)) \(model.primaryCurrency)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(PocketZapColors.text2)
+                        Button("View budgets", action: onOpenBudgets)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.accent)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private func trendTitle(_ trend: String) -> String {
+        switch trend {
+        case "increasing": return "Rising"
+        case "decreasing": return "Falling"
+        default: return "Stable"
+        }
+    }
+
+    private func trendColor(_ trend: String) -> Color {
+        switch trend {
+        case "increasing": return PocketZapColors.expense
+        case "decreasing": return PocketZapColors.income
+        default: return PocketZapColors.muted
         }
     }
 
@@ -393,7 +558,7 @@ public struct DashboardView: View {
                     .foregroundStyle(PocketZapColors.muted)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, compact ? 1 : 2)
     }
 
     // MARK: - Spending

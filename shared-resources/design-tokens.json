@@ -40,5 +40,20 @@
     "mono": "JetBrains Mono",
     "lao": "Chanthavong",
     "pixel": "Rainy Hearts"
+  },
+  "colorsLight": {
+    "bg": "#F5F3FB",
+    "surface": "#FFFFFF",
+    "surface2": "#F1ECFA",
+    "surface3": "#E6DDF5",
+    "border": "#D9D0EC",
+    "borderSoft": "#E8E1F5",
+    "text": "#1B1630",
+    "text2": "#4B4265",
+    "muted": "#857C9E",
+    "accent": "#8B5CF6",
+    "zap": "#F59E0B",
+    "income": "#22C55E",
+    "expense": "#EF4444"
   }
 }

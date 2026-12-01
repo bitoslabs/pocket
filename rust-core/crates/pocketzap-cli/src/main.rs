@@ -61,6 +61,10 @@ const TOOLS: &[(&str, &str)] = &[
         "transactions.categoryTrends",
         "Daily spending trend for a category.",
     ),
+    (
+        "transactions.spendingTrend",
+        "Daily spending trend across every category.",
+    ),
     ("journal.list", "List/filter private journal entries."),
     ("journal.upsert", "Create or update a journal entry."),
     ("journal.delete", "Delete a journal entry."),

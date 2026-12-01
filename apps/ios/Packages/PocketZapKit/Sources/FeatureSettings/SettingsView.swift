@@ -45,32 +45,87 @@ public struct SettingsView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.base) {
-                Text("Settings")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(PocketZapColors.text)
+                VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.base) {
+                    if !model.isAvailable {
+                        PocketZapUnavailableBanner()
+                    }
+                    if let error = model.errorMessage {
+                        PocketZapErrorBanner(message: error) { model.clearError() }
+                    }
 
-                if !model.isAvailable {
-                    PocketZapUnavailableBanner()
-                }
-                if let error = model.errorMessage {
-                    PocketZapErrorBanner(message: error) { model.clearError() }
-                }
+                    profileCard
 
-                accountCard
-                securityCard
-                relaysCard
-                categoriesCard
-                priceCard
-                syncCard
-                backupCard
-                preferencesCard
+                    settingsGroup("Preferences") {
+                        settingsRow(
+                            icon: "paintpalette.fill",
+                            title: "Appearance",
+                            subtitle: "Theme: \(theme.mode.title) · \(theme.accentHex)"
+                        ) {
+                            detail("Appearance") { preferencesCard }
+                        }
+                        rowDivider
+                        settingsRow(
+                            icon: "person.crop.circle.fill",
+                            title: "Identity & security",
+                            subtitle: model.authenticated ? "Signed in with Nostr" : "Guest workspace"
+                        ) {
+                            detail("Identity & security") {
+                                accountCard
+                                securityCard
+                            }
+                        }
+                    }
+
+                    settingsGroup("Network") {
+                        settingsRow(
+                            icon: "wifi",
+                            title: "Relays",
+                            subtitle: "\(model.relays.count) relay\(model.relays.count == 1 ? "" : "s")"
+                        ) {
+                            detail("Relays") { relaysCard }
+                        }
+                        rowDivider
+                        settingsRow(
+                            icon: "dollarsign.circle.fill",
+                            title: "BTC price",
+                            subtitle: "Cached quotes in \(priceCurrency)"
+                        ) {
+                            detail("BTC price") { priceCard }
+                        }
+                        rowDivider
+                        settingsRow(
+                            icon: "arrow.triangle.2.circlepath",
+                            title: "Sync",
+                            subtitle: model.syncStatus?.status?.capitalized ?? "Not synced"
+                        ) {
+                            detail("Sync") { syncCard }
+                        }
+                    }
+
+                    settingsGroup("Data") {
+                        settingsRow(
+                            icon: "tag.fill",
+                            title: "Categories",
+                            subtitle: "\(model.categories.count) labels"
+                        ) {
+                            detail("Categories") { categoriesCard }
+                        }
+                        rowDivider
+                        settingsRow(
+                            icon: "externaldrive.badge.icloud",
+                            title: "Encrypted backup",
+                            subtitle: "NIP-04 export and restore"
+                        ) {
+                            detail("Encrypted backup") { backupCard }
+                        }
+                    }
+                }
+                .padding(PocketZapSpacing.base)
+                .frame(maxWidth: 900, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(PocketZapSpacing.base)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
         .background(PocketZapColors.bg)
+        .navigationTitle("Settings")
         .task { await model.bootstrap() }
         .onAppear { accentDraft = theme.accentHex }
         .alert("Save your nsec", isPresented: Binding(
@@ -103,6 +158,143 @@ public struct SettingsView: View {
         }
     }
 
+    private var rowDivider: some View {
+        Divider().overlay(PocketZapColors.borderSoft)
+    }
+
+    private var profileCard: some View {
+        NavigationLink {
+            detail("Identity & security") {
+                accountCard
+                securityCard
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(theme.accent.opacity(0.14))
+                    .frame(width: 48, height: 48)
+                    .overlay(
+                        Text(String((model.npub ?? model.owner).prefix(1)).uppercased())
+                            .font(.headline.bold())
+                            .foregroundStyle(theme.accent)
+                    )
+                    .overlay(Circle().strokeBorder(theme.accent.opacity(0.35), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(model.authenticated ? "Signed in" : "Guest workspace")
+                        .font(.headline)
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(shortKey(model.npub ?? model.owner))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                PocketZapBadge(
+                    model.authenticated ? "Nostr" : "Local",
+                    tint: model.authenticated ? PocketZapColors.income : PocketZapColors.muted
+                )
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            .padding(16)
+            .background(PocketZapColors.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingsGroup<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased())
+                .font(.caption2.bold())
+                .tracking(0.8)
+                .foregroundStyle(PocketZapColors.muted)
+                .padding(.leading, 4)
+            VStack(spacing: 0) { content() }
+                .background(PocketZapColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                )
+        }
+    }
+
+    private func settingsRow<Destination: View>(
+        icon: String,
+        title: String,
+        subtitle: String,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(theme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(theme.accent.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func detail<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.base) {
+                if !model.isAvailable {
+                    PocketZapUnavailableBanner()
+                }
+                if let error = model.errorMessage {
+                    PocketZapErrorBanner(message: error) { model.clearError() }
+                }
+                content()
+            }
+            .padding(PocketZapSpacing.base)
+            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(PocketZapColors.bg)
+        .navigationTitle(title)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func shortKey(_ value: String) -> String {
+        guard value.count > 20 else { return value }
+        return "\(value.prefix(10))…\(value.suffix(6))"
+    }
+
     // MARK: - Account
 
     private var accountCard: some View {
@@ -115,6 +307,8 @@ public struct SettingsView: View {
                     Text(model.npub ?? model.owner)
                         .font(.caption.monospaced())
                         .foregroundStyle(PocketZapColors.text2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .textSelection(.enabled)
                 }
                 Spacer()
@@ -560,6 +754,21 @@ public struct SettingsView: View {
 
     private var preferencesCard: some View {
         SettingsCard(title: "Appearance") {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    theme.mode = .light
+                    theme.accentHex = PocketZapAccents.defaultHex
+                    theme.font = .system
+                    theme.compact = false
+                }
+            } label: {
+                Label("Use reference look · Light + Emerald", systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(theme.accent)
+
             Text("Theme")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(PocketZapColors.muted)

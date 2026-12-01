@@ -88,6 +88,19 @@ class PocketZapThemeController(context: Context) {
     var state by mutableStateOf(load())
         private set
 
+    init {
+        migrateLegacyDefaults()
+    }
+
+    private fun migrateLegacyDefaults() {
+        if (prefs.getInt("app_appearance_version", 0) >= 2) return
+        if (state.mode == PzThemeMode.Dark && state.accentHex.equals("#8B5CF6", ignoreCase = true)) {
+            state = state.copy(mode = PzThemeMode.Light, accentHex = PzAccents.DEFAULT_HEX)
+            persist()
+        }
+        prefs.edit().putInt("app_appearance_version", 2).apply()
+    }
+
     fun setMode(mode: PzThemeMode) {
         state = state.copy(mode = mode)
         persist()

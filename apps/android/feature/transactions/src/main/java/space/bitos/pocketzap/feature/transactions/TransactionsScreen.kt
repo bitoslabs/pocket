@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,18 +21,29 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,10 +52,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.text.format.DateFormat
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AdjustmentDirections
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
@@ -79,6 +95,14 @@ fun TransactionsScreen(
     var showLedgerSetup by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Transaction?>(null) }
     val visible = viewModel.visibleTransactions()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.message) {
+        state.message?.let { message ->
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+            viewModel.clearMessage()
+        }
+    }
 
     LaunchedEffect(openCreate) {
         if (openCreate) {
@@ -90,17 +114,7 @@ fun TransactionsScreen(
 
     Scaffold(
         containerColor = PzColors.bg,
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    editing = null
-                    showEditor = true
-                },
-                containerColor = PzColors.accent,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add transaction", tint = PzColors.text)
-            }
-        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -108,7 +122,7 @@ fun TransactionsScreen(
                 start = PocketZapSpacing.base.dp,
                 end = PocketZapSpacing.base.dp,
                 top = PocketZapSpacing.lg.dp,
-                bottom = 96.dp,
+                bottom = 28.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
@@ -126,7 +140,7 @@ fun TransactionsScreen(
                             color = PzColors.text,
                         )
                         Text(
-                            "${visible.size} transactions",
+                            "${visible.size} transaction${if (visible.size == 1) "" else "s"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = PzColors.muted,
                         )
@@ -150,23 +164,6 @@ fun TransactionsScreen(
                     PzBanner(message = message, isError = true)
                 }
             }
-            state.message?.let { message ->
-                item {
-                    PzCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(message, style = MaterialTheme.typography.bodySmall, color = PzColors.income)
-                            TextButton(onClick = viewModel::clearMessage) {
-                                Text("Dismiss", color = PzColors.accent)
-                            }
-                        }
-                    }
-                }
-            }
-
             item {
                 PzField(
                     value = state.query,
@@ -193,6 +190,7 @@ fun TransactionsScreen(
                                 label = { Text(txTypeLabel(type)) },
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                     }
                     if (state.categories.isNotEmpty()) {
                         val categoryOptions = listOf("" to "All categories") +
@@ -237,7 +235,7 @@ fun TransactionsScreen(
     }
 
     if (showEditor) {
-        TransactionEditorDialog(
+        TransactionEditorSheet(
             initial = editing,
             accounts = state.accounts,
             assets = state.assets,
@@ -338,8 +336,9 @@ private fun signFor(tx: Transaction): String = when (tx.type) {
     else -> ""
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TransactionEditorDialog(
+private fun TransactionEditorSheet(
     initial: Transaction?,
     accounts: List<LedgerAccount>,
     assets: List<InvestmentAsset>,
@@ -369,6 +368,11 @@ private fun TransactionEditorDialog(
     var direction by remember(initial?.id) {
         mutableStateOf(initial?.direction ?: AdjustmentDirections.IN)
     }
+    var dateMillis by remember(initial?.id) {
+        mutableStateOf(initial?.createdAt ?: System.currentTimeMillis())
+    }
+    var showDatePicker by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val typeOptions = TxTypes.all.map { it to txTypeLabel(it) }
     val accountOptions = accounts.map { it.id to "${it.name} (${it.currency})" }
@@ -378,140 +382,254 @@ private fun TransactionEditorDialog(
         it to it.replaceFirstChar { c -> c.uppercase() }
     }
 
-    AlertDialog(
+    val parsedAmount = amount.toDoubleOrNull() ?: 0.0
+    val transferInvalid = type == TxTypes.TRANSFER &&
+        (fromAccountId.isBlank() || toAccountId.isBlank() || fromAccountId == toAccountId)
+    val canSave = parsedAmount > 0.0 &&
+        (type == TxTypes.TRANSFER || accountId.isNotBlank()) &&
+        !transferInvalid &&
+        (type != TxTypes.INVESTMENT && type != TxTypes.INVESTMENT_RETURN || assets.isNotEmpty()) &&
+        accounts.isNotEmpty()
+    val selectedAccount = accounts.firstOrNull {
+        it.id == if (type == TxTypes.TRANSFER) fromAccountId else accountId
+    }
+    val currency = selectedAccount?.currency ?: initial?.unit ?: "SATS"
+
+    fun save() {
+        val now = System.currentTimeMillis()
+        val unit = selectedAccount?.currency ?: initial?.unit ?: "SATS"
+        onSave(
+            Transaction(
+                id = initial?.id ?: newRecordId("tx"),
+                owner = initial?.owner ?: "",
+                type = type,
+                amount = parsedAmount,
+                unit = unit,
+                description = description.takeIf { it.isNotBlank() },
+                category = categoryId.takeIf {
+                    it.isNotBlank() && (type == TxTypes.INCOME || type == TxTypes.EXPENSE)
+                },
+                direction = direction.takeIf { type == TxTypes.ADJUSTMENT },
+                accountId = accountId.takeIf { type != TxTypes.TRANSFER }?.ifBlank { null },
+                fromAccountId = fromAccountId.takeIf { type == TxTypes.TRANSFER }?.ifBlank { null },
+                toAccountId = toAccountId.takeIf { type == TxTypes.TRANSFER }?.ifBlank { null },
+                assetId = assetId.takeIf {
+                    it.isNotBlank() &&
+                        (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN)
+                },
+                assetQuantity = quantity.toDoubleOrNull(),
+                isManual = true,
+                createdAt = dateMillis,
+                updatedAt = now,
+            ),
+        )
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add transaction" else "Edit transaction") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        scrimColor = Color.Black.copy(alpha = 0.45f),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                PzDropdown(
-                    label = "Type",
-                    options = typeOptions,
-                    selectedId = type,
-                    onSelect = { type = it },
-                )
-                PzField(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    label = "Amount",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                if (type == TxTypes.TRANSFER) {
-                    PzDropdown(
-                        label = "From account",
-                        options = accountOptions,
-                        selectedId = fromAccountId,
-                        onSelect = { fromAccountId = it },
-                    )
-                    PzDropdown(
-                        label = "To account",
-                        options = accountOptions,
-                        selectedId = toAccountId,
-                        onSelect = { toAccountId = it },
-                    )
-                } else {
-                    PzDropdown(
-                        label = "Account",
-                        options = accountOptions,
-                        selectedId = accountId,
-                        onSelect = { accountId = it },
-                    )
-                }
-                if (type == TxTypes.INCOME || type == TxTypes.EXPENSE) {
-                    PzDropdown(
-                        label = "Category",
-                        options = categoryOptions,
-                        selectedId = categoryId,
-                        onSelect = { categoryId = it },
-                    )
-                }
-                if (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN) {
-                    PzDropdown(
-                        label = "Asset",
-                        options = assetOptions,
-                        selectedId = assetId,
-                        onSelect = { assetId = it },
-                    )
-                    PzField(
-                        value = quantity,
-                        onValueChange = { quantity = it },
-                        label = "Asset quantity (optional)",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
-                }
-                if (type == TxTypes.ADJUSTMENT) {
-                    PzDropdown(
-                        label = "Direction",
-                        options = directionOptions,
-                        selectedId = direction,
-                        onSelect = { direction = it },
-                    )
-                }
-                PzField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = "Description",
-                    singleLine = false,
-                    minLines = 2,
-                )
-                if (accounts.isEmpty()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Create an account from Accounts & assets before saving.",
+                        if (initial == null) "Add transaction" else "Edit transaction",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Record spending, income, transfers or investments.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = PzColors.zap,
+                        color = PzColors.muted,
                     )
                 }
-                if ((type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN) && assets.isEmpty()) {
-                    Text(
-                        "Create an asset from Accounts & assets before saving an investment.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = PzColors.zap,
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                typeOptions.forEach { (value, label) ->
+                    FilterChip(
+                        selected = type == value,
+                        onClick = {
+                            type = value
+                            if (value == TxTypes.TRANSFER) {
+                                fromAccountId = fromAccountId.ifBlank { accounts.firstOrNull()?.id ?: "" }
+                                toAccountId = toAccountId.ifBlank {
+                                    accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id ?: ""
+                                }
+                            }
+                        },
+                        label = { Text(label) },
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val now = System.currentTimeMillis()
-                val selectedAccount = accounts.firstOrNull {
-                    it.id == if (type == TxTypes.TRANSFER) fromAccountId else accountId
-                }
-                val unit = selectedAccount?.currency ?: initial?.unit ?: "SATS"
-                onSave(
-                    Transaction(
-                        id = initial?.id ?: newRecordId("tx"),
-                        owner = initial?.owner ?: "",
-                        type = type,
-                        amount = amount.toDoubleOrNull() ?: 0.0,
-                        unit = unit,
-                        description = description.takeIf { it.isNotBlank() },
-                        category = categoryId.takeIf {
-                            it.isNotBlank() && (type == TxTypes.INCOME || type == TxTypes.EXPENSE)
-                        },
-                        direction = direction.takeIf { type == TxTypes.ADJUSTMENT },
-                        accountId = accountId.takeIf { type != TxTypes.TRANSFER }?.ifBlank { null },
-                        fromAccountId = fromAccountId.takeIf { type == TxTypes.TRANSFER }?.ifBlank { null },
-                        toAccountId = toAccountId.takeIf { type == TxTypes.TRANSFER }?.ifBlank { null },
-                        assetId = assetId.takeIf {
-                            it.isNotBlank() &&
-                                (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN)
-                        },
-                        assetQuantity = quantity.toDoubleOrNull(),
-                        isManual = true,
-                        createdAt = initial?.createdAt ?: now,
-                        updatedAt = now,
-                    ),
+
+            PzField(
+                value = amount,
+                onValueChange = { raw ->
+                    amount = raw.filter { it.isDigit() || it == '.' || it == '-' }
+                        .let { if (it.count { c -> c == '.' } <= 1) it else it.dropLast(1) }
+                },
+                label = "Amount",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            Text(
+                "Entered in $currency",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+
+            if (type == TxTypes.TRANSFER) {
+                PzDropdown(
+                    label = "From account",
+                    options = accountOptions,
+                    selectedId = fromAccountId,
+                    onSelect = { fromAccountId = it },
                 )
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
+                PzDropdown(
+                    label = "To account",
+                    options = accountOptions,
+                    selectedId = toAccountId,
+                    onSelect = { toAccountId = it },
+                )
+                if (transferInvalid && accounts.isNotEmpty()) {
+                    Text(
+                        "Choose two different accounts for the transfer.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.expense,
+                    )
+                }
+            } else {
+                PzDropdown(
+                    label = "Account",
+                    options = accountOptions,
+                    selectedId = accountId,
+                    onSelect = { accountId = it },
+                )
+            }
+
+            if (type == TxTypes.INCOME || type == TxTypes.EXPENSE) {
+                PzDropdown(
+                    label = "Category",
+                    options = categoryOptions,
+                    selectedId = categoryId,
+                    onSelect = { categoryId = it },
+                )
+            }
+            if (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN) {
+                PzDropdown(
+                    label = "Asset",
+                    options = assetOptions,
+                    selectedId = assetId,
+                    onSelect = { assetId = it },
+                )
+                PzField(
+                    value = quantity,
+                    onValueChange = { quantity = it },
+                    label = "Asset quantity (optional)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+            if (type == TxTypes.ADJUSTMENT) {
+                PzDropdown(
+                    label = "Direction",
+                    options = directionOptions,
+                    selectedId = direction,
+                    onSelect = { direction = it },
+                )
+            }
+
+            OutlinedButton(
+                onClick = { showDatePicker = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    Icons.Filled.CalendarToday,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(DateFormat.format("MMM d, yyyy", dateMillis).toString())
+            }
+
+            PzField(
+                value = description,
+                onValueChange = { description = it },
+                label = "Description",
+                singleLine = false,
+                minLines = 2,
+            )
+
+            if (accounts.isEmpty()) {
+                Text(
+                    "Create an account from Accounts & assets before saving.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.zap,
+                )
+            }
+            if ((type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN) && assets.isEmpty()) {
+                Text(
+                    "Create an asset from Accounts & assets before saving an investment.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.zap,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PzSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                PzPrimaryButton(
+                    text = "Save",
+                    onClick = { save() },
+                    modifier = Modifier.weight(1f),
+                    enabled = canSave,
+                )
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { dateMillis = it }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }
 
 @Composable

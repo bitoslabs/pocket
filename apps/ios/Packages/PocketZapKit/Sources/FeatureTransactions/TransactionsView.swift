@@ -538,6 +538,10 @@ struct TransactionEditorView: View {
                 }
             }
             .onAppear(perform: applyDefaults)
+            #if os(iOS)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+            #endif
         }
     }
 

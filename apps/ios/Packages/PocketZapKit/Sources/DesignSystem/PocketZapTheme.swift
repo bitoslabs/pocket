@@ -155,6 +155,17 @@ public final class PocketZapThemeStore: ObservableObject {
         let storedFont = defaults.string(forKey: "app_font") ?? PocketZapFontStyle.system.rawValue
         self.font = PocketZapFontStyle(rawValue: storedFont) ?? .system
         self.compact = defaults.bool(forKey: "app_compact")
+
+        if defaults.integer(forKey: "app_appearance_version") < 2 {
+            if self.mode == .dark && self.accentHex.caseInsensitiveCompare("#8B5CF6") == .orderedSame {
+                self.mode = .light
+                self.accentHex = PocketZapAccents.defaultHex
+                defaults.set(self.mode.rawValue, forKey: "app_theme")
+                defaults.set(self.accentHex, forKey: "app_accent")
+            }
+            defaults.set(2, forKey: "app_appearance_version")
+        }
+
         PocketZapAccentRuntime.hex = self.accentHex
     }
 

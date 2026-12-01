@@ -24,9 +24,12 @@ import { modal } from '../components/modal.js';
 import { lock } from '../components/lock.js';
 import {
   ACCENT_PRESETS,
+  FONT_PRESETS,
   getAccent,
+  getFont,
   getTheme,
   setAccent,
+  setFont,
   setTheme,
 } from '../core/theme.js';
 import { Icons } from '../utils/icons.js';
@@ -147,6 +150,7 @@ export class ProfilePage extends Component {
     const sync = store.get('sync') || {};
     const themeMode = getTheme();
     const accent = getAccent();
+    const fontId = getFont();
     const streak = this._streak(entries);
     const relays = store.get('relays')?.connected || [];
     const price = store.get('price') || {
@@ -167,7 +171,7 @@ export class ProfilePage extends Component {
       div({ class: 'view-title' }, t('profile.title')),
       this._heroCard({ name, npub, picture, nip05, lud16, bio, entries, streak, tin, tout }),
       topCat ? this._topCatCard(topCat) : null,
-      this._appearanceCard(themeMode, accent),
+      this._appearanceCard(themeMode, accent, fontId),
       this._languageCard(),
       this._manageCard(),
       this._moneyRateCard(price),
@@ -212,7 +216,7 @@ export class ProfilePage extends Component {
         div(
           {
             class: 'avatar',
-            style: 'background:linear-gradient(135deg,var(--accent),var(--accent-deep))',
+            style: 'background:var(--accent)',
           },
           span({ class: 'avatar-initial' }, (name[0] || '?').toUpperCase()),
           picture
@@ -293,7 +297,10 @@ export class ProfilePage extends Component {
     );
   }
 
-  _appearanceCard(themeMode, accent) {
+  _appearanceCard(themeMode, accent, fontId) {
+    const activeFont = FONT_PRESETS.find((f) => f.id === fontId) || FONT_PRESETS[0];
+    const activeFontLabel = activeFont.labelKey ? t(activeFont.labelKey) : activeFont.name;
+
     return div(
       { class: 'card' },
       div({ class: 'card-head' }, h3(t('profile.appearance'))),
@@ -323,7 +330,7 @@ export class ProfilePage extends Component {
       div(
         { class: 'bud-top', style: 'margin-bottom:6px' },
         span(t('profile.accentColor')),
-        b({ style: `color:${accent}` }, accent)
+        b({ id: 'accentValue', style: `color:${accent}` }, accent)
       ),
       div(
         { class: 'swatches' },
@@ -348,6 +355,31 @@ export class ProfilePage extends Component {
           'aria-label': t('profile.customAccent'),
         }),
         code(t('profile.custom'))
+      ),
+      div(
+        { class: 'bud-top', style: 'margin:16px 0 8px' },
+        span(t('profile.font')),
+        b({ id: 'fontValue', style: 'color:var(--accent-2)' }, activeFontLabel)
+      ),
+      div(
+        { class: 'font-grid', role: 'radiogroup', 'aria-label': t('profile.font') },
+        FONT_PRESETS.map((preset) => {
+          const active = fontId === preset.id;
+          const title = preset.labelKey ? t(preset.labelKey) : preset.name;
+          return button(
+            {
+              type: 'button',
+              class: `font-opt ${preset.fullWidth ? 'font-opt-full' : ''} ${active ? 'on' : ''}`.trim(),
+              'data-action': 'set-font',
+              'data-font': preset.id,
+              role: 'radio',
+              'aria-checked': String(active),
+              style: `font-family:${preset.previewFamily}`,
+            },
+            span({ class: 'font-opt-name' }, title),
+            span({ class: 'font-opt-sample' }, preset.sample)
+          );
+        })
       )
     );
   }
@@ -1038,6 +1070,9 @@ export class ProfilePage extends Component {
       } else if (action === 'set-accent') {
         setAccent(el.dataset.accent);
         this._syncAppearance();
+      } else if (action === 'set-font') {
+        setFont(el.dataset.font);
+        this._syncAppearance();
       } else if (action === 'set-language') {
         setLanguage(el.dataset.lang);
       } else if (action === 'toggle-fiat') {
@@ -1203,11 +1238,13 @@ export class ProfilePage extends Component {
     });
   }
 
-  /** Reflect the current theme/accent in the appearance card without a
+  /** Reflect the current theme/accent/font in the appearance card without a
    *  full re-render (avoids the layout flash on every toggle). */
   _syncAppearance() {
     const theme = getTheme();
     const accent = getAccent();
+    const font = getFont();
+    const activeFont = FONT_PRESETS.find((f) => f.id === font) || FONT_PRESETS[0];
 
     this.$$('[data-action="set-theme"]').forEach((b) =>
       b.classList.toggle('on', b.dataset.theme === theme)
@@ -1215,11 +1252,23 @@ export class ProfilePage extends Component {
     this.$$('.swatch').forEach((s) =>
       s.classList.toggle('on', s.dataset.accent === accent)
     );
+    this.$$('[data-action="set-font"]').forEach((b) => {
+      const on = b.dataset.font === font;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
 
-    const label = this.container.querySelector('.bud-top b');
+    const label = this.container.querySelector('#accentValue');
     if (label) {
       label.textContent = accent;
       label.style.color = accent;
+    }
+
+    const fontLabel = this.container.querySelector('#fontValue');
+    if (fontLabel) {
+      fontLabel.textContent = activeFont.labelKey
+        ? t(activeFont.labelKey)
+        : activeFont.name;
     }
 
     const picker = this.container.querySelector('#accentPicker');

@@ -33,3 +33,15 @@ deploy/*
 !deploy/site.md
 
 .vscode
+
+
+# Rust / Native builds
+**/target/
+*.xcframework
+apps/ios/DerivedData/
+apps/ios/*.xcodeproj/
+apps/ios/Packages/PocketZapKit/.build/
+apps/macos/.build/
+apps/android/.gradle/
+apps/android/local.properties
+apps/android/**/build/

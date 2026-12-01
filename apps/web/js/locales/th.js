@@ -295,6 +295,8 @@ export default {
     accentColor: 'สีหลัก',
     custom: 'กำหนดเอง',
     customAccent: 'สีหลักกำหนดเอง',
+    font: 'ฟอนต์',
+    fontDefault: 'ค่าเริ่มต้น',
     moneyRate: 'การเงินและอัตราแลกเปลี่ยน',
     updating: 'กำลังอัปเดต…',
     manual: 'กำหนดเอง',

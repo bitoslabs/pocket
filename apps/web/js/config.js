@@ -54,6 +54,7 @@ export const config = {
             NIP46: 'nip46_connection',
             RELAYS: 'nostr_relays',
             THEME: 'app_theme',
+            FONT: 'app_font',
             LANG: 'app_lang',
             TRANSACTIONS: 'zap_transactions',
             JOURNAL: 'journal_entries',

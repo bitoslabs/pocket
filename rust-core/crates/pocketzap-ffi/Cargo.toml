@@ -1,0 +1,21 @@
+[package]
+name = "pocketzap-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[dependencies]
+pocketzap-domain.workspace = true
+pocketzap-nostr.workspace = true
+pocketzap-storage.workspace = true
+pocketzap-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints.rust]
+# Domain/storage/nostr/sync crates forbid unsafe_code; only this thin C-ABI boundary allows `#[no_mangle]`.
+unsafe_code = "allow"

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { scanTree } from './graph.mjs';
 import { checkBuild } from '../scripts/check-build.mjs';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ROOT = fileURLToPath(new URL('../apps/web', import.meta.url));
 const WANT_LIST = process.argv.includes('--list');
 const tree = scanTree(ROOT);
 const build = checkBuild();

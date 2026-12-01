@@ -17,7 +17,7 @@ const SIZES = [72, 96, 128, 144, 152, 192, 384, 512];
 const SUPERSAMPLE = 4;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, '..');
+const root = join(here, '..', 'apps', 'web');
 const iconsDir = join(root, 'assets', 'icons');
 const logoFile = join(iconsDir, 'logo-icon.svg');
 

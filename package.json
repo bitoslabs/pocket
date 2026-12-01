@@ -6,10 +6,11 @@
   "description": "Private journal and Lightning sats tracker on Nostr (pure web app)",
   "scripts": {
     "check": "node scripts/check-precache.mjs",
-    "test": "node scripts/check-precache.mjs && node --test",
+    "test": "node scripts/check-precache.mjs && node --test apps/web/tests/*.test.js",
     "icons": "node scripts/generate-icons.mjs",
     "build:check": "node scripts/check-build.mjs",
     "deploy:check": "node deploy/check.mjs",
-    "deploy:list": "node deploy/check.mjs --list"
+    "deploy:list": "node deploy/check.mjs --list",
+    "dev:web": "npx serve apps/web"
   }
 }

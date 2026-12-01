@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 
-const root = new URL('../', import.meta.url);
+const root = new URL('../apps/web/', import.meta.url);
 const destination = process.argv[2];
 if (!destination) throw new Error('Usage: node scripts/prepare-deploy.mjs OUTPUT_DIR');
 

@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'node:path';
 
-const root = process.cwd();
+const root = join(process.cwd(), 'apps', 'web');
 const errors = [];
 
 const posix = (p) => p.split('\\').join('/');

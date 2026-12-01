@@ -30,10 +30,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Pixelify+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <!-- Lao font (kom) -->
+    <!-- Lao fonts (Chanthavong & Kom) -->
+    <link rel="stylesheet" href="https://fonts.mts.la/fonts/chanthavong/chanthavong.css" />
     <link rel="stylesheet" href="https://fonts.mts.la/fonts/kom/kom.css" />
 
     <!-- Styles -->
@@ -77,6 +78,14 @@
               "--accent",
               a.charAt(0) === "#" ? a : "#" + a
             );
+          }
+        } catch (e) {}
+        try {
+          var rawF = localStorage.getItem("app_font");
+          var f = rawF ? rawF.replace(/"/g, "") : null;
+          var fonts = ["chanthavong", "kom", "pixelify", "rainy-hearts"];
+          if (f && fonts.includes(f)) {
+            document.documentElement.setAttribute("data-font", f);
           }
         } catch (e) {}
       })();

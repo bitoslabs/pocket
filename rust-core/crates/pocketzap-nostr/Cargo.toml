@@ -1,0 +1,14 @@
+[package]
+name = "pocketzap-nostr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pocketzap-domain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

@@ -296,6 +296,8 @@ export default {
     accentColor: 'ສີຫຼັກ',
     custom: 'ກຳນົດເອງ',
     customAccent: 'ສີຫຼັກກຳນົດເອງ',
+    font: 'ຟອນ',
+    fontDefault: 'ຄ່າເລີ່ມຕົ້ນ',
     moneyRate: 'ການເງິນ ແລະ ອັດຕາແລກປ່ຽນ',
     updating: 'ກຳລັງອັບເດດ…',
     manual: 'ກຳນົດເອງ',

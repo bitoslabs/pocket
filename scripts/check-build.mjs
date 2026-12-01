@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 
-const root = process.cwd();
+const root = join(process.cwd(), 'apps', 'web');
 const required = ['index.html', 'manifest.json', 'service-worker.js', 'assets', 'css', 'js'];
 const missing = required.filter((path) => !existsSync(join(root, path)));
 

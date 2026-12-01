@@ -119,7 +119,7 @@ export class AboutPage extends Component {
           : span(
               {
                 class: 'avatar avatar-sm',
-                style: 'background:linear-gradient(135deg,var(--accent),var(--accent-deep))',
+                style: 'background:var(--accent)',
               },
               initial
             ),

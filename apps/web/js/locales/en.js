@@ -298,6 +298,8 @@ export default {
     accentColor: 'Accent color',
     custom: 'Custom',
     customAccent: 'Custom accent color',
+    font: 'Font',
+    fontDefault: 'Default',
     moneyRate: 'Money & rate',
     updating: 'updating…',
     manual: 'manual',

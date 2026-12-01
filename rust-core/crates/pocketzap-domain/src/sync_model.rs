@@ -1,0 +1,130 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Every entity synced through the durable Outbox and NIP-78 replaceable events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncEntity {
+    Transaction,
+    Budget,
+    Category,
+    Recurring,
+    Journal,
+    Account,
+    Asset,
+}
+
+impl SyncEntity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Transaction => "transaction",
+            Self::Budget => "budget",
+            Self::Category => "category",
+            Self::Recurring => "recurring",
+            Self::Journal => "journal",
+            Self::Account => "account",
+            Self::Asset => "asset",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_lowercase().as_str() {
+            "transaction" => Some(Self::Transaction),
+            "budget" => Some(Self::Budget),
+            "category" => Some(Self::Category),
+            "recurring" => Some(Self::Recurring),
+            "journal" => Some(Self::Journal),
+            "account" => Some(Self::Account),
+            "asset" => Some(Self::Asset),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboxOp {
+    Upsert,
+    Delete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutboxState {
+    Pending,
+    Done,
+    Failed,
+}
+
+/// Durable local mutation waiting to be published to Nostr relays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutboxEntry {
+    pub id: String,
+    pub entity: SyncEntity,
+    pub entity_id: String,
+    pub op: OutboxOp,
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
+    pub updated_at: i64,
+    pub state: OutboxState,
+    pub attempts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attempt_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<String>,
+    pub created_at: i64,
+}
+
+/// Version 1 encrypted NIP-78 wire payload matching `apps/web/js/services/sync-service.js`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncEnvelope {
+    pub v: u32,
+    pub entity: SyncEntity,
+    pub id: String,
+    pub deleted: bool,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub data: Option<Value>,
+}
+
+impl SyncEnvelope {
+    pub const VERSION: u32 = 1;
+
+    pub fn upsert(entity: SyncEntity, id: String, updated_at: i64, data: Value) -> Self {
+        Self {
+            v: Self::VERSION,
+            entity,
+            id,
+            deleted: false,
+            updated_at,
+            data: Some(data),
+        }
+    }
+
+    pub fn tombstone(entity: SyncEntity, id: String, updated_at: i64) -> Self {
+        Self {
+            v: Self::VERSION,
+            entity,
+            id,
+            deleted: true,
+            updated_at,
+            data: None,
+        }
+    }
+}
+
+/// Live sync indicator snapshot exposed to UI layers across all platforms.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatusSnapshot {
+    pub online: bool,
+    pub status: String,
+    pub pending: usize,
+    pub last_synced_at: i64,
+    pub error: String,
+}

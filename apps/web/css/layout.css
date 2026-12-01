@@ -345,6 +345,11 @@ a.side-brand:active {
     transform var(--transition-fast);
 }
 
+.side-link:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .side-link:active {
   transform: scale(0.99);
 }
@@ -359,6 +364,11 @@ a.side-brand:active {
   background: var(--accent-soft);
 }
 
+.side-link.on:hover {
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+
 .side-compose {
   margin: 16px 8px 0;
   display: flex;
@@ -371,9 +381,20 @@ a.side-brand:active {
   cursor: pointer;
   font-weight: 700;
   font-size: 14.5px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  background: var(--accent);
   color: #fff;
-  box-shadow: 0 8px 24px var(--accent-soft);
+  box-shadow: 0 6px 18px var(--accent-soft);
+  transition: background var(--transition-fast), transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.side-compose:hover {
+  background: var(--accent-deep);
+  transform: translateY(-1px);
+}
+
+.side-compose:active {
+  transform: scale(0.98);
 }
 
 .side-compose .ic svg {
@@ -492,24 +513,16 @@ a.side-brand:active {
   height: 22px;
 }
 
+.dock-btn:hover {
+  color: var(--text);
+}
+
 .dock-btn.on {
   color: var(--accent-2);
 }
 
 .dock-btn:active {
   transform: scale(0.94);
-}
-
-@keyframes fabGlow {
-  0%,
-  100% {
-    box-shadow: 0 8px 18px var(--accent-soft),
-      inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  }
-  50% {
-    box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 28%, transparent),
-      inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  }
 }
 
 .fab {
@@ -521,11 +534,17 @@ a.side-brand:active {
   border: none;
   cursor: pointer;
   color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  background: var(--accent);
   display: grid;
   place-items: center;
   transform: translateY(-16px);
-  animation: fabGlow 3.5s ease-in-out infinite;
+  box-shadow: 0 8px 22px var(--accent-soft);
+  transition: background var(--transition-fast), transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.fab:hover {
+  background: var(--accent-deep);
 }
 
 .fab .ic svg {

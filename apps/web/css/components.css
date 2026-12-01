@@ -87,26 +87,16 @@
   border-radius: 20px;
   padding: 20px 20px 18px;
   margin-bottom: 14px;
-  background: var(--gradient-header);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 18px 50px var(--accent-soft);
-}
-.balance::after {
-  content: "";
-  position: absolute;
-  right: -40px;
-  top: -60px;
-  width: 200px;
-  height: 200px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.14), transparent 70%);
+  background: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 82%, #fff);
+  box-shadow: var(--shadow-md);
 }
 .bal-label {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.8px;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.8);
 }
 .bal-num {
   font-family: var(--mono);
@@ -119,25 +109,25 @@
 .bal-num small {
   font-size: 14px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.8);
   margin-left: 6px;
 }
 .bal-conv {
   font-family: var(--mono);
   font-size: 12.5px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.9);
   margin-top: 3px;
 }
 .bal-btc {
   font-family: var(--mono);
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.72);
 }
 .bal-note {
   font-family: var(--mono);
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgba(255, 255, 255, 0.78);
   margin-top: 3px;
 }
 .bal-row {
@@ -153,7 +143,7 @@
   align-items: center;
   gap: 9px;
   background: var(--hero-overlay);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 13px;
   padding: 10px 12px;
   min-width: 0;
@@ -226,6 +216,11 @@
   display: grid;
   place-items: center;
   transition: 0.15s;
+}
+.mq:hover {
+  background: var(--surface-3);
+  border-color: var(--accent);
+  transform: translateY(-2px);
 }
 .mq:active {
   transform: scale(0.9);
@@ -664,9 +659,18 @@
   cursor: pointer;
   transition: 0.15s;
 }
+.chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
 .chip.on {
   background: var(--accent);
   border-color: var(--accent);
+  color: #fff;
+}
+.chip.on:hover {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
   color: #fff;
 }
 
@@ -775,7 +779,7 @@
   height: 80px;
   border-radius: 17px 17px 0 0;
   margin: -16px -16px 0;
-  background: var(--gradient-header);
+  background: var(--accent);
 }
 .prof-row {
   display: flex;
@@ -1152,34 +1156,60 @@
   justify-content: center;
   gap: 8px;
 }
+.btn:hover {
+  background: var(--surface-3);
+  border-color: var(--border);
+}
 .btn:active {
   transform: scale(0.96);
 }
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  background: var(--accent);
   color: #fff;
   border: none;
-  box-shadow: 0 6px 20px var(--accent-soft);
+  box-shadow: 0 4px 14px var(--accent-soft);
+}
+.btn-primary:hover {
+  background: var(--accent-deep);
+  color: #fff;
 }
 .btn-ghost {
   background: transparent;
   color: var(--text-2);
   border-color: transparent;
 }
+.btn-ghost:hover {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--text);
+}
 .btn-secondary {
   background: var(--surface-2);
   color: var(--text);
   border-color: var(--border-soft);
+}
+.btn-secondary:hover {
+  background: var(--surface-3);
+  border-color: var(--border);
 }
 .btn-outline {
   background: transparent;
   border-color: var(--border);
   color: var(--text);
 }
+.btn-outline:hover {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
 .btn-danger {
   background: var(--out-soft);
   color: var(--out);
   border-color: transparent;
+}
+.btn-danger:hover {
+  background: var(--out);
+  border-color: var(--out);
+  color: #fff;
 }
 .btn-sm {
   padding: 7px 13px;
@@ -1215,6 +1245,11 @@
   place-items: center;
   cursor: pointer;
   transition: 0.15s;
+}
+.icon-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
 }
 .icon-btn:active {
   transform: scale(0.93);
@@ -1343,6 +1378,62 @@
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
+}
+
+/* Font picker */
+.font-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.font-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+  color: var(--text-2);
+  text-align: left;
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    transform 0.12s;
+}
+.font-opt:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+.font-opt:active {
+  transform: scale(0.98);
+}
+.font-opt.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.font-opt-full {
+  grid-column: 1 / -1;
+}
+.font-opt-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.font-opt-sample {
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+.font-opt.on .font-opt-sample {
+  color: var(--accent-2);
 }
 
 /* ==================== Modal — mobile sheet / desktop dialog ==================== */
@@ -2234,13 +2325,7 @@
   gap: 28px;
   padding: 32px;
   overflow: hidden;
-  background: radial-gradient(
-      620px 420px at 50% 16%,
-      var(--wash),
-      transparent 62%
-    ),
-    radial-gradient(520px 400px at 84% 90%, var(--zap-soft), transparent 60%),
-    var(--bg);
+  background: var(--bg);
   transition: opacity 420ms ease, transform 420ms cubic-bezier(0.4, 0, 0.2, 1),
     visibility 0s linear 420ms;
 }
@@ -2282,16 +2367,7 @@
 }
 
 .loader-shine {
-  position: absolute;
-  inset: 0;
-  transform: translateX(-130%);
-  background: linear-gradient(
-    110deg,
-    transparent 32%,
-    rgba(255, 255, 255, 0.5) 50%,
-    transparent 68%
-  );
-  animation: loaderShine 2.6s ease-in-out 300ms infinite;
+  display: none;
 }
 
 /* --- Brand text --- */
@@ -2337,12 +2413,7 @@
   width: 42%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    var(--accent-deep),
-    var(--accent-2),
-    var(--zap)
-  );
+  background: var(--accent);
   animation: loaderSweep 1.5s cubic-bezier(0.65, 0.05, 0.36, 1) infinite;
 }
 
@@ -2427,8 +2498,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: radial-gradient(600px 400px at 50% 20%, var(--wash), transparent 65%),
-    var(--bg);
+  background: var(--bg);
 }
 .lock-brand {
   display: flex;
@@ -2522,6 +2592,10 @@
   place-items: center;
   transition: 0.12s;
 }
+.key:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
 .key:active {
   background: var(--accent);
   color: #fff;
@@ -2569,10 +2643,10 @@
   position: absolute;
   inset: 0;
   animation: zflash 0.6s ease-out forwards;
-  background: radial-gradient(circle at 50% 50%, rgba(255, 194, 75, 0.22), transparent 62%);
+  background: var(--zap-soft);
 }
 .zf-flash.green {
-  background: radial-gradient(circle at 50% 50%, rgba(74, 222, 128, 0.2), transparent 62%);
+  background: var(--in-soft);
 }
 .zf-bolt {
   color: var(--zap);
@@ -2833,18 +2907,7 @@
   overflow: hidden;
   text-align: center;
   padding: 26px 18px 20px;
-  background: var(--gradient-card);
-}
-.about-hero::after {
-  content: "";
-  position: absolute;
-  right: -60px;
-  top: -80px;
-  width: 220px;
-  height: 220px;
-  border-radius: 50%;
-  background: radial-gradient(circle, var(--accent-soft), transparent 70%);
-  pointer-events: none;
+  background: var(--surface);
 }
 .about-mark {
   display: grid;
@@ -2853,8 +2916,8 @@
   height: 62px;
   margin: 0 auto 12px;
   border-radius: 18px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
-  box-shadow: 0 12px 32px var(--accent-soft);
+  background: var(--accent);
+  box-shadow: 0 8px 22px var(--accent-soft);
 }
 .about-mark img {
   width: 34px;

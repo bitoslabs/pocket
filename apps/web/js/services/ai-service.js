@@ -113,6 +113,22 @@ export function createSseParser() {
     };
 }
 
+/**
+ * Build an OpenAI-compatible user content payload. Plain text stays a string;
+ * an attached image becomes a multimodal content-part array.
+ * @param {string} text
+ * @param {string|null} imageDataUrl
+ * @returns {string|Array<Object>}
+ */
+export function buildUserContent(text, imageDataUrl) {
+    const prompt = String(text || '').trim();
+    if (!imageDataUrl) return prompt;
+    return [
+        ...(prompt ? [{ type: 'text', text: prompt }] : []),
+        { type: 'image_url', image_url: { url: imageDataUrl } },
+    ];
+}
+
 /** Small helper that supports AbortSignal.timeout where available. */
 function timeoutSignal(ms, outerSignal) {
     const controller = new AbortController();

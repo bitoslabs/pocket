@@ -19,6 +19,7 @@ public final class AIAssistantModel {
         public var draft: AITransactionDraft?
         public var isStreaming = false
         public var saved = false
+        public var imageDataURL: String?
     }
 
     public private(set) var messages: [ChatItem] = []
@@ -84,13 +85,18 @@ public final class AIAssistantModel {
         showTopup = false
     }
 
-    public func send(_ text: String) {
-        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    public func send(_ text: String, imageDataURL: String? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = trimmed.isEmpty && imageDataURL != nil
+            ? "What can you tell me from this image?"
+            : trimmed
         guard !prompt.isEmpty, !isBusy, appModel.authenticated else { return }
 
         errorMessage = nil
-        messages.append(ChatItem(role: .user, text: prompt))
-        history.append(AIChatMessage(role: "user", content: prompt))
+        messages.append(ChatItem(role: .user, text: prompt, imageDataURL: imageDataURL))
+        history.append(
+            AIChatMessage(role: "user", content: prompt, imageDataURL: imageDataURL)
+        )
         isBusy = true
 
         chatTask = Task { [weak self] in

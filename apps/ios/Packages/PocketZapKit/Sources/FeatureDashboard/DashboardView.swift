@@ -146,15 +146,12 @@ public struct DashboardView: View {
             }
             .frame(width: 42, height: 42)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(greeting)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(PocketZapColors.muted)
-                Text("Your financial journey")
-                    .font(.title2.bold())
+                    .font(.title3.bold())
                     .foregroundStyle(PocketZapColors.text)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.85)
                 HStack(spacing: 5) {
                     Text(
                         model.authenticated

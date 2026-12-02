@@ -11,7 +11,7 @@ import { Component } from '../core/component.js';
 import { store } from '../core/state.js';
 import { t, getLanguage } from '../core/i18n.js';
 import { authService } from '../services/auth-service.js';
-import { aiService } from '../services/ai-service.js';
+import { aiService, buildUserContent } from '../services/ai-service.js';
 import { executeTool, buildContext, POCKETZAP_TOOL_NAMES } from '../services/ai-tools.js';
 import { openTopupModal } from '../components/topup-modal.js';
 import { openTxModal } from '../components/tx-modal.js';
@@ -19,7 +19,7 @@ import { Icons } from '../utils/icons.js';
 import { toast } from '../utils/ui.js';
 import van from '../vendor/van.js';
 
-const { button, div, form, h3, p, span, textarea } = van.tags;
+const { button, div, form, h3, img, input, p, span, textarea } = van.tags;
 
 const SUGGESTIONS = [
     'ai.suggestBudget',
@@ -46,6 +46,11 @@ export class AssistantPage extends Component {
         this._controller = null;
         this._busy = false;
         this._raf = null;
+        this._draft = '';
+        this._attachment = null;
+        this._recognition = null;
+        this._voiceBase = '';
+        this._fileInput = null;
     }
 
     mounted() {
@@ -54,6 +59,8 @@ export class AssistantPage extends Component {
 
     beforeUnmount() {
         this._controller?.abort();
+        this._recognition?.abort();
+        this._recognition = null;
         if (this._raf) cancelAnimationFrame(this._raf);
     }
 
@@ -120,20 +127,53 @@ export class AssistantPage extends Component {
         const inputEl = textarea({
             class: 'ai-input',
             id: 'aiInput',
-            rows: '2',
+            rows: '1',
             placeholder: t('ai.placeholder'),
             maxlength: '2000',
             disabled: this._busy,
         });
+        inputEl.value = this._draft;
+        inputEl.oninput = () => {
+            this._draft = inputEl.value;
+            this._updateSendState();
+        };
+        inputEl.onkeydown = (e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                this._fileInput?.form?.requestSubmit();
+            }
+        };
 
+        const canSend = Boolean(this._draft.trim() || this._attachment);
         const send = button(
             {
-                class: 'btn btn-primary ai-send',
+                class: `ai-send${this._busy ? ' is-stop' : ''}`,
                 type: this._busy ? 'button' : 'submit',
                 'data-action': this._busy ? 'ai-stop' : 'ai-send',
                 'aria-label': this._busy ? t('ai.stop') : t('ai.send'),
+                innerHTML: this._busy ? Icons.stop : Icons.send,
+                disabled: this._busy ? false : !canSend,
+            }
+        );
+
+        const speechAvailable =
+            typeof window !== 'undefined' &&
+            Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+        this._fileInput = input({
+            type: 'file',
+            accept: 'image/*',
+            hidden: true,
+            onchange: () => this._pickImage(),
+        });
+
+        const preview = div(
+            {
+                class: 'ai-attachment',
+                id: 'aiAttachment',
+                hidden: !this._attachment,
             },
-            this._busy ? t('ai.stop') : t('ai.send')
+            this._attachment ? this._attachmentPreview() : null
         );
 
         return form(
@@ -143,14 +183,176 @@ export class AssistantPage extends Component {
                     e.preventDefault();
                     if (this._busy) return;
                     const text = inputEl.value.trim();
-                    if (!text) return;
+                    if (!text && !this._attachment) return;
+                    this._stopVoice();
+                    const attachment = this._attachment;
+                    this._attachment = null;
+                    this._draft = '';
                     inputEl.value = '';
-                    this._send(text);
+                    this._send(text, attachment);
                 },
             },
-            inputEl,
-            send
+            div(
+                { class: 'ai-composer-box' },
+                preview,
+                inputEl,
+                div(
+                    { class: 'ai-composer-tools' },
+                    button(
+                        {
+                            class: 'ai-tool-btn',
+                            type: 'button',
+                            'data-action': 'ai-attach',
+                            'aria-label': t('ai.attachImage'),
+                            title: t('ai.attachImage'),
+                            innerHTML: Icons.image,
+                        }
+                    ),
+                    speechAvailable
+                        ? button(
+                              {
+                                  class: 'ai-tool-btn',
+                                  type: 'button',
+                                  'data-action': 'ai-voice',
+                                  'aria-label': t('ai.voiceInput'),
+                                  title: t('ai.voiceInput'),
+                                  innerHTML: Icons.mic,
+                              }
+                          )
+                        : null,
+                    span({ class: 'ai-tools-spacer' }),
+                    send
+                )
+            ),
+            this._fileInput
         );
+    }
+
+    _attachmentPreview() {
+        return [
+            img({ src: this._attachment.dataUrl, alt: t('ai.attachedImage'), class: 'ai-attachment-thumb' }),
+            span({ class: 'ai-attachment-name' }, this._attachment.name || t('ai.attachedImage')),
+            button(
+                {
+                    class: 'ai-tool-btn ai-attachment-remove',
+                    type: 'button',
+                    'data-action': 'ai-remove-image',
+                    'aria-label': t('ai.removeImage'),
+                    title: t('ai.removeImage'),
+                    innerHTML: Icons.x,
+                }
+            ),
+        ];
+    }
+
+    _updateSendState() {
+        const send = this.$('.ai-send');
+        if (!send || this._busy) return;
+        send.disabled = !(this._draft.trim() || this._attachment);
+    }
+
+    async _pickImage() {
+        const file = this._fileInput?.files?.[0];
+        if (!file) return;
+        try {
+            const dataUrl = await this._readImage(file);
+            this._attachment = { dataUrl, name: file.name };
+            const preview = this.$('#aiAttachment');
+            if (preview) {
+                preview.replaceChildren(...this._attachmentPreview());
+                preview.hidden = false;
+            }
+            this._updateSendState();
+        } catch (err) {
+            toast(err.message || t('ai.imageReadFailed'), 'error');
+        } finally {
+            if (this._fileInput) this._fileInput.value = '';
+        }
+    }
+
+    async _readImage(file) {
+        if (!file.type.startsWith('image/')) throw new Error(t('ai.imageReadFailed'));
+        if (file.size > 8 * 1024 * 1024) throw new Error(t('ai.imageTooLarge'));
+        const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error(t('ai.imageReadFailed')));
+            reader.readAsDataURL(file);
+        });
+        const image = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error(t('ai.imageReadFailed')));
+            el.src = dataUrl;
+        });
+        const max = 1600;
+        const scale = Math.min(1, max / Math.max(image.width, image.height));
+        if (scale === 1 && dataUrl.length < 1_800_000) return dataUrl;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return dataUrl;
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', 0.84);
+    }
+
+    _toggleVoice() {
+        if (this._recognition) {
+            this._stopVoice();
+            return;
+        }
+        const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Recognition) {
+            toast(t('ai.voiceUnavailable'), 'error');
+            return;
+        }
+        const inputEl = this.$('#aiInput');
+        this._voiceBase = (inputEl?.value || this._draft || '').trim();
+        const recognition = new Recognition();
+        const lang = getLanguage();
+        recognition.lang = lang === 'th' ? 'th-TH' : lang === 'lo' ? 'lo-LA' : navigator.language || 'en-US';
+        recognition.interimResults = true;
+        recognition.continuous = false;
+        recognition.onresult = (event) => {
+            let transcript = '';
+            for (let i = 0; i < event.results.length; i += 1) {
+                transcript += event.results[i][0].transcript;
+            }
+            const value = `${this._voiceBase}${this._voiceBase && transcript ? ' ' : ''}${transcript}`;
+            this._draft = value;
+            if (inputEl) inputEl.value = value;
+            this._updateSendState();
+        };
+        recognition.onerror = (event) => {
+            if (event.error !== 'aborted' && event.error !== 'no-speech') {
+                toast(t('ai.voiceUnavailable'), 'error');
+            }
+        };
+        recognition.onend = () => {
+            this._recognition = null;
+            const btn = this.$('[data-action="ai-voice"]');
+            btn?.classList.remove('listening');
+            btn?.setAttribute('aria-label', t('ai.voiceInput'));
+        };
+        this._recognition = recognition;
+        const btn = this.$('[data-action="ai-voice"]');
+        btn?.classList.add('listening');
+        btn?.setAttribute('aria-label', t('ai.stopVoice'));
+        try {
+            recognition.start();
+        } catch {
+            this._stopVoice();
+            toast(t('ai.voiceUnavailable'), 'error');
+        }
+    }
+
+    _stopVoice() {
+        const recognition = this._recognition;
+        this._recognition = null;
+        recognition?.abort();
+        const btn = this.$('[data-action="ai-voice"]');
+        btn?.classList.remove('listening');
     }
 
     _threadNodes() {
@@ -178,7 +380,14 @@ export class AssistantPage extends Component {
 
     _messageNode(message, index) {
         if (message.role === 'user') {
-            return div({ class: 'ai-msg user' }, div({ class: 'ai-bubble' }, message.content));
+            return div(
+                { class: 'ai-msg user' },
+                div(
+                    { class: 'ai-bubble' },
+                    message.image ? img({ class: 'ai-bubble-image', src: message.image, alt: t('ai.attachedImage') }) : null,
+                    message.content
+                )
+            );
         }
         if (message.role === 'tool') {
             return div(
@@ -247,12 +456,21 @@ export class AssistantPage extends Component {
         });
     }
 
-    async _send(text) {
+    async _send(text, attachment = null) {
         if (this._busy) return;
+        const prompt = text.trim() || (attachment ? t('ai.imageOnlyPrompt') : '');
+        if (!prompt && !attachment) return;
         this._busy = true;
         this._controller = new AbortController();
-        this._thread.push({ role: 'user', content: text });
-        this._apiMessages.push({ role: 'user', content: text });
+        this._thread.push({
+            role: 'user',
+            content: prompt,
+            image: attachment?.dataUrl || null,
+        });
+        this._apiMessages.push({
+            role: 'user',
+            content: buildUserContent(prompt, attachment?.dataUrl || null),
+        });
         this._renderThread();
         this.render();
 
@@ -364,15 +582,22 @@ export class AssistantPage extends Component {
             if (!el || !this.container.contains(el)) return;
             const action = el.dataset.action;
 
-            if (action === 'connect') {
+            if (action === 'ai-attach') {
+                this._fileInput?.click();
+            } else if (action === 'ai-voice') {
+                this._toggleVoice();
+            } else if (action === 'ai-remove-image') {
+                this._attachment = null;
+                this.render();
+            } else if (action === 'connect') {
                 const { loginModal } = await import('../components/login-modal.js');
                 loginModal.show();
             } else if (action === 'ai-stop') {
                 this._controller?.abort();
             } else if (action === 'ai-suggest') {
-                const input = this.$('#aiInput');
-                if (input) input.value = el.dataset.text || '';
-                this._send(el.dataset.text || '');
+                const text = el.dataset.text || '';
+                this._draft = '';
+                this._send(text);
             } else if (action === 'ai-topup') {
                 openTopupModal();
             } else if (action === 'ai-review') {

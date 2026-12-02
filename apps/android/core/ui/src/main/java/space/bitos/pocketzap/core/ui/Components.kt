@@ -193,7 +193,7 @@ fun PzAssistantButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     IconButton(onClick = onClick, modifier = modifier) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .background(PzColors.accent.copy(alpha = 0.12f), CircleShape)
                 .border(1.dp, PzColors.accent.copy(alpha = 0.28f), CircleShape),
             contentAlignment = Alignment.Center,
@@ -202,7 +202,7 @@ fun PzAssistantButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 imageVector = Icons.Filled.AutoAwesome,
                 contentDescription = "AI assistant",
                 tint = PzColors.accent,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
     }

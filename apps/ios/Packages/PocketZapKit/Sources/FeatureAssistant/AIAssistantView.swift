@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import DesignSystem
 import CoreUI
 import RustBridge
@@ -17,6 +18,10 @@ public struct AIAssistantView: View {
     private let vault: any SecretKeyVault
     @State private var assistant: AIAssistantModel
     @State private var draft = ""
+    @State private var photoItem: PhotosPickerItem?
+    @State private var attachment: ComposerImage?
+    @StateObject private var dictation = SpeechDictation()
+    @State private var dictationBase = ""
 
     public init(model: AppModel, vault: any SecretKeyVault) {
         self.appModel = model
@@ -41,6 +46,9 @@ public struct AIAssistantView: View {
         .background(PocketZapColors.bg)
         .navigationTitle("Assistant")
         .task { await assistant.load() }
+        .onChange(of: photoItem) { _, item in
+            Task { await loadPhoto(item) }
+        }
         .sheet(isPresented: $assistant.showTopup) {
             topupSheet
         }
@@ -69,6 +77,10 @@ public struct AIAssistantView: View {
             }
             Spacer()
             Button {
+                dictation.stop()
+                draft = ""
+                attachment = nil
+                photoItem = nil
                 assistant.newChat()
             } label: {
                 Image(systemName: "square.and.pencil")
@@ -177,13 +189,22 @@ public struct AIAssistantView: View {
         case .user:
             HStack {
                 Spacer(minLength: 40)
-                Text(item.text)
-                    .font(.callout)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 10)
-                    .background(PocketZapColors.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                VStack(alignment: .leading, spacing: 6) {
+                    if let dataURL = item.imageDataURL, let image = image(from: dataURL) {
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: 240, maxHeight: 220)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    Text(item.text)
+                        .font(.callout)
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 10)
+                .background(PocketZapColors.accent)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         case .assistant:
             HStack(alignment: .top) {
@@ -281,34 +302,146 @@ public struct AIAssistantView: View {
     private var composer: some View {
         VStack(spacing: 0) {
             Divider().overlay(PocketZapColors.borderSoft)
-            HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let attachment {
+                    HStack(spacing: 8) {
+                        attachment.preview
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 46, height: 46)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text(attachment.name)
+                            .font(.caption)
+                            .foregroundStyle(PocketZapColors.text2)
+                            .lineLimit(1)
+                        Spacer()
+                        Button {
+                            self.attachment = nil
+                            photoItem = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .bold))
+                                .frame(width: 28, height: 28)
+                                .background(PocketZapColors.surface2, in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove image")
+                    }
+                }
+
                 TextField("Ask about budgets, spending, zaps or journal notes…", text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .font(.callout)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(PocketZapColors.surface2)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 2)
                     .onSubmit { send() }
 
-                if assistant.isBusy {
-                    Button("Stop") { assistant.stop() }
-                        .buttonStyle(.bordered)
-                } else {
-                    Button {
-                        send()
-                    } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 15, weight: .bold))
-                            .frame(width: 40, height: 40)
+                HStack(spacing: 2) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 17, weight: .medium))
+                            .frame(width: 34, height: 34)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(PocketZapColors.text2)
+                    .accessibilityLabel("Attach image")
+
+                    Button {
+                        toggleDictation()
+                    } label: {
+                        Image(systemName: dictation.isListening ? "mic.fill" : "mic")
+                            .font(.system(size: 17, weight: .medium))
+                            .frame(width: 34, height: 34)
+                            .foregroundStyle(
+                                dictation.isListening ? PocketZapColors.expense : PocketZapColors.text2
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(dictation.isListening ? "Stop listening" : "Voice input")
+
+                    Spacer()
+
+                    if assistant.isBusy {
+                        Button {
+                            assistant.stop()
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .frame(width: 40, height: 40)
+                                .background(PocketZapColors.surface2, in: Circle())
+                                .foregroundStyle(PocketZapColors.text)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            send()
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 15, weight: .bold))
+                                .frame(width: 40, height: 40)
+                                .background(
+                                    canSend ? PocketZapColors.accent : PocketZapColors.surface2,
+                                    in: Circle()
+                                )
+                                .foregroundStyle(canSend ? .white : PocketZapColors.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canSend)
+                    }
                 }
             }
+            .padding(10)
+            .background(PocketZapColors.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(PocketZapColors.accent.opacity(0.7), lineWidth: 1.5)
+            )
             .padding(12)
+            if let error = dictation.errorMessage {
+                Text(error)
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.expense)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
         }
+    }
+
+    private var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachment != nil
+    }
+
+    private func send() {
+        guard canSend else { return }
+        dictation.stop()
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let image = attachment?.dataURL
+        draft = ""
+        attachment = nil
+        photoItem = nil
+        assistant.send(text, imageDataURL: image)
+    }
+
+    private func toggleDictation() {
+        if dictation.isListening {
+            dictation.stop()
+            return
+        }
+        dictationBase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        dictation.start { transcript in
+            let value = dictationBase + (dictationBase.isEmpty || transcript.isEmpty ? "" : " ") + transcript
+            draft = value
+        }
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        defer { photoItem = nil }
+        guard let raw = try? await item.loadTransferable(type: Data.self),
+              let prepared = ComposerImage.prepare(raw)
+        else { return }
+        attachment = prepared
     }
 
     private var connectState: some View {
@@ -408,13 +541,6 @@ public struct AIAssistantView: View {
         }
     }
 
-    private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        draft = ""
-        assistant.send(text)
-    }
-
     private func copy(_ value: String) {
         #if os(iOS)
         UIPasteboard.general.string = value
@@ -443,4 +569,67 @@ public struct AIAssistantView: View {
             "What did I write about last week?",
         ]
     }
+}
+
+
+private struct ComposerImage {
+    let dataURL: String
+    let name: String
+    let preview: Image
+
+    static func prepare(_ data: Data) -> ComposerImage? {
+        #if os(iOS)
+        guard let source = UIImage(data: data) else { return nil }
+        let maxSide: CGFloat = 1536
+        let scale = min(1, maxSide / max(source.size.width, source.size.height))
+        let image: UIImage
+        if scale < 1 {
+            let size = CGSize(width: source.size.width * scale, height: source.size.height * scale)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            image = renderer.image { _ in
+                source.draw(in: CGRect(origin: .zero, size: size))
+            }
+        } else {
+            image = source
+        }
+        guard let jpeg = image.jpegData(compressionQuality: 0.84) else { return nil }
+        return ComposerImage(
+            dataURL: "data:image/jpeg;base64,\(jpeg.base64EncodedString())",
+            name: "Photo",
+            preview: Image(uiImage: image)
+        )
+        #elseif os(macOS)
+        guard let image = NSImage(data: data), data.count <= 8 * 1024 * 1024 else { return nil }
+        let mime: String
+        if data.starts(with: [0xFF, 0xD8]) {
+            mime = "image/jpeg"
+        } else if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
+            mime = "image/png"
+        } else {
+            mime = "image/jpeg"
+        }
+        return ComposerImage(
+            dataURL: "data:\(mime);base64,\(data.base64EncodedString())",
+            name: "Photo",
+            preview: Image(nsImage: image)
+        )
+        #else
+        return nil
+        #endif
+    }
+}
+
+private func image(from dataURL: String) -> Image? {
+    guard let marker = dataURL.range(of: "base64,"),
+          let data = Data(base64Encoded: String(dataURL[marker.upperBound...]))
+    else { return nil }
+    #if os(iOS)
+    guard let image = UIImage(data: data) else { return nil }
+    return Image(uiImage: image)
+    #elseif os(macOS)
+    guard let image = NSImage(data: data) else { return nil }
+    return Image(nsImage: image)
+    #else
+    return nil
+    #endif
 }

@@ -1,5 +1,18 @@
 package space.bitos.pocketzap.feature.assistant
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +42,11 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -39,21 +58,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import space.bitos.pocketzap.core.ai.AiTransactionDraft
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
-import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.formatAmount
@@ -73,6 +104,57 @@ fun AssistantScreen(
     val state = viewModel.state
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
+    var attachment by remember { mutableStateOf<ComposerImage?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val image = withContext(Dispatchers.IO) { prepareImage(context, uri) }
+                if (image != null) {
+                    attachment = image
+                } else {
+                    Toast.makeText(context, "Could not read that image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                draft = listOf(draft.trim(), spoken).filter { it.isNotEmpty() }.joinToString(" ")
+            }
+        }
+    }
+    val startSpeech: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your question")
+        }
+        runCatching { speechLauncher.launch(intent) }
+            .onFailure {
+                Toast.makeText(context, "Voice input is not available", Toast.LENGTH_SHORT).show()
+            }
+    }
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startSpeech()
+        } else {
+            Toast.makeText(context, "Microphone permission was denied", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text) {
         if (state.messages.isNotEmpty()) {
@@ -109,7 +191,13 @@ fun AssistantScreen(
                     color = PzColors.muted,
                 )
             }
-            IconButton(onClick = viewModel::newChat) {
+            IconButton(
+                onClick = {
+                    viewModel.newChat()
+                    draft = ""
+                    attachment = null
+                }
+            ) {
                 Icon(Icons.Filled.Edit, contentDescription = "New chat", tint = PzColors.text2)
             }
             IconButton(onClick = viewModel::openTopup) {
@@ -150,34 +238,139 @@ fun AssistantScreen(
         }
 
         if (state.authenticated) {
-            Row(
+            val canSend = draft.isNotBlank() || attachment != null
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PzField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = "Ask about money…",
-                    singleLine = false,
-                    minLines = 1,
-                    modifier = Modifier.weight(1f),
-                    enabled = !state.busy,
-                )
-                if (state.busy) {
-                    PzSecondaryButton("Stop", onClick = viewModel::stop)
-                } else {
-                    PzPrimaryButton(
-                        "Send",
-                        onClick = {
-                            val text = draft
-                            draft = ""
-                            viewModel.send(text)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(PzColors.surface)
+                        .border(1.5.dp, PzColors.accent.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    attachment?.let { image ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Image(
+                                bitmap = image.bitmap.asImageBitmap(),
+                                contentDescription = "Attached image",
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                                contentScale = ContentScale.Crop,
+                            )
+                            Text("Photo", fontSize = 12.sp, color = PzColors.text2, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { attachment = null }) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Remove image",
+                                    tint = PzColors.text2,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        enabled = !state.busy,
+                        textStyle = TextStyle(color = PzColors.text, fontSize = 14.sp),
+                        cursorBrush = SolidColor(PzColors.accent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 28.dp, max = 120.dp),
+                        decorationBox = { inner ->
+                            Box {
+                                if (draft.isEmpty()) {
+                                    Text(
+                                        "Ask about spending, budgets, zaps or notes…",
+                                        color = PzColors.muted,
+                                        fontSize = 14.sp,
+                                    )
+                                }
+                                inner()
+                            }
                         },
-                        enabled = draft.isNotBlank(),
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                imagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        ) {
+                            Icon(
+                                Icons.Filled.Image,
+                                contentDescription = "Attach image",
+                                tint = PzColors.text2,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    startSpeech()
+                                } else {
+                                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Filled.Mic,
+                                contentDescription = "Voice input",
+                                tint = PzColors.text2,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (state.busy) {
+                            IconButton(
+                                onClick = viewModel::stop,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(PzColors.surface2, CircleShape),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Stop,
+                                    contentDescription = "Stop",
+                                    tint = PzColors.text,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    val text = draft
+                                    val image = attachment?.dataUrl
+                                    draft = ""
+                                    attachment = null
+                                    viewModel.send(text, image)
+                                },
+                                enabled = canSend,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(
+                                        if (canSend) PzColors.accent else PzColors.surface2,
+                                        CircleShape,
+                                    ),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = if (canSend) Color.White else PzColors.muted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -186,6 +379,48 @@ fun AssistantScreen(
     if (state.showTopup) {
         TopupDialog(viewModel = viewModel)
     }
+}
+
+private data class ComposerImage(val dataUrl: String, val bitmap: Bitmap)
+
+private fun prepareImage(context: android.content.Context, uri: Uri): ComposerImage? {
+    return runCatching {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+        if (bytes.size > 8 * 1024 * 1024) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1536) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val scale = minOf(1f, 1536f / maxOf(decoded.width, decoded.height))
+        val bitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).toInt().coerceAtLeast(1),
+                (decoded.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            decoded
+        }
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 84, out)
+        val jpeg = out.toByteArray()
+        ComposerImage(
+            dataUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg),
+            bitmap = bitmap,
+        )
+    }.getOrNull()
+}
+
+private fun decodeDataUrl(dataUrl: String): Bitmap? {
+    val marker = dataUrl.indexOf("base64,")
+    if (marker < 0) return null
+    return runCatching {
+        val bytes = Base64.getDecoder().decode(dataUrl.substring(marker + 7))
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
 }
 
 @Composable
@@ -249,15 +484,29 @@ private fun MessageRow(
 ) {
     when (message.role) {
         AssistantMessage.Role.USER -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Text(
-                message.text,
+            val bitmap = remember(message.imageDataUrl) {
+                message.imageDataUrl?.let(::decodeDataUrl)
+            }
+            Column(
                 modifier = Modifier
                     .widthIn(max = 300.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(PzColors.accent)
                     .padding(horizontal = 13.dp, vertical = 10.dp),
-                color = Color.White,
-            )
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                bitmap?.let {
+                    Image(
+                        bitmap = it.asImageBitmap(),
+                        contentDescription = "Attached image",
+                        modifier = Modifier
+                            .widthIn(max = 240.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                        contentScale = ContentScale.FillWidth,
+                    )
+                }
+                Text(message.text, color = Color.White)
+            }
         }
         AssistantMessage.Role.ASSISTANT -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
             Box(

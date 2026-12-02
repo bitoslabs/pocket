@@ -2,6 +2,7 @@ package space.bitos.pocketzap.core.ai
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 class AiException(
     val status: Int,
@@ -26,6 +27,7 @@ data class AiChatMessage(
     val toolCallId: String? = null,
     val name: String? = null,
     val toolCalls: List<AiToolCall>? = null,
+    @Transient val imageDataUrl: String? = null,
 )
 
 data class AiChatResult(

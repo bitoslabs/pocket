@@ -73,8 +73,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -166,7 +169,6 @@ fun DashboardScreen(
             DashboardHeader(
                 sync = state.snapshot?.sync,
                 alertCount = alertCount,
-                initial = state.snapshot?.owner?.take(1)?.uppercase() ?: "G",
                 profileName = state.profileName,
                 profilePicture = state.profilePicture,
                 profileNip05 = state.profileNip05,
@@ -275,7 +277,6 @@ fun DashboardScreen(
 private fun DashboardHeader(
     sync: SyncStatus?,
     alertCount: Int,
-    initial: String,
     profileName: String,
     profilePicture: String,
     profileNip05: String,
@@ -296,7 +297,35 @@ private fun DashboardHeader(
         in 12..17 -> "Good afternoon"
         else -> "Good evening"
     }
-    val dateLabel = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
+    val compact = LocalPocketZapCompact.current
+    val firstName = profileName.trim().substringBefore(' ').takeIf { it.isNotBlank() }
+    val greetingLine = if (!compact && firstName != null) "$greeting, $firstName" else greeting
+    val dateLabel = SimpleDateFormat(
+        if (compact) "EEE, MMM d" else "EEEE, MMMM d",
+        Locale.getDefault(),
+    ).format(Date())
+    val syncLabel = sync?.let {
+        when {
+            it.pending > 0 -> "${it.pending} pending"
+            it.online -> "Synced"
+            else -> "Offline"
+        }
+    }
+    val statusLine = buildAnnotatedString {
+        append(dateLabel)
+        if (syncLabel != null) {
+            append("  ")
+            withStyle(
+                SpanStyle(
+                    color = if (sync?.online == true) PzColors.income else PzColors.muted,
+                ),
+            ) {
+                append("●")
+            }
+            append("  ")
+            append(syncLabel)
+        }
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -321,51 +350,22 @@ private fun DashboardHeader(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = PzColors.muted,
-                )
-                Text(
-                    text = "Your financial journey",
-                    style = MaterialTheme.typography.headlineSmall,
+                    text = greetingLine,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = PzColors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = dateLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PzColors.muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (sync != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .background(
-                                    if (sync.online) PzColors.income else PzColors.muted,
-                                    CircleShape,
-                                ),
-                        )
-                        Text(
-                            text = when {
-                                sync.pending > 0 -> "${sync.pending} pending"
-                                sync.online -> "Synced"
-                                else -> "Offline"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PzColors.text2,
-                        )
-                    }
-                }
+                Text(
+                    text = statusLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
@@ -388,11 +388,21 @@ private fun DashboardHeader(
                         }
                     },
                 ) {
-                    Icon(
-                        Icons.Filled.Notifications,
-                        contentDescription = "Notifications",
-                        tint = PzColors.text2,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(PzColors.surface2.copy(alpha = 0.72f))
+                            .border(1.dp, PzColors.borderSoft, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.Notifications,
+                            contentDescription = "Notifications",
+                            tint = PzColors.text2,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
 
@@ -401,11 +411,14 @@ private fun DashboardHeader(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
+                        .semantics { contentDescription = "Account menu" }
                         .clickable { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     PzProfileAvatar(
-                        name = profileName.ifBlank { initial },
+                        name = profileName.ifBlank {
+                            if (sync?.authenticated == true) "Nostr" else "Guest"
+                        },
                         pictureUrl = profilePicture,
                         size = 40.dp,
                     )
@@ -439,20 +452,6 @@ private fun DashboardHeader(
                         )
                         Divider(color = PzColors.borderSoft)
                     }
-                    DropdownMenuItem(
-                        text = { Text("AI assistant") },
-                        onClick = {
-                            menuOpen = false
-                            onOpenAssistant()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Alerts") },
-                        onClick = {
-                            menuOpen = false
-                            onOpenAlerts()
-                        },
-                    )
                     DropdownMenuItem(
                         text = { Text("Refresh") },
                         onClick = {

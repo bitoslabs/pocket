@@ -14,12 +14,16 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.security.SecretVault
 
@@ -196,6 +200,33 @@ class AiClient(
         return HttpResult(status, text)
     }
 
+    private fun AiChatMessage.toRequestJson(): JsonObject = buildJsonObject {
+        put("role", role)
+        if (!imageDataUrl.isNullOrBlank()) {
+            putJsonArray("content") {
+                if (content.isNotEmpty()) {
+                    add(
+                        buildJsonObject {
+                            put("type", "text")
+                            put("text", content)
+                        }
+                    )
+                }
+                add(
+                    buildJsonObject {
+                        put("type", "image_url")
+                        putJsonObject("image_url") { put("url", imageDataUrl) }
+                    }
+                )
+            }
+        } else {
+            put("content", content)
+        }
+        toolCallId?.let { put("toolCallId", it) }
+        name?.let { put("name", it) }
+        toolCalls?.let { put("toolCalls", json.encodeToJsonElement(it)) }
+    }
+
     private fun error(result: HttpResult): AiException {
         val envelope = runCatching {
             json.decodeFromString<AiErrorEnvelope>(result.body)
@@ -217,7 +248,7 @@ class AiClient(
     ): AiChatResult = withContext(Dispatchers.IO) {
         val token = ensureAccessToken()
         val payload = buildJsonObject {
-            put("messages", json.encodeToJsonElement(messages))
+            put("messages", buildJsonArray { messages.forEach { add(it.toRequestJson()) } })
             put("lang", lang)
             put("toolNames", json.encodeToJsonElement(TOOL_NAMES))
             put("context", context)

@@ -1,15 +1,18 @@
 package space.bitos.pocketzap.feature.transactions
 
+import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.LedgerAccount
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
+import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 
@@ -23,15 +26,28 @@ data class TransactionsUiState(
     val accounts: List<LedgerAccount> = emptyList(),
     val assets: List<InvestmentAsset> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val prices: List<PriceQuote> = emptyList(),
+    val priceCurrency: String = "USD",
+    val displayUnit: String = "sats",
     val filterType: String? = null,
     val filterCategory: String? = null,
     val query: String = "",
 )
 
-class TransactionsViewModel : ViewModel() {
+class TransactionsViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PocketZapRepository()
+    private val preferences = application.getSharedPreferences(
+        "pocketzap.settings",
+        Context.MODE_PRIVATE,
+    )
 
-    var state by mutableStateOf(TransactionsUiState(coreAvailable = repository.isCoreAvailable))
+    var state by mutableStateOf(
+        TransactionsUiState(
+            coreAvailable = repository.isCoreAvailable,
+            priceCurrency = savedPriceCurrency(),
+            displayUnit = savedDisplayUnit(),
+        ),
+    )
         private set
 
     init {
@@ -46,6 +62,7 @@ class TransactionsViewModel : ViewModel() {
                 val accounts = repository.accounts()
                 val assets = repository.assets()
                 val categories = repository.categories()
+                val prices = repository.cachedPrices()
                 state = state.copy(
                     loading = false,
                     error = null,
@@ -54,7 +71,20 @@ class TransactionsViewModel : ViewModel() {
                     accounts = accounts,
                     assets = assets,
                     categories = categories,
+                    prices = prices,
+                    priceCurrency = savedPriceCurrency(),
+                    displayUnit = savedDisplayUnit(),
                 )
+                if (prices.isEmpty()) {
+                    viewModelScope.launch {
+                        runCatching { repository.refreshPrice(savedPriceCurrency()) }
+                        val refreshed = runCatching { repository.cachedPrices() }
+                            .getOrDefault(emptyList())
+                        if (refreshed.isNotEmpty()) {
+                            state = state.copy(prices = refreshed)
+                        }
+                    }
+                }
             } catch (t: Throwable) {
                 state = state.copy(
                     loading = false,
@@ -79,6 +109,34 @@ class TransactionsViewModel : ViewModel() {
 
     fun clearMessage() {
         state = state.copy(message = null, error = null)
+    }
+
+    fun setDisplayUnit(unit: String) {
+        val normalized = if (unit == "fiat" && hasFiatRate()) "fiat" else "sats"
+        preferences.edit().putString(KEY_LEDGER_UNIT, normalized).apply()
+        state = state.copy(displayUnit = normalized)
+    }
+
+    /** BTC rate in the configured display currency, or 0 when unavailable. */
+    fun fiatRate(): Double = state.prices
+        .firstOrNull { it.currency.equals(state.priceCurrency, ignoreCase = true) }
+        ?.btcRate
+        ?: 0.0
+
+    fun hasFiatRate(): Boolean = fiatRate() > 0
+
+    private fun savedPriceCurrency(): String = preferences
+        .getString(KEY_PRICE_CURRENCY, "USD")
+        ?.uppercase()
+        ?.ifBlank { "USD" }
+        ?: "USD"
+
+    private fun savedDisplayUnit(): String =
+        if (preferences.getString(KEY_LEDGER_UNIT, "sats") == "fiat") "fiat" else "sats"
+
+    private companion object {
+        const val KEY_PRICE_CURRENCY = "price_currency"
+        const val KEY_LEDGER_UNIT = "ledger_unit"
     }
 
     fun visibleTransactions(): List<Transaction> {

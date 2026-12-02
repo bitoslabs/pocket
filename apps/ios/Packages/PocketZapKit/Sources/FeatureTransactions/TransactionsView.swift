@@ -13,6 +13,8 @@ public struct TransactionsView: View {
     @State private var searchText = ""
     @State private var sheet: TxSheet?
     @State private var pendingDelete: TransactionDTO?
+    @AppStorage("pocketzap.ledgerUnit") private var ledgerUnit = "sats"
+    @AppStorage("pocketzap.priceCurrency") private var priceCurrency = "USD"
 
     public init(
         model: AppModel,
@@ -32,7 +34,12 @@ public struct TransactionsView: View {
             content
         }
         .background(PocketZapColors.bg)
-        .task { await model.bootstrap() }
+        .task {
+            await model.bootstrap()
+            if fiatQuote == nil {
+                _ = await model.refreshRate(currency: priceCurrency)
+            }
+        }
         .onAppear { consumeIntent() }
         .onChange(of: intent.wrappedValue) { _, _ in consumeIntent() }
         .sheet(item: $sheet) { destination in
@@ -228,12 +235,18 @@ public struct TransactionsView: View {
                         )
                     }
                     if !groupedTransactions.isEmpty {
-                        Text(filter == nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                             ? "All transactions"
-                             : "Filtered transactions")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(PocketZapColors.text)
-                            .padding(.top, PocketZapSpacing.xs)
+                        HStack(alignment: .center, spacing: PocketZapSpacing.sm) {
+                            Text(filter == nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                 ? "All transactions"
+                                 : "Filtered transactions")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(PocketZapColors.text)
+                            Spacer(minLength: 0)
+                            if fiatQuote != nil {
+                                unitToggle
+                            }
+                        }
+                        .padding(.top, PocketZapSpacing.xs)
                     }
                     ForEach(groupedTransactions) { group in
                         HStack {
@@ -306,6 +319,7 @@ public struct TransactionsView: View {
             .filter { $0.txType == .expense }
             .reduce(0) { $0 + $1.amount }
         let net = income - spending
+        let isSatsLedger = model.primaryCurrency.uppercased() == "SATS"
 
         return PocketZapCard {
             HStack {
@@ -318,14 +332,29 @@ public struct TransactionsView: View {
                     .foregroundStyle(PocketZapColors.muted)
             }
             HStack(spacing: PocketZapSpacing.sm) {
-                summaryMetric("Income", value: "+\(PocketZapFormat.amount(income, currency: model.primaryCurrency))", tint: PocketZapColors.income)
-                summaryMetric("Spending", value: "−\(PocketZapFormat.amount(spending, currency: model.primaryCurrency))", tint: PocketZapColors.expense)
-                summaryMetric("Net", value: "\(net >= 0 ? "+" : "−")\(PocketZapFormat.amount(abs(net), currency: model.primaryCurrency))", tint: net >= 0 ? PocketZapColors.income : PocketZapColors.expense)
+                summaryMetric(
+                    "Income",
+                    value: "+\(PocketZapFormat.amount(income, currency: model.primaryCurrency))",
+                    secondary: isSatsLedger ? fiatText(sats: income) : nil,
+                    tint: PocketZapColors.income
+                )
+                summaryMetric(
+                    "Spending",
+                    value: "−\(PocketZapFormat.amount(spending, currency: model.primaryCurrency))",
+                    secondary: isSatsLedger ? fiatText(sats: spending) : nil,
+                    tint: PocketZapColors.expense
+                )
+                summaryMetric(
+                    "Net",
+                    value: "\(net >= 0 ? "+" : "−")\(PocketZapFormat.amount(abs(net), currency: model.primaryCurrency))",
+                    secondary: isSatsLedger ? fiatText(sats: abs(net)) : nil,
+                    tint: net >= 0 ? PocketZapColors.income : PocketZapColors.expense
+                )
             }
         }
     }
 
-    private func summaryMetric(_ label: String, value: String, tint: Color) -> some View {
+    private func summaryMetric(_ label: String, value: String, secondary: String?, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.caption2)
@@ -334,6 +363,14 @@ public struct TransactionsView: View {
                 .font(.caption.weight(.bold).monospacedDigit())
                 .foregroundStyle(tint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let secondary {
+                Text(secondary)
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(PocketZapColors.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -378,36 +415,135 @@ public struct TransactionsView: View {
             .sorted { $0.createdAt > $1.createdAt }
     }
 
+    private var fiatQuote: PriceQuoteDTO? {
+        guard let quote = model.prices.first(where: {
+            $0.currency.caseInsensitiveCompare(priceCurrency) == .orderedSame
+        }), quote.btcRate > 0 else { return nil }
+        return quote
+    }
+
+    private var showsFiatPrimary: Bool {
+        ledgerUnit == "fiat" && fiatQuote != nil
+    }
+
+    private var unitToggle: some View {
+        HStack(spacing: 2) {
+            unitToggleButton("Sats", unit: "sats")
+            if let quote = fiatQuote {
+                unitToggleButton(quote.currency.uppercased(), unit: "fiat")
+            }
+        }
+        .padding(2)
+        .background(PocketZapColors.surface2)
+        .overlay(Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
+        .clipShape(Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Ledger display unit")
+    }
+
+    private func unitToggleButton(_ label: String, unit: String) -> some View {
+        let active = ledgerUnit == unit
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                ledgerUnit = unit
+            }
+        } label: {
+            Text(label)
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.2)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .foregroundStyle(active ? Color.white : PocketZapColors.muted)
+                .background(active ? PocketZapColors.accent : Color.clear)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : AccessibilityTraits())
+    }
+
+    /// Fiat value for a sats amount at the cached rate, or nil when unavailable.
+    private func fiatText(sats: Double) -> String? {
+        guard let quote = fiatQuote, sats.isFinite else { return nil }
+        let value = (sats / 100_000_000) * quote.btcRate
+        guard value.isFinite, value > 0 else { return nil }
+        return PocketZapFormat.amount(value, currency: priceCurrency)
+    }
+
+    private func amountText(
+        for transaction: TransactionDTO,
+        type: TxType
+    ) -> (primary: String, secondary: String?) {
+        let sign = signPrefix(type)
+        let unit = transaction.unit.uppercased()
+        let amount = abs(transaction.amount)
+
+        if unit.isEmpty || unit == "SATS" {
+            let satsText = "\(PocketZapFormat.number(amount, decimals: 0)) SATS"
+            let fiat = fiatText(sats: amount)
+            if showsFiatPrimary, let fiat {
+                return ("\(sign)\(fiat)", satsText)
+            }
+            return ("\(sign)\(satsText)", fiat)
+        }
+
+        let own = "\(PocketZapFormat.number(amount, decimals: decimals(for: unit))) \(unit)"
+        var secondary: String?
+        if let sats = transaction.satsAmount, sats > 0 {
+            secondary = PocketZapFormat.sats(Double(sats))
+        }
+        return ("\(sign)\(own)", secondary)
+    }
+
+    private func subtitle(for transaction: TransactionDTO, title: String) -> String {
+        let normalizedTitle = title.lowercased()
+        var parts: [String] = []
+        if let account = accountName(transaction.accountId),
+           !account.isEmpty,
+           account.lowercased() != normalizedTitle {
+            parts.append(account)
+        }
+        if let category = transaction.category, !category.isEmpty {
+            let name = displayCategory(category)
+            if name.lowercased() != normalizedTitle, !parts.contains(name) {
+                parts.append(name)
+            }
+        }
+        parts.append(PocketZapFormat.time(ms: transaction.createdAt))
+        return parts.joined(separator: " · ")
+    }
+
     private func transactionRow(_ transaction: TransactionDTO) -> some View {
         let type = transaction.txType ?? .expense
+        let amounts = amountText(for: transaction, type: type)
+        let rowTitle = title(for: transaction)
         return HStack(alignment: .center, spacing: PocketZapSpacing.md) {
             PocketZapIconChip(systemImage: type.systemImage, tint: tint(for: type), size: 38)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title(for: transaction))
+                Text(rowTitle)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(PocketZapColors.text)
                     .lineLimit(1)
                 HStack(spacing: PocketZapSpacing.xs) {
                     PocketZapBadge(type.title, tint: tint(for: type))
-                    if let category = transaction.category, !category.isEmpty {
-                        Text(displayCategory(category))
-                            .font(.caption2)
-                            .foregroundStyle(PocketZapColors.muted)
-                    }
-                    Text(PocketZapFormat.time(ms: transaction.createdAt))
+                    Text(subtitle(for: transaction, title: rowTitle))
                         .font(.caption2)
                         .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
                 }
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 3) {
-                Text("\(signPrefix(type))\(PocketZapFormat.number(transaction.amount, decimals: decimals(for: transaction.unit))) \(transaction.unit)")
+            Spacer(minLength: PocketZapSpacing.xs)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(amounts.primary)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(tint(for: type))
-                if let account = accountName(transaction.accountId), !account.isEmpty {
-                    Text(account)
-                        .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let secondary = amounts.secondary {
+                    Text(secondary)
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
                         .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             Menu {

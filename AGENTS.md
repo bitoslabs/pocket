@@ -17,3 +17,6 @@ make test-all       # Web tests + deploy check + Rust tests + Rust clippy + i18n
 make check-macos    # Verify macOS SwiftUI package compiles
 make check-desktop  # Verify Windows & Linux desktop shells compile
 ```
+
+Desktop voice uses bundled whisper.cpp: install `cmake` before building. Linux
+builds also need ALSA development headers (`libasound2-dev`).

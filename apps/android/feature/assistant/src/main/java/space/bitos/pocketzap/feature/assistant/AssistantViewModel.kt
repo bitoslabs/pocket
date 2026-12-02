@@ -34,6 +34,7 @@ data class AssistantMessage(
     val draft: AiTransactionDraft? = null,
     val streaming: Boolean = false,
     val saved: Boolean = false,
+    val imageDataUrl: String? = null,
 ) {
     enum class Role { USER, ASSISTANT, TOOL, PROPOSAL }
 }
@@ -107,11 +108,23 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         runCatching { client.packs() }.getOrNull()?.let { state = state.copy(packs = it) }
     }
 
-    fun send(text: String) {
-        val prompt = text.trim()
+    fun send(text: String, imageDataUrl: String? = null) {
+        val trimmed = text.trim()
+        val prompt = if (trimmed.isEmpty() && imageDataUrl != null) {
+            "What can you tell me from this image?"
+        } else {
+            trimmed
+        }
         if (prompt.isEmpty() || state.busy || !state.authenticated) return
-        append(AssistantMessage(id = nextId++, role = AssistantMessage.Role.USER, text = prompt))
-        history += AiChatMessage(role = "user", content = prompt)
+        append(
+            AssistantMessage(
+                id = nextId++,
+                role = AssistantMessage.Role.USER,
+                text = prompt,
+                imageDataUrl = imageDataUrl,
+            )
+        )
+        history += AiChatMessage(role = "user", content = prompt, imageDataUrl = imageDataUrl)
         state = state.copy(busy = true, error = null)
         chatJob = viewModelScope.launch { runConversation() }
     }

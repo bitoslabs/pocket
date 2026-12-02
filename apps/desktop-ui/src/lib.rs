@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod ai;
+mod dictation;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +24,8 @@ use pocketzap_domain::{
     LedgerAccount, RecurringFrequency, RecurringRule, Transaction, TxType,
 };
 use ai::{default_ai_session_path, AiClient, ChatReply};
+use base64::Engine as _;
+use dictation::DictationEvent;
 use pocketzap_ffi::{
     CategorySpending, CategoryTrend, ContractError, CoreConfig, DashboardSnapshot, JournalFilter,
     PocketZapCore, RecurringStats, SyncStatus, TransactionFilter, TransactionStats,
@@ -528,6 +531,16 @@ fn pz_section(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: Option<&s
 }
 
 fn pz_stat(ui: &mut egui::Ui, label: &str, value: f64, color: Color32) {
+    pz_stat_fiat(ui, label, value, None, color);
+}
+
+fn pz_stat_fiat(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: f64,
+    fiat: Option<&str>,
+    color: Color32,
+) {
     let palette = pz();
     egui::Frame::NONE
         .fill(palette.surface2)
@@ -542,7 +555,25 @@ fn pz_stat(ui: &mut egui::Ui, label: &str, value: f64, color: Color32) {
                     .color(palette.muted),
             );
             ui.label(RichText::new(fmt_num(value)).size(16.0).strong().color(color));
+            if let Some(fiat) = fiat {
+                ui.label(RichText::new(fiat).size(10.0).color(palette.muted));
+            }
         });
+}
+
+fn pz_unit_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
+    let palette = pz();
+    let text = RichText::new(label)
+        .size(10.5)
+        .strong()
+        .color(if active { Color32::WHITE } else { palette.muted });
+    ui.add(
+        egui::Button::new(text)
+            .fill(if active { palette.accent } else { Color32::TRANSPARENT })
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(egui::CornerRadius::same(9))
+            .min_size(egui::vec2(0.0, 22.0)),
+    )
 }
 
 fn pz_quick_action(ui: &mut egui::Ui, label: &str, color: Color32) -> bool {
@@ -736,6 +767,17 @@ fn fmt_num(value: f64) -> String {
     } else {
         format!("{value}")
     }
+}
+
+fn fmt_fiat(value: f64, currency: &str) -> String {
+    if !value.is_finite() {
+        return "0".to_string();
+    }
+    let decimals = match currency.trim().to_uppercase().as_str() {
+        "LAK" | "JPY" | "VND" | "KHR" | "IDR" | "CLP" | "ISK" | "HUF" => 0,
+        _ => 2,
+    };
+    format!("{:.*}", decimals, value)
 }
 
 fn nonempty(value: &str) -> Option<String> {
@@ -1164,10 +1206,17 @@ struct AiDraft {
 }
 
 #[derive(Clone)]
+struct AiAttachment {
+    name: String,
+    data_url: String,
+}
+
+#[derive(Clone)]
 struct AiUiMessage {
     role: AiRole,
     text: String,
     tool_name: Option<String>,
+    image_name: Option<String>,
     draft: Option<AiDraft>,
     streaming: bool,
     saved: bool,
@@ -1253,6 +1302,7 @@ struct DesktopApp {
     import_claim_guest: bool,
     new_relay: String,
     price_currency: String,
+    tx_display_unit: String,
     generated_nsec: Option<String>,
     generated_nsec_revealed: bool,
     sync_report: String,
@@ -1284,6 +1334,12 @@ struct DesktopApp {
     ai_rx: Option<mpsc::Receiver<AiEvent>>,
     ai_topup_rx: Option<mpsc::Receiver<AiEvent>>,
     ai_cancel: Arc<AtomicBool>,
+    ai_attachment: Option<AiAttachment>,
+    ai_dictation_rx: Option<mpsc::Receiver<DictationEvent>>,
+    ai_dictation_stop: Arc<AtomicBool>,
+    ai_recording: bool,
+    ai_transcribing: bool,
+    ai_dictation_status: Option<String>,
 }
 
 impl DesktopApp {
@@ -1343,6 +1399,7 @@ impl DesktopApp {
             import_claim_guest: true,
             new_relay: String::new(),
             price_currency: "USD".to_string(),
+            tx_display_unit: "sats".to_string(),
             generated_nsec: None,
             generated_nsec_revealed: false,
             sync_report: String::new(),
@@ -1373,6 +1430,12 @@ impl DesktopApp {
             ai_rx: None,
             ai_topup_rx: None,
             ai_cancel: Arc::new(AtomicBool::new(false)),
+            ai_attachment: None,
+            ai_dictation_rx: None,
+            ai_dictation_stop: Arc::new(AtomicBool::new(false)),
+            ai_recording: false,
+            ai_transcribing: false,
+            ai_dictation_status: None,
         };
         app.refresh_all();
         app
@@ -3075,9 +3138,193 @@ impl DesktopApp {
 
     // -- UI: Transactions --------------------------------------------------
 
+    /// Effective BTC rate for a currency from the cached rate table.
+    fn rate_for(&self, currency: &str) -> f64 {
+        let code = currency.trim().to_uppercase();
+        if code.is_empty() || code == "SATS" || code == "BTC" {
+            return 0.0;
+        }
+        self.rates
+            .iter()
+            .find(|row| row.currency.eq_ignore_ascii_case(&code))
+            .map(|row| row.btc_rate)
+            .filter(|rate| *rate > 0.0)
+            .unwrap_or(0.0)
+    }
+
+    fn fiat_rate(&self) -> f64 {
+        self.rate_for(&self.price_currency)
+    }
+
+    /// Fiat value for a sats amount in the configured display currency.
+    fn fiat_text(&self, sats: f64) -> Option<String> {
+        let rate = self.fiat_rate();
+        if rate <= 0.0 || !sats.is_finite() || sats <= 0.0 {
+            return None;
+        }
+        let value = (sats / 100_000_000.0) * rate;
+        if !value.is_finite() || value <= 0.0 {
+            return None;
+        }
+        let code = self.price_currency.trim().to_uppercase();
+        Some(format!("{} {}", fmt_fiat(value, &code), code))
+    }
+
+    /// Primary and secondary amount strings for the selected ledger unit.
+    fn tx_amount_display(&self, tx: &Transaction) -> (String, Option<String>) {
+        let sign = match tx.tx_type {
+            TxType::Income | TxType::InvestmentReturn => "+",
+            TxType::Expense | TxType::Investment => "-",
+            TxType::Adjustment => {
+                if matches!(tx.direction, Some(AdjustmentDirection::Out)) {
+                    "-"
+                } else {
+                    "+"
+                }
+            }
+            TxType::Transfer => "",
+        };
+        let unit = tx.unit.code().to_uppercase();
+        let amount = tx.amount.abs();
+
+        if unit.is_empty() || unit == "SATS" {
+            let sats_text = format!("{} SATS", fmt_num(amount));
+            let fiat = self.fiat_text(amount);
+            if self.tx_display_unit == "fiat" {
+                if let Some(fiat) = fiat.clone() {
+                    return (format!("{sign}{fiat}"), Some(sats_text));
+                }
+            }
+            return (format!("{sign}{sats_text}"), fiat);
+        }
+
+        let own = format!("{} {}", fmt_num(amount), unit);
+        let secondary = tx
+            .sats_amount
+            .filter(|sats| *sats > 0)
+            .map(|sats| format!("{} sats", fmt_num(sats as f64)));
+        (format!("{sign}{own}"), secondary)
+    }
+
+    fn unit_toggle_ui(&mut self, ui: &mut egui::Ui) {
+        let fiat_available = self.fiat_rate() > 0.0;
+        let fiat_label = self.price_currency.trim().to_uppercase();
+        ui.horizontal(|ui| {
+            if pz_unit_button(ui, "Sats", self.tx_display_unit != "fiat").clicked() {
+                self.tx_display_unit = "sats".to_string();
+            }
+            if fiat_available
+                && pz_unit_button(ui, &fiat_label, self.tx_display_unit == "fiat").clicked()
+            {
+                self.tx_display_unit = "fiat".to_string();
+            }
+        });
+    }
+
+    fn month_summary_ui(&self, ui: &mut egui::Ui) {
+        let Some(snapshot) = self.dashboard.as_ref() else {
+            return;
+        };
+        let totals = snapshot.period_totals.clone();
+        let is_sats_ledger = snapshot
+            .balances_by_currency
+            .keys()
+            .next()
+            .map(|unit| unit.eq_ignore_ascii_case("SATS"))
+            .unwrap_or(true);
+        let income_fiat = if is_sats_ledger {
+            self.fiat_text(totals.income)
+        } else {
+            None
+        };
+        let expense_fiat = if is_sats_ledger {
+            self.fiat_text(totals.expenses)
+        } else {
+            None
+        };
+        let net_fiat = if is_sats_ledger {
+            self.fiat_text(totals.net_cash_flow.abs())
+        } else {
+            None
+        };
+        let palette = pz();
+        pz_card_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("This month")
+                        .size(13.0)
+                        .strong()
+                        .color(palette.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {} entries",
+                            self.price_currency.to_uppercase(),
+                            self.transactions.len()
+                        ))
+                        .size(10.0)
+                        .color(palette.muted),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            ui.columns(3, |cols| {
+                pz_stat_fiat(
+                    &mut cols[0],
+                    "Income",
+                    totals.income,
+                    income_fiat.as_deref(),
+                    palette.income,
+                );
+                pz_stat_fiat(
+                    &mut cols[1],
+                    "Spending",
+                    totals.expenses,
+                    expense_fiat.as_deref(),
+                    palette.expense,
+                );
+                let net_color = if totals.net_cash_flow >= 0.0 {
+                    palette.income
+                } else {
+                    palette.expense
+                };
+                pz_stat_fiat(
+                    &mut cols[2],
+                    "Net",
+                    totals.net_cash_flow.abs(),
+                    net_fiat.as_deref(),
+                    net_color,
+                );
+            });
+        });
+    }
+
     fn tab_transactions(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Transactions");
-        ui.separator();
+        let palette = pz();
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("LEDGER")
+                        .size(10.0)
+                        .strong()
+                        .color(palette.accent),
+                );
+                ui.label(RichText::new("Transactions").size(24.0).strong().color(palette.text));
+                ui.label(
+                    RichText::new(format!("{} entries", self.transactions.len()))
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.unit_toggle_ui(ui);
+            });
+        });
+        ui.add_space(pz_gap());
+
+        self.month_summary_ui(ui);
+        ui.add_space(pz_gap());
         self.tx_filters(ui);
 
         let txs = self.transactions.clone();
@@ -3087,62 +3334,105 @@ impl DesktopApp {
         let mut edit: Option<Transaction> = None;
         let mut delete: Option<String> = None;
 
-        egui::Grid::new("tx_table")
-            .num_columns(8)
-            .striped(true)
-            .show(ui, |ui| {
-                for header in [
-                    "Date",
-                    "Type",
-                    "Amount",
-                    "Account",
-                    "Category",
-                    "Asset",
-                    "Description",
-                    "Actions",
-                ] {
-                    ui.label(RichText::new(header).strong());
+        if txs.is_empty() {
+            ui.label(
+                RichText::new("No transactions match the current filters")
+                    .size(11.5)
+                    .color(palette.muted),
+            );
+        } else {
+            for tx in &txs {
+                let color = tx_type_color(tx.tx_type);
+                let account_id = tx
+                    .account_id
+                    .clone()
+                    .or_else(|| tx.from_account_id.clone())
+                    .or_else(|| tx.to_account_id.clone())
+                    .unwrap_or_default();
+                let account = account_label(&accounts, &account_id);
+                let category = tx
+                    .category
+                    .as_deref()
+                    .map(|id| category_label(&categories, id))
+                    .unwrap_or_else(|| "—".to_string());
+                let asset = tx
+                    .asset_id
+                    .as_deref()
+                    .map(|id| asset_label(&assets, id))
+                    .unwrap_or_else(|| "—".to_string());
+                let title = tx
+                    .description
+                    .clone()
+                    .filter(|title| !title.is_empty())
+                    .unwrap_or_else(|| tx_type_label(tx.tx_type).to_string());
+                let normalized_title = title.to_lowercase();
+                let mut subtitle_parts: Vec<String> = Vec::new();
+                let type_label = tx_type_label(tx.tx_type).to_string();
+                if type_label.to_lowercase() != normalized_title {
+                    subtitle_parts.push(type_label);
                 }
-                ui.end_row();
-                for tx in &txs {
-                    ui.label(format_date(tx.created_at));
-                    ui.label(tx_type_label(tx.tx_type));
-                    ui.monospace(format!("{} {}", fmt_num(tx.amount), tx.unit.code()));
-                    let account_id = tx
-                        .account_id
-                        .clone()
-                        .or_else(|| tx.from_account_id.clone())
-                        .or_else(|| tx.to_account_id.clone())
-                        .unwrap_or_default();
-                    ui.label(account_label(&accounts, &account_id));
-                    ui.label(
-                        tx.category
-                            .as_deref()
-                            .map(|id| category_label(&categories, id))
-                            .unwrap_or_else(|| "—".to_string()),
-                    );
-                    ui.label(
-                        tx.asset_id
-                            .as_deref()
-                            .map(|id| asset_label(&assets, id))
-                            .unwrap_or_else(|| "—".to_string()),
-                    );
-                    ui.label(tx.description.clone().unwrap_or_default());
-                    ui.horizontal(|ui| {
-                        if ui.small_button("Edit").clicked() {
-                            edit = Some(tx.clone());
-                        }
-                        if ui.small_button("Delete").clicked() {
-                            delete = Some(tx.id.clone());
-                        }
+                if category != "—" && category.to_lowercase() != normalized_title {
+                    subtitle_parts.push(category);
+                }
+                if account != "—" && account.to_lowercase() != normalized_title {
+                    subtitle_parts.push(account);
+                }
+                if asset != "—" {
+                    subtitle_parts.push(asset);
+                }
+                subtitle_parts.push(format_date(tx.created_at));
+                let subtitle = subtitle_parts.join(" · ");
+                let (primary, secondary) = self.tx_amount_display(tx);
+
+                egui::Frame::NONE
+                    .fill(palette.surface)
+                    .stroke(egui::Stroke::new(1.0_f32, palette.border_soft))
+                    .corner_radius(egui::CornerRadius::same(14))
+                    .inner_margin(egui::Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (bar, _) = ui.allocate_exact_size(
+                                egui::vec2(3.0, 34.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter()
+                                .rect_filled(bar, egui::CornerRadius::same(2), color);
+                            ui.add_space(6.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new(&title).size(13.5).strong().color(palette.text));
+                                ui.label(RichText::new(&subtitle).size(10.5).color(palette.muted));
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            RichText::new(&primary)
+                                                .size(13.0)
+                                                .strong()
+                                                .color(color),
+                                        );
+                                        if let Some(secondary) = &secondary {
+                                            ui.label(
+                                                RichText::new(secondary)
+                                                    .size(10.0)
+                                                    .color(palette.muted),
+                                            );
+                                        }
+                                    });
+                                    if ui.small_button("Edit").clicked() {
+                                        edit = Some(tx.clone());
+                                    }
+                                    if ui.small_button("Delete").clicked() {
+                                        delete = Some(tx.id.clone());
+                                    }
+                                },
+                            );
+                        });
                     });
-                    ui.end_row();
-                }
-                if txs.is_empty() {
-                    ui.label("No transactions match the current filters");
-                    ui.end_row();
-                }
-            });
+                ui.add_space(6.0);
+            }
+        }
 
         if let Some(tx) = edit {
             self.edit_transaction(&tx);
@@ -4165,6 +4455,9 @@ impl DesktopApp {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::TOP),
                                     |ui| {
+                                        if let Some(name) = &message.image_name {
+                                            pz_badge(ui, &format!("🖼 {name}"), pz().accent);
+                                        }
                                         pz_badge(ui, &message.text, pz().accent);
                                     },
                                 );
@@ -4250,36 +4543,211 @@ impl DesktopApp {
                 });
 
             ui.separator();
-            ui.add(
-                egui::TextEdit::multiline(&mut self.ai_input)
-                    .desired_rows(2)
-                    .hint_text("Ask about budgets, spending, zaps or journal notes…"),
-            );
-            ui.horizontal(|ui| {
-                if self.ai_busy {
-                    if ui.button("Stop").clicked() {
-                        self.ai_cancel.store(true, Ordering::Relaxed);
-                        self.ai_busy = false;
+            let mut remove_attachment = false;
+            let mut attach_requested = false;
+            let mut dictation_requested = false;
+            let mut send_requested = false;
+            let mut stop_requested = false;
+            egui::Frame::NONE
+                .fill(pz().surface)
+                .stroke(egui::Stroke::new(1.5_f32, pz().accent))
+                .corner_radius(egui::CornerRadius::same(20))
+                .inner_margin(egui::Margin::same(10))
+                .show(ui, |ui| {
+                    if let Some(attachment) = &self.ai_attachment {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("🖼 {}", attachment.name))
+                                    .size(10.5)
+                                    .color(pz().text2),
+                            );
+                            if ui.small_button("✕").on_hover_text("Remove image").clicked() {
+                                remove_attachment = true;
+                            }
+                        });
                     }
-                } else {
-                    let can_send = !self.ai_input.trim().is_empty();
-                    if ui.add_enabled(can_send, egui::Button::new("Send")).clicked() {
-                        let text = self.ai_input.trim().to_string();
-                        self.ai_input.clear();
-                        self.ai_send(text);
-                    }
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.ai_input)
+                            .frame(false)
+                            .desired_rows(1)
+                            .hint_text("Ask about budgets, spending, zaps or journal notes…"),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button(RichText::new("🖼").size(16.0))
+                            .on_hover_text("Attach image")
+                            .clicked()
+                        {
+                            attach_requested = true;
+                        }
+                        let dictation_label = if self.ai_recording {
+                            "⏹"
+                        } else if self.ai_transcribing {
+                            "…"
+                        } else {
+                            "🎙"
+                        };
+                        if ui
+                            .add_enabled(
+                                !self.ai_transcribing,
+                                egui::Button::new(RichText::new(dictation_label).size(16.0)),
+                            )
+                            .on_hover_text(if self.ai_recording {
+                                "Stop recording"
+                            } else {
+                                "Voice input (local Whisper)"
+                            })
+                            .clicked()
+                        {
+                            dictation_requested = true;
+                        }
+                        if let Some(status) = &self.ai_dictation_status {
+                            ui.label(RichText::new(status).size(9.5).color(pz().muted));
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if self.ai_busy {
+                                if ui.button("Stop").clicked() {
+                                    stop_requested = true;
+                                }
+                            } else {
+                                let can_send =
+                                    !self.ai_input.trim().is_empty() || self.ai_attachment.is_some();
+                                if ui
+                                    .add_enabled(
+                                        can_send,
+                                        egui::Button::new(RichText::new("↑").size(18.0))
+                                            .min_size(egui::vec2(38.0, 32.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    send_requested = true;
+                                }
+                            }
+                        });
+                    });
+                });
+            if remove_attachment {
+                self.ai_attachment = None;
+            }
+            if attach_requested {
+                self.attach_image();
+            }
+            if dictation_requested {
+                self.toggle_dictation();
+            }
+            if stop_requested {
+                self.ai_cancel.store(true, Ordering::Relaxed);
+                self.ai_busy = false;
+            }
+            if send_requested {
+                if self.ai_recording {
+                    self.ai_dictation_stop.store(true, Ordering::Relaxed);
+                    self.ai_recording = false;
+                    self.ai_transcribing = false;
+                    self.ai_dictation_status = None;
+                    self.ai_dictation_rx = None;
                 }
-                ui.label(
-                    RichText::new("Zero-retention · aggregates only · no private keys")
-                        .size(9.5)
-                        .color(pz().muted),
-                );
-            });
+                let image = self.ai_attachment.take();
+                let text = std::mem::take(&mut self.ai_input);
+                self.ai_send(text, image);
+            }
+            ui.label(
+                RichText::new("Zero-retention · aggregates only · no private keys")
+                    .size(9.5)
+                    .color(pz().muted),
+            );
         });
     }
 
-    fn ai_send(&mut self, text: String) {
-        if text.is_empty() || self.ai_busy {
+    fn attach_image(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif"])
+            .pick_file()
+        else {
+            return;
+        };
+        match read_attachment(&path) {
+            Ok(attachment) => {
+                self.ai_attachment = Some(attachment);
+                self.ai_error = None;
+            }
+            Err(error) => self.ai_error = Some(error),
+        }
+    }
+
+    fn toggle_dictation(&mut self) {
+        if self.ai_recording {
+            self.ai_dictation_stop.store(true, Ordering::Relaxed);
+            self.ai_recording = false;
+            self.ai_transcribing = true;
+            self.ai_dictation_status = Some("Transcribing…".to_string());
+            return;
+        }
+        if self.ai_transcribing {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.ai_dictation_stop = stop.clone();
+        let (sender, receiver) = mpsc::channel();
+        self.ai_dictation_rx = Some(receiver);
+        self.ai_recording = true;
+        self.ai_transcribing = false;
+        self.ai_dictation_status = Some("Listening… click the mic to stop.".to_string());
+        dictation::start(stop, sender);
+    }
+
+    fn pump_dictation_events(&mut self, ctx: &egui::Context) {
+        let mut events = Vec::new();
+        if let Some(receiver) = self.ai_dictation_rx.take() {
+            while let Ok(event) = receiver.try_recv() {
+                events.push(event);
+            }
+            self.ai_dictation_rx = Some(receiver);
+        }
+        let mut finished = false;
+        for event in events {
+            match event {
+                DictationEvent::Status(status) => {
+                    self.ai_dictation_status = Some(status);
+                }
+                DictationEvent::Transcript(text) => {
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        if !self.ai_input.trim().is_empty() {
+                            self.ai_input.push(' ');
+                        }
+                        self.ai_input.push_str(text);
+                    }
+                    self.ai_recording = false;
+                    self.ai_transcribing = false;
+                    self.ai_dictation_status = None;
+                    finished = true;
+                }
+                DictationEvent::Error(error) => {
+                    self.ai_recording = false;
+                    self.ai_transcribing = false;
+                    self.ai_dictation_status = None;
+                    self.ai_error = Some(error);
+                    finished = true;
+                }
+            }
+        }
+        if finished {
+            self.ai_dictation_rx = None;
+        }
+        if self.ai_recording || self.ai_transcribing {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    fn ai_send(&mut self, text: String, image: Option<AiAttachment>) {
+        let trimmed = text.trim();
+        let prompt = if trimmed.is_empty() && image.is_some() {
+            "What can you tell me from this image?".to_string()
+        } else {
+            trimmed.to_string()
+        };
+        if prompt.is_empty() || self.ai_busy {
             return;
         }
         if !self.ai_authenticated() {
@@ -4290,20 +4758,29 @@ impl DesktopApp {
         self.ai_error = None;
         self.ai_messages.push(AiUiMessage {
             role: AiRole::User,
-            text: text.clone(),
+            text: prompt.clone(),
             tool_name: None,
+            image_name: image.as_ref().map(|item| item.name.clone()),
             draft: None,
             streaming: false,
             saved: false,
         });
+        let content = match image {
+            Some(image) => serde_json::json!([
+                { "type": "text", "text": prompt },
+                { "type": "image_url", "image_url": { "url": image.data_url } },
+            ]),
+            None => serde_json::json!(prompt),
+        };
         self.ai_history.push(serde_json::json!({
             "role": "user",
-            "content": text,
+            "content": content,
         }));
         self.ai_messages.push(AiUiMessage {
             role: AiRole::Assistant,
             text: String::new(),
             tool_name: None,
+            image_name: None,
             draft: None,
             streaming: true,
             saved: false,
@@ -4471,6 +4948,7 @@ impl DesktopApp {
                 role: AiRole::Tool,
                 text: String::new(),
                 tool_name: Some(call.name.clone()),
+                image_name: None,
                 draft: None,
                 streaming: false,
                 saved: false,
@@ -4481,6 +4959,7 @@ impl DesktopApp {
                         role: AiRole::Proposal,
                         text: String::new(),
                         tool_name: None,
+                        image_name: None,
                         draft: Some(AiDraft {
                             amount: draft
                                 .get("amount")
@@ -5717,6 +6196,7 @@ impl eframe::App for DesktopApp {
         }
 
         self.pump_ai_events(ctx);
+        self.pump_dictation_events(ctx);
         self.handle_shortcuts(ctx);
         self.top_bar(ctx);
         self.status_bar(ctx);
@@ -5731,6 +6211,36 @@ impl eframe::App for DesktopApp {
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
+
+fn read_attachment(path: &Path) -> Result<AiAttachment, String> {
+    let metadata = std::fs::metadata(path).map_err(|error| format!("Could not read image: {error}"))?;
+    if metadata.len() > 8 * 1024 * 1024 {
+        return Err("Image is too large (max 8 MB).".to_string());
+    }
+    let bytes = std::fs::read(path).map_err(|error| format!("Could not read image: {error}"))?;
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mime = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => "image/jpeg",
+    };
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("Image")
+        .to_string();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(AiAttachment {
+        name,
+        data_url: format!("data:{mime};base64,{encoded}"),
+    })
+}
 
 fn default_appearance_path() -> Option<PathBuf> {
     default_db_path().and_then(|path| path.parent().map(|dir| dir.join("appearance.conf")))

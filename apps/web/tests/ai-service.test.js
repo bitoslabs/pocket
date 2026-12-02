@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   AiError,
+  buildUserContent,
   createSseParser,
   parseSseBlock,
   toAiError,
@@ -65,4 +66,23 @@ test('toAiError keeps the service error body and payment state', async () => {
   assert.equal(error.requestId, 'req-1');
   assert.equal(error.isPaymentRequired, true);
   assert.equal(error.details.balanceUnits, '0');
+});
+
+test('buildUserContent keeps text-only messages as strings', () => {
+  assert.equal(buildUserContent('  hello  ', null), 'hello');
+});
+
+test('buildUserContent emits OpenAI-compatible image parts', () => {
+  const content = buildUserContent('What is this?', 'data:image/jpeg;base64,abc');
+  assert.deepEqual(content, [
+    { type: 'text', text: 'What is this?' },
+    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,abc' } },
+  ]);
+});
+
+test('buildUserContent supports image-only messages', () => {
+  const content = buildUserContent('', 'data:image/png;base64,abc');
+  assert.deepEqual(content, [
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } },
+  ]);
 });

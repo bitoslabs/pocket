@@ -1,5 +1,6 @@
 package space.bitos.pocketzap.feature.transactions
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -209,6 +210,8 @@ fun TransactionsScreen(
                     MonthSummaryCard(
                         transactions = state.transactions,
                         accounts = state.accounts,
+                        fiatRate = viewModel.fiatRate(),
+                        priceCurrency = state.priceCurrency,
                     )
                 }
             }
@@ -317,14 +320,32 @@ fun TransactionsScreen(
                     }
                 }
             } else {
+                val fiatRate = viewModel.fiatRate()
+                val displayUnit = if (state.displayUnit == "fiat" && fiatRate > 0) {
+                    "fiat"
+                } else {
+                    "sats"
+                }
                 item {
-                    Text(
-                        if (filtersActive) "Filtered transactions" else "All transactions",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PzColors.text,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (filtersActive) "Filtered transactions" else "All transactions",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                        )
+                        if (fiatRate > 0) {
+                            UnitToggle(
+                                unit = displayUnit,
+                                priceCurrency = state.priceCurrency,
+                                onChange = viewModel::setDisplayUnit,
+                            )
+                        }
+                    }
                 }
                 groups.forEach { (day, dayTransactions) ->
                     item(key = "day-$day") {
@@ -334,10 +355,18 @@ fun TransactionsScreen(
                         )
                     }
                     items(dayTransactions, key = { it.id }) { tx ->
+                        val amounts = amountDisplay(
+                            tx = tx,
+                            displayUnit = displayUnit,
+                            fiatRate = fiatRate,
+                            priceCurrency = state.priceCurrency,
+                        )
                         TransactionListItem(
                             tx = tx,
                             accountLabel = viewModel.accountName(tx.accountId),
                             categoryLabel = viewModel.categoryName(tx.category),
+                            primaryAmount = amounts.first,
+                            secondaryAmount = amounts.second,
                             onEdit = {
                                 editing = tx
                                 showEditor = true
@@ -409,6 +438,8 @@ fun TransactionsScreen(
 private fun MonthSummaryCard(
     transactions: List<Transaction>,
     accounts: List<LedgerAccount>,
+    fiatRate: Double,
+    priceCurrency: String,
 ) {
     val primary = accounts.firstOrNull { it.isDefault }?.currency
         ?: accounts.firstOrNull()?.currency
@@ -427,6 +458,7 @@ private fun MonthSummaryCard(
         .filter { it.type == TxTypes.EXPENSE }
         .sumOf { it.amount }
     val net = income - spending
+    val isSatsLedger = primary.equals("SATS", ignoreCase = true)
 
     PzCard {
         Row(
@@ -453,18 +485,25 @@ private fun MonthSummaryCard(
             MonthStat(
                 label = "Income",
                 value = "+${formatAmount(income, primary)}",
+                secondary = if (isSatsLedger) fiatText(income, fiatRate, priceCurrency) else null,
                 color = PzColors.income,
                 modifier = Modifier.weight(1f),
             )
             MonthStat(
                 label = "Spending",
                 value = "-${formatAmount(spending, primary)}",
+                secondary = if (isSatsLedger) fiatText(spending, fiatRate, priceCurrency) else null,
                 color = PzColors.expense,
                 modifier = Modifier.weight(1f),
             )
             MonthStat(
                 label = "Net",
                 value = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net), primary)}",
+                secondary = if (isSatsLedger) {
+                    fiatText(kotlin.math.abs(net), fiatRate, priceCurrency)
+                } else {
+                    null
+                },
                 color = if (net >= 0) PzColors.income else PzColors.expense,
                 modifier = Modifier.weight(1f),
             )
@@ -476,6 +515,7 @@ private fun MonthSummaryCard(
 private fun MonthStat(
     label: String,
     value: String,
+    secondary: String? = null,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -492,7 +532,62 @@ private fun MonthStat(
             color = color,
             maxLines = 1,
         )
+        if (secondary != null) {
+            Text(
+                secondary,
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
+}
+
+@Composable
+private fun UnitToggle(
+    unit: String,
+    priceCurrency: String,
+    onChange: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(PzColors.surface2)
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        UnitToggleButton(
+            label = "Sats",
+            active = unit == "sats",
+            onClick = { onChange("sats") },
+        )
+        UnitToggleButton(
+            label = priceCurrency.uppercase(),
+            active = unit == "fiat",
+            onClick = { onChange("fiat") },
+        )
+    }
+}
+
+@Composable
+private fun UnitToggleButton(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        label,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (active) PzColors.accent else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = if (active) Color.White else PzColors.muted,
+        maxLines = 1,
+    )
 }
 
 @Composable
@@ -521,11 +616,33 @@ private fun TransactionListItem(
     tx: Transaction,
     accountLabel: String,
     categoryLabel: String,
+    primaryAmount: String,
+    secondaryAmount: String?,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val tint = txTypeColor(tx.type)
+    val title = tx.description?.takeIf { it.isNotBlank() } ?: txTypeLabel(tx.type)
+    val subtitleParts = buildList {
+        val typeLabel = txTypeLabel(tx.type)
+        if (!typeLabel.equals(title, ignoreCase = true)) add(typeLabel)
+        if (categoryLabel.isNotBlank() &&
+            categoryLabel != "Uncategorized" &&
+            !categoryLabel.equals(title, ignoreCase = true)
+        ) {
+            add(categoryLabel)
+        }
+        if (accountLabel.isNotBlank() &&
+            accountLabel != "No account" &&
+            !accountLabel.equals(title, ignoreCase = true)
+        ) {
+            add(accountLabel)
+        }
+    }
+    val subtitle = (subtitleParts + DateFormat.format("h:mm a", tx.createdAt).toString())
+        .joinToString(" · ")
+
     PzCard(modifier = Modifier.clickable(onClick = onEdit)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -539,7 +656,7 @@ private fun TransactionListItem(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    tx.description?.takeIf { it.isNotBlank() } ?: txTypeLabel(tx.type),
+                    title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = PzColors.text,
@@ -547,25 +664,29 @@ private fun TransactionListItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${txTypeLabel(tx.type)} · $categoryLabel · $accountLabel",
+                    subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = PzColors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    DateFormat.format("h:mm a", tx.createdAt).toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
-                )
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    "${signFor(tx)}${formatAmount(tx.amount, tx.unit)} ${tx.unit}",
+                    primaryAmount,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = tint,
+                    maxLines = 1,
                 )
+                if (secondaryAmount != null) {
+                    Text(
+                        secondaryAmount,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                        maxLines = 1,
+                    )
+                }
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
@@ -646,6 +767,40 @@ private fun signFor(tx: Transaction): String = when (tx.type) {
     TxTypes.EXPENSE, TxTypes.INVESTMENT -> "-"
     TxTypes.ADJUSTMENT -> if (tx.direction == AdjustmentDirections.OUT) "-" else "+"
     else -> ""
+}
+
+private fun fiatText(sats: Double, rate: Double, currency: String): String? {
+    if (rate <= 0 || !sats.isFinite() || sats <= 0) return null
+    val value = (sats / 100_000_000.0) * rate
+    if (!value.isFinite() || value <= 0) return null
+    return "${formatAmount(value, currency)} ${currency.uppercase()}"
+}
+
+private fun amountDisplay(
+    tx: Transaction,
+    displayUnit: String,
+    fiatRate: Double,
+    priceCurrency: String,
+): Pair<String, String?> {
+    val sign = signFor(tx)
+    val unit = tx.unit.uppercase()
+    val amount = kotlin.math.abs(tx.amount)
+
+    if (unit.isBlank() || unit == "SATS") {
+        val satsText = "${formatAmount(amount, "SATS")} SATS"
+        val fiat = fiatText(amount, fiatRate, priceCurrency)
+        return if (displayUnit == "fiat" && fiat != null) {
+            "${sign}$fiat" to satsText
+        } else {
+            "${sign}$satsText" to fiat
+        }
+    }
+
+    val own = "${formatAmount(amount, unit)} $unit"
+    val secondary = tx.satsAmount
+        ?.takeIf { it > 0 }
+        ?.let { "${formatAmount(it.toDouble(), "SATS")} sats" }
+    return "${sign}$own" to secondary
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

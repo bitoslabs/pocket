@@ -85,6 +85,26 @@ public final class AppModel {
         Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
     }
 
+    public func fetchProfile() async -> ProfileMetadataDTO? {
+        guard requireCore() else { return nil }
+        do {
+            return try await client.fetchProfile()
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func publishProfile(_ profile: ProfileMetadataDTO) async -> ProfilePublishResultDTO? {
+        guard requireCore() else { return nil }
+        do {
+            return try await client.publishProfile(profile)
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
     public func accountBalance(for accountId: String) -> Double? {
         accountBalances.first(where: { $0.accountId == accountId })?.balance
     }
@@ -260,6 +280,19 @@ public final class AppModel {
             await refreshAccounts()
             await refreshDashboard()
             await refreshTransactions()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    public func setDefaultAccount(_ account: LedgerAccountDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.setDefaultAccount(id: account.id)
+            await refreshAccounts()
+            await refreshDashboard()
             return true
         } catch {
             handle(error)

@@ -165,6 +165,13 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         return callWrite("accounts.upsert", params, LedgerAccount.serializer())
     }
 
+    suspend fun setDefaultAccount(id: String): List<LedgerAccount> =
+        callWrite(
+            "accounts.setDefault",
+            buildJsonObject { put("id", id) },
+            ListSerializer(LedgerAccount.serializer()),
+        )
+
     suspend fun deleteAccount(id: String) {
         unitCall("accounts.delete", buildJsonObject { put("id", id) })
     }
@@ -176,6 +183,19 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
             ListSerializer(AccountBalance.serializer()),
             emptyList(),
         )
+
+    suspend fun fetchProfile(): ProfileMetadata =
+        call(
+            "profile.fetch",
+            JsonObject(emptyMap()),
+            ProfileMetadata.serializer(),
+            ProfileMetadata(),
+        )
+
+    suspend fun publishProfile(profile: ProfileMetadata): ProfilePublishResult {
+        val params = core.json.encodeToJsonElement(ProfileMetadata.serializer(), profile).jsonObject
+        return callWrite("profile.publish", params, ProfilePublishResult.serializer())
+    }
 
     // ---- Assets ----------------------------------------------------------
 

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
@@ -1289,7 +1290,13 @@ private fun IdentitySection(
     onRequestLogout: () -> Unit,
     onRequestErase: () -> Unit,
 ) {
+    var showProfileEditor by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp)) {
+        ProfileCard(
+            state = state,
+            onEdit = { showProfileEditor = true },
+        )
+
         PzCard {
             PzSectionTitle(
                 title = "Identity",
@@ -1490,6 +1497,239 @@ private fun IdentitySection(
                 text = "Erase all data",
                 onClick = onRequestErase,
             )
+        }
+    }
+
+    if (showProfileEditor) {
+        ProfileEditorSheet(
+            initialName = state.profileName,
+            initialAbout = state.profileAbout,
+            initialPicture = state.profilePicture,
+            initialNip05 = state.profileNip05,
+            initialLud16 = state.profileLud16,
+            onDismiss = { showProfileEditor = false },
+            onSave = { name, about, picture, nip05, lud16 ->
+                viewModel.saveProfile(name, about, picture, nip05, lud16)
+                showProfileEditor = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun ProfileCard(
+    state: SettingsUiState,
+    onEdit: () -> Unit,
+) {
+    val name = state.profileName.ifBlank {
+        if (state.authInfo.authenticated) "Nostr profile" else "Local profile"
+    }
+    val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+    PzCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(PzColors.accent.copy(alpha = 0.14f))
+                    .border(1.dp, PzColors.accent.copy(alpha = 0.3f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    initial,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.accent,
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text,
+                )
+                Text(
+                    shortKey(state.authInfo.npub ?: state.authInfo.owner.ifBlank { "No identity yet" }),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = PzColors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = onEdit) {
+                Text("Edit profile", color = PzColors.accent)
+            }
+        }
+        if (state.profileAbout.isNotBlank()) {
+            Text(
+                state.profileAbout,
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.text2,
+            )
+        }
+        if (state.profileNip05.isNotBlank() || state.profileLud16.isNotBlank()) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.profileNip05.isNotBlank()) {
+                    ProfileChip(icon = Icons.Filled.Check, text = state.profileNip05)
+                }
+                if (state.profileLud16.isNotBlank()) {
+                    ProfileChip(icon = Icons.Filled.Bolt, text = state.profileLud16)
+                }
+            }
+        } else {
+            Text(
+                "Add a NIP-05 identifier and Lightning address so people can verify and zap you.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+        }
+        if (state.profilePublishing) {
+            Text(
+                "Publishing profile to Nostr…",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.zap,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProfileChip(icon: ImageVector, text: String) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(PzColors.surface2)
+            .border(1.dp, PzColors.borderSoft, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = PzColors.accent,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = PzColors.text2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProfileEditorSheet(
+    initialName: String,
+    initialAbout: String,
+    initialPicture: String,
+    initialNip05: String,
+    initialLud16: String,
+    onDismiss: () -> Unit,
+    onSave: (name: String, about: String, picture: String, nip05: String, lud16: String) -> Unit,
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var about by remember { mutableStateOf(initialAbout) }
+    var picture by remember { mutableStateOf(initialPicture) }
+    var nip05 by remember { mutableStateOf(initialNip05) }
+    var lud16 by remember { mutableStateOf(initialLud16) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Edit profile",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Publish a kind 0 profile so other Nostr apps can find you.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
+            }
+
+            PzField(
+                value = name,
+                onValueChange = { name = it.take(40) },
+                label = "Display name",
+            )
+            PzField(
+                value = about,
+                onValueChange = { about = it.take(160) },
+                label = "Bio",
+                singleLine = false,
+                minLines = 3,
+            )
+            PzField(
+                value = picture,
+                onValueChange = { picture = it.take(400) },
+                label = "Picture URL",
+            )
+            PzField(
+                value = nip05,
+                onValueChange = { nip05 = it.take(120) },
+                label = "NIP-05 identifier (you@domain.com)",
+            )
+            PzField(
+                value = lud16,
+                onValueChange = { lud16 = it.take(120) },
+                label = "Lightning address (you@getalby.com)",
+            )
+            Text(
+                "Saved locally first. When signed in, PocketZap signs and publishes kind 0 to your relays.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PzSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                PzPrimaryButton(
+                    text = "Save profile",
+                    onClick = { onSave(name, about, picture, nip05, lud16) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -2385,12 +2625,13 @@ private fun AccountsSection(state: SettingsUiState, viewModel: SettingsViewModel
         AccountEditorSheet(
             initial = editing,
             balance = editing?.let { state.accountBalances[it.id] ?: it.openingBalance },
+            isFirstAccount = state.accounts.isEmpty(),
             onDismiss = {
                 editorVisible = false
                 editing = null
             },
-            onSave = { name, currency, opening ->
-                viewModel.saveAccount(editing, name, currency, opening)
+            onSave = { name, currency, opening, makeDefault ->
+                viewModel.saveAccount(editing, name, currency, opening, makeDefault)
                 editorVisible = false
                 editing = null
             },
@@ -2574,14 +2815,18 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
 private fun AccountEditorSheet(
     initial: LedgerAccount?,
     balance: Double?,
+    isFirstAccount: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, currency: String, opening: String) -> Unit,
+    onSave: (name: String, currency: String, opening: String, makeDefault: Boolean) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var currency by remember(initial?.id) { mutableStateOf(initial?.currency ?: "SATS") }
     var opening by remember(initial?.id) {
         mutableStateOf(initial?.openingBalance?.toString() ?: "0")
+    }
+    var makeDefault by remember(initial?.id) {
+        mutableStateOf(initial?.isDefault == true || (initial == null && isFirstAccount))
     }
     var confirmDelete by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2673,9 +2918,36 @@ private fun AccountEditorSheet(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Default account",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Unassigned entries and new transactions use this account.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                }
+                Switch(
+                    checked = makeDefault,
+                    onCheckedChange = { makeDefault = it },
+                    enabled = initial?.isDefault != true &&
+                        !(initial == null && isFirstAccount),
+                    colors = SwitchDefaults.colors(checkedTrackColor = PzColors.accent),
+                )
+            }
+
             PzPrimaryButton(
                 text = if (initial == null) "Add account" else "Save changes",
-                onClick = { onSave(name, currency, opening) },
+                onClick = { onSave(name, currency, opening, makeDefault) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = name.isNotBlank(),
             )

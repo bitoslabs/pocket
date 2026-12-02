@@ -45,6 +45,7 @@ uses the current time. All timestamps in records are Unix milliseconds except
 | `dashboard.snapshot` | `{periodStartMs, periodEndMs}` | `{owner, primaryCashBalance, balancesByCurrency, periodTotals, assetPositions, sync}` |
 | `accounts.list` | — | `LedgerAccount[]` |
 | `accounts.balances` | — | `[{accountId, balance}]` |
+| `accounts.setDefault` | `{id}` | `LedgerAccount[]` with exactly one default |
 | `accounts.upsert` / `accounts.delete` | `LedgerAccount` / `{id}` | record / `null` |
 | `assets.list` | — | `InvestmentAsset[]` |
 | `assets.positions` | — | `[{assetId, quantity, costBasis, invested, returned, investedCost, returnedCost}]` |

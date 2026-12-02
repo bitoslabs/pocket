@@ -16,6 +16,7 @@ import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.LedgerAccount
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.PriceQuote
+import space.bitos.pocketzap.core.rustbridge.ProfileMetadata
 import space.bitos.pocketzap.core.rustbridge.RelayStatus
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.newRecordId
@@ -29,6 +30,12 @@ data class SettingsUiState(
     val error: String? = null,
     val message: String? = null,
     val authInfo: AuthInfo = AuthInfo(),
+    val profileName: String = "",
+    val profileAbout: String = "",
+    val profilePicture: String = "",
+    val profileNip05: String = "",
+    val profileLud16: String = "",
+    val profilePublishing: Boolean = false,
     val coreStatus: CoreStatus = CoreStatus(),
     val relays: List<String> = emptyList(),
     val relayStatuses: List<RelayStatus> = emptyList(),
@@ -75,6 +82,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             remoteSessionAvailable = vault.hasRemoteSession(),
             encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
             requireUnlock = unlockPreferences.requireUnlock,
+            profileName = settingsPreferences.profileName,
+            profileAbout = settingsPreferences.profileAbout,
+            profilePicture = settingsPreferences.profilePicture,
+            profileNip05 = settingsPreferences.profileNip05,
+            profileLud16 = settingsPreferences.profileLud16,
             priceCurrency = settingsPreferences.priceCurrency,
             showFiat = settingsPreferences.showFiat,
             rateSource = settingsPreferences.rateSource,
@@ -121,6 +133,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
                     requireUnlock = unlockPreferences.requireUnlock,
                 )
+                if (authInfo.authenticated) {
+                    viewModelScope.launch { refreshProfile() }
+                }
             } catch (t: Throwable) {
                 state = state.copy(
                     loading = false,
@@ -137,6 +152,105 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissGeneratedNsec() {
         state = state.copy(generatedNsec = null)
+    }
+
+    fun refreshProfile() {
+        if (!state.authInfo.authenticated) return
+        viewModelScope.launch {
+            try {
+                val remote = repository.fetchProfile()
+                if (remote.name.isBlank() && remote.displayName.isBlank() &&
+                    remote.about.isBlank() && remote.picture.isBlank() &&
+                    remote.nip05.isBlank() && remote.lud16.isBlank()
+                ) {
+                    return@launch
+                }
+                val name = state.profileName.ifBlank {
+                    remote.name.ifBlank { remote.displayName }
+                }
+                val about = state.profileAbout.ifBlank { remote.about }
+                val picture = state.profilePicture.ifBlank { remote.picture }
+                val nip05 = state.profileNip05.ifBlank { remote.nip05 }
+                val lud16 = state.profileLud16.ifBlank { remote.lud16 }
+                settingsPreferences.profileName = name
+                settingsPreferences.profileAbout = about
+                settingsPreferences.profilePicture = picture
+                settingsPreferences.profileNip05 = nip05
+                settingsPreferences.profileLud16 = lud16
+                state = state.copy(
+                    profileName = name,
+                    profileAbout = about,
+                    profilePicture = picture,
+                    profileNip05 = nip05,
+                    profileLud16 = lud16,
+                )
+            } catch (_: Throwable) {
+                // Profile fetch is best-effort; the local profile stays usable.
+            }
+        }
+    }
+
+    fun saveProfile(
+        name: String,
+        about: String,
+        picture: String,
+        nip05: String,
+        lud16: String,
+    ) {
+        val cleanName = name.trim()
+        val cleanAbout = about.trim()
+        val cleanPicture = picture.trim()
+        val cleanNip05 = nip05.trim()
+        val cleanLud16 = lud16.trim()
+        settingsPreferences.profileName = cleanName
+        settingsPreferences.profileAbout = cleanAbout
+        settingsPreferences.profilePicture = cleanPicture
+        settingsPreferences.profileNip05 = cleanNip05
+        settingsPreferences.profileLud16 = cleanLud16
+        state = state.copy(
+            profileName = cleanName,
+            profileAbout = cleanAbout,
+            profilePicture = cleanPicture,
+            profileNip05 = cleanNip05,
+            profileLud16 = cleanLud16,
+            message = if (state.authInfo.authenticated) {
+                "Publishing profile to Nostr…"
+            } else {
+                "Profile saved on this device"
+            },
+        )
+        if (!state.authInfo.authenticated) return
+
+        viewModelScope.launch {
+            state = state.copy(profilePublishing = true)
+            try {
+                val result = repository.publishProfile(
+                    ProfileMetadata(
+                        name = cleanName,
+                        displayName = cleanName,
+                        about = cleanAbout,
+                        picture = cleanPicture,
+                        nip05 = cleanNip05,
+                        lud16 = cleanLud16,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+                state = state.copy(
+                    profilePublishing = false,
+                    message = if (result.published > 0) {
+                        "Profile published to Nostr"
+                    } else {
+                        "Profile saved on this device — relays did not confirm"
+                    },
+                )
+            } catch (t: Throwable) {
+                state = state.copy(
+                    profilePublishing = false,
+                    message = "Profile saved on this device — publish will retry when online",
+                    error = null,
+                )
+            }
+        }
     }
 
     fun setRequireUnlock(enabled: Boolean) {
@@ -333,6 +447,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 coreStatus = CoreStatus(),
                 relays = emptyList(),
                 relayStatuses = emptyList(),
+                profileName = "",
+                profileAbout = "",
+                profilePicture = "",
+                profileNip05 = "",
+                profileLud16 = "",
                 priceCurrency = "USD",
                 showFiat = true,
                 rateSource = "auto",
@@ -535,6 +654,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         name: String,
         currency: String,
         openingBalance: String,
+        makeDefault: Boolean = false,
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
@@ -549,7 +669,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     isDefault = state.accounts.isEmpty(),
                     createdAt = now,
                 )
-                repository.upsertAccount(
+                val saved = repository.upsertAccount(
                     base.copy(
                         name = trimmed,
                         currency = currency.uppercase().ifBlank { "SATS" },
@@ -557,6 +677,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         updatedAt = now,
                     ),
                 )
+                if (makeDefault) repository.setDefaultAccount(saved.id)
                 state = state.copy(
                     accounts = repository.accounts(),
                     accountBalances = repository.accountBalances()

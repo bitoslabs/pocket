@@ -38,12 +38,32 @@ public extension PocketZapCoreClient {
         try await invokeDecoded([LedgerAccountDTO].self, method: "accounts.list")
     }
 
+    func fetchProfile() async throws -> ProfileMetadataDTO {
+        try await invokeDecoded(ProfileMetadataDTO.self, method: "profile.fetch")
+    }
+
+    func publishProfile(_ profile: ProfileMetadataDTO) async throws -> ProfilePublishResultDTO {
+        try await invokeDecoded(
+            ProfilePublishResultDTO.self,
+            method: "profile.publish",
+            params: try zapEncode(profile)
+        )
+    }
+
     func listAccountBalances() async throws -> [AccountBalanceDTO] {
         try await invokeDecoded([AccountBalanceDTO].self, method: "accounts.balances")
     }
 
     func upsertAccount(_ account: LedgerAccountDTO) async throws -> LedgerAccountDTO {
         try await invokeDecoded(LedgerAccountDTO.self, method: "accounts.upsert", params: try zapEncode(account))
+    }
+
+    func setDefaultAccount(id: String) async throws -> [LedgerAccountDTO] {
+        try await invokeDecoded(
+            [LedgerAccountDTO].self,
+            method: "accounts.setDefault",
+            params: ["id": id]
+        )
     }
 
     func deleteAccount(id: String) async throws {

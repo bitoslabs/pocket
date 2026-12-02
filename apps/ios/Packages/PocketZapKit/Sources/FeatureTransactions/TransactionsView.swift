@@ -944,6 +944,9 @@ struct AccountEditorView: View {
         isSaving = true
         Task {
             let saved = await model.saveAccount(account)
+            if saved && isDefault {
+                _ = await model.setDefaultAccount(account)
+            }
             isSaving = false
             if saved { dismiss() }
         }

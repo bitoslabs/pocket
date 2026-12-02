@@ -89,6 +89,32 @@ data class LedgerAccount(
 )
 
 @Serializable
+data class ProfileMetadata(
+    val name: String = "",
+    val displayName: String = "",
+    val about: String = "",
+    val picture: String = "",
+    val nip05: String = "",
+    val lud16: String = "",
+    val lud06: String = "",
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class ProfileRelayResult(
+    val url: String = "",
+    val ok: Boolean = false,
+    val message: String = "",
+)
+
+@Serializable
+data class ProfilePublishResult(
+    val published: Int = 0,
+    val total: Int = 0,
+    val relays: List<ProfileRelayResult> = emptyList(),
+)
+
+@Serializable
 data class AccountBalance(
     val accountId: String = "",
     val balance: Double = 0.0,

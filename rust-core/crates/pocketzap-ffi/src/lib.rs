@@ -23,8 +23,8 @@ use pocketzap_domain::{
 use pocketzap_nostr::{
     build_signed_sync_event, decrypt_sync_envelope, fetch_btc_rate, now_ms, now_secs,
     parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme, EventSigner, NostrSigner,
-    NostrConnectPending, PriceError, PriceQuote, RelayPool, RelayStatus, RemoteSigner,
-    SignerBackend, DEFAULT_RELAYS,
+    NostrConnectPending, PriceError, PriceQuote, RelayPool, RelayPublishResult, RelayStatus,
+    RemoteSigner, SignerBackend, DEFAULT_RELAYS,
 };
 use pocketzap_storage::{
     InMemoryStoreRepository, SqliteStoreRepository, StorageError, StoreRepository, StoredRecord,
@@ -101,6 +101,36 @@ pub struct FlushReport {
     pub pending: usize,
     pub last_synced_at: i64,
     pub error: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileMetadata {
+    pub name: String,
+    pub display_name: String,
+    pub about: String,
+    pub picture: String,
+    pub nip05: String,
+    pub lud16: String,
+    pub lud06: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilePublishResult {
+    pub published: usize,
+    pub total: usize,
+    pub relays: Vec<RelayPublishResult>,
+}
+
+fn profile_string(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -613,6 +643,105 @@ impl PocketZapCore {
         }
     }
 
+    /// Fetch the current account's latest kind 0 metadata from relays.
+    /// Returns an empty profile when no metadata is found.
+    pub fn fetch_profile(&self) -> Result<ProfileMetadata, ContractError> {
+        let pubkey = {
+            let guard = self
+                .signer
+                .read()
+                .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+            let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+            signer.public_key_hex()
+        };
+        let relays = self.relays()?;
+        let pool = RelayPool::with_timeout(relays, std::time::Duration::from_secs(6));
+        let filter = json!({
+            "kinds": [0],
+            "authors": [pubkey],
+            "limit": 1,
+        });
+        let events = pool.fetch_events(&filter);
+        let Some(event) = events
+            .into_iter()
+            .max_by_key(|e| e.get("created_at").and_then(Value::as_i64).unwrap_or(0))
+        else {
+            return Ok(ProfileMetadata::default());
+        };
+        let content = event
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("{}");
+        let value: Value = serde_json::from_str(content).unwrap_or_else(|_| json!({}));
+        let name = profile_string(&value, "name");
+        let display_name = profile_string(&value, "display_name");
+        Ok(ProfileMetadata {
+            name: name.clone(),
+            display_name: if display_name.is_empty() {
+                name
+            } else {
+                display_name
+            },
+            about: profile_string(&value, "about"),
+            picture: profile_string(&value, "picture"),
+            nip05: profile_string(&value, "nip05"),
+            lud16: profile_string(&value, "lud16"),
+            lud06: profile_string(&value, "lud06"),
+            updated_at: event
+                .get("created_at")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+        })
+    }
+
+    /// Sign and publish kind 0 metadata to the configured relays.
+    pub fn publish_profile(
+        &self,
+        profile: &ProfileMetadata,
+    ) -> Result<ProfilePublishResult, ContractError> {
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+
+        let mut content = json!({});
+        let object = content
+            .as_object_mut()
+            .ok_or_else(|| ContractError::Internal("profile content".into()))?;
+        for (key, value) in [
+            ("name", &profile.name),
+            ("display_name", &profile.display_name),
+            ("about", &profile.about),
+            ("picture", &profile.picture),
+            ("nip05", &profile.nip05),
+            ("lud16", &profile.lud16),
+            ("lud06", &profile.lud06),
+        ] {
+            if !value.trim().is_empty() {
+                object.insert(key.into(), Value::String(value.trim().into()));
+            }
+        }
+        let content_json = serde_json::to_string(&content)?;
+        let template = json!({
+            "kind": 0,
+            "created_at": now_secs(),
+            "tags": [],
+            "content": content_json,
+        });
+        let signed_json = signer.sign_event_json(&template)?;
+        let signed: Value = serde_json::from_str(&signed_json)?;
+        let relays = self.relays()?;
+        let pool = RelayPool::with_timeout(relays, std::time::Duration::from_secs(8));
+        let results = pool.publish_event(&signed);
+        let published = results.iter().filter(|result| result.ok).count();
+        Ok(ProfilePublishResult {
+            published,
+            total: results.len(),
+            relays: results,
+        })
+    }
+
     pub fn sign_event(&self, template: &Value) -> Result<Value, ContractError> {
         let guard = self
             .signer
@@ -704,6 +833,31 @@ impl PocketZapCore {
                 ),
             })
             .collect())
+    }
+
+    /// Make one account the exclusive default. Existing unassigned
+    /// transactions and new entries use this account.
+    pub fn set_default_account(&self, id: &str, at_ms: i64) -> Result<Vec<LedgerAccount>, ContractError> {
+        let accounts = self.list_accounts()?;
+        if !accounts.iter().any(|a| a.id == id) {
+            return Err(DomainError::NotFound(format!("account:{id}")).into());
+        }
+        for mut account in accounts {
+            let should_default = account.id == id;
+            if account.is_default != should_default {
+                account.is_default = should_default;
+                account.updated_at = at_ms.max(account.created_at);
+                self.save_and_queue(
+                    SyncEntity::Account,
+                    &account.id,
+                    &account.owner,
+                    account.updated_at,
+                    &account,
+                    at_ms,
+                )?;
+            }
+        }
+        self.list_accounts()
     }
 
     pub fn delete_account(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
@@ -1840,6 +1994,11 @@ impl PocketZapCore {
                 Value::Null
             }
             "auth.signEvent" => self.sign_event(&params)?,
+            "profile.fetch" => serde_json::to_value(self.fetch_profile()?)?,
+            "profile.publish" => {
+                let profile: ProfileMetadata = serde_json::from_value(params)?;
+                serde_json::to_value(self.publish_profile(&profile)?)?
+            }
             "auth.encrypt" => {
                 let recipient = require_str(&params, "recipient")?;
                 let plaintext = require_str(&params, "plaintext")?;
@@ -1879,6 +2038,9 @@ impl PocketZapCore {
                 let account: LedgerAccount = serde_json::from_value(params)?;
                 serde_json::to_value(self.upsert_account(account, at_ms)?)?
             }
+            "accounts.setDefault" => serde_json::to_value(
+                self.set_default_account(require_str(&params, "id")?, at_ms)?,
+            )?,
             "accounts.delete" => {
                 self.delete_account(require_str(&params, "id")?, at_ms)?;
                 Value::Null
@@ -2349,6 +2511,28 @@ mod tests {
         assert_eq!(snap.primary_cash_balance, 1_210.0);
         assert_eq!(snap.period_totals.income, 210.0);
         assert_eq!(snap.sync.pending, 2);
+    }
+
+    #[test]
+    fn set_default_account_is_exclusive() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        for id in ["a1", "a2"] {
+            let response = core.invoke_json(&format!(
+                r#"{{"method":"accounts.upsert","params":{{"id":"{id}","owner":"guest","name":"{id}","currency":"SATS","openingBalance":0,"isDefault":false,"createdAt":1,"updatedAt":1}}}}"#
+            ));
+            assert_eq!(serde_json::from_str::<Value>(&response).unwrap()["ok"], true);
+        }
+        let response = core.invoke_json(r#"{"method":"accounts.setDefault","params":{"id":"a2"}}"#);
+        let parsed: Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(parsed["ok"], true);
+        let defaults: Vec<&Value> = parsed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|account| account["isDefault"] == true)
+            .collect();
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[0]["id"], "a2");
     }
 
     #[test]

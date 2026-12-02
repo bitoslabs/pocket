@@ -94,6 +94,12 @@ public struct SettingsView: View {
     @AppStorage("pocketzap.showFiat") private var showFiat = true
     @AppStorage("pocketzap.rateSource") private var rateSource = "auto"
     @AppStorage("pocketzap.manualRate") private var manualRate = 0.0
+    @AppStorage("pocketzap.profileName") private var profileName = ""
+    @AppStorage("pocketzap.profileAbout") private var profileAbout = ""
+    @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
+    @AppStorage("pocketzap.profileNip05") private var profileNip05 = ""
+    @AppStorage("pocketzap.profileLud16") private var profileLud16 = ""
+    @State private var showProfileEditor = false
     @State private var importText = ""
     @State private var showingImport = false
     @State private var generatedNsec: String?
@@ -232,7 +238,10 @@ public struct SettingsView: View {
             }
         .background(PocketZapColors.bg)
         .navigationTitle("Settings")
-        .task { await model.bootstrap() }
+        .task {
+            await model.bootstrap()
+            await loadProfileIfNeeded()
+        }
         .onAppear { accentDraft = theme.accentHex }
         .sheet(isPresented: Binding(
             get: { generatedNsec != nil },
@@ -274,9 +283,16 @@ public struct SettingsView: View {
             AccountEditorSheet(
                 account: draft.account,
                 balance: draft.account.flatMap { model.accountBalance(for: $0.id) },
+                isFirstAccount: model.accounts.isEmpty,
                 onCancel: { accountDraft = nil },
-                onSave: { name, currency, opening in
-                    saveAccount(draft.account, name: name, currency: currency, opening: opening)
+                onSave: { name, currency, opening, makeDefault in
+                    saveAccount(
+                        draft.account,
+                        name: name,
+                        currency: currency,
+                        opening: opening,
+                        makeDefault: makeDefault
+                    )
                 },
                 onDelete: draft.account.map { account in
                     {
@@ -285,6 +301,26 @@ public struct SettingsView: View {
                             accountDraft = nil
                         }
                     }
+                }
+            )
+        }
+        .sheet(isPresented: $showProfileEditor) {
+            ProfileEditorSheet(
+                initialName: profileName,
+                initialAbout: profileAbout,
+                initialPicture: profilePicture,
+                initialNip05: profileNip05,
+                initialLud16: profileLud16,
+                onCancel: { showProfileEditor = false },
+                onSave: { name, about, picture, nip05, lud16 in
+                    showProfileEditor = false
+                    saveProfile(
+                        name: name,
+                        about: about,
+                        picture: picture,
+                        nip05: nip05,
+                        lud16: lud16
+                    )
                 }
             )
         }
@@ -353,18 +389,26 @@ public struct SettingsView: View {
                     .fill(theme.accent.opacity(0.14))
                     .frame(width: 48, height: 48)
                     .overlay(
-                        Text(String((model.npub ?? model.owner).prefix(1)).uppercased())
-                            .font(.headline.bold())
-                            .foregroundStyle(theme.accent)
+                        Text(
+                            String(
+                                (profileName.isEmpty
+                                    ? (model.npub ?? model.owner)
+                                    : profileName).prefix(1)
+                            ).uppercased()
+                        )
+                        .font(.headline.bold())
+                        .foregroundStyle(theme.accent)
                     )
                     .overlay(Circle().strokeBorder(theme.accent.opacity(0.35), lineWidth: 1))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(model.authenticated ? "Signed in" : "Guest workspace")
+                    Text(profileName.isEmpty
+                         ? (model.authenticated ? "Signed in" : "Guest workspace")
+                         : profileName)
                         .font(.headline)
                         .foregroundStyle(PocketZapColors.text)
-                    Text(shortKey(model.npub ?? model.owner))
-                        .font(.caption.monospaced())
+                    Text(profileNip05.isEmpty ? shortKey(model.npub ?? model.owner) : profileNip05)
+                        .font(profileNip05.isEmpty ? .caption.monospaced() : .caption)
                         .foregroundStyle(PocketZapColors.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -477,6 +521,35 @@ public struct SettingsView: View {
 
     private var accountCard: some View {
         SettingsCard(title: "Account") {
+            Button {
+                showProfileEditor = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.badge.pencil")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                        .frame(width: 36, height: 36)
+                        .background(theme.accent.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Edit profile")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.text)
+                        Text("Name, bio, picture, NIP-05 and Lightning address")
+                            .font(.caption2)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            rowDivider
+
             HStack(spacing: 12) {
                 Circle()
                     .fill(theme.accent.opacity(0.14))
@@ -563,6 +636,61 @@ public struct SettingsView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(isWorking)
                 }
+            }
+        }
+    }
+
+    private func loadProfileIfNeeded() async {
+        guard model.authenticated else { return }
+        let hasAllFields = !profileName.isEmpty &&
+            !profileAbout.isEmpty &&
+            !profilePicture.isEmpty &&
+            !profileNip05.isEmpty &&
+            !profileLud16.isEmpty
+        guard !hasAllFields else { return }
+        guard let remote = await model.fetchProfile() else { return }
+        if profileName.isEmpty {
+            profileName = remote.name.isEmpty ? remote.displayName : remote.name
+        }
+        if profileAbout.isEmpty { profileAbout = remote.about }
+        if profilePicture.isEmpty { profilePicture = remote.picture }
+        if profileNip05.isEmpty { profileNip05 = remote.nip05 }
+        if profileLud16.isEmpty { profileLud16 = remote.lud16 }
+    }
+
+    private func saveProfile(
+        name: String,
+        about: String,
+        picture: String,
+        nip05: String,
+        lud16: String
+    ) {
+        profileName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        profileAbout = about.trimmingCharacters(in: .whitespacesAndNewlines)
+        profilePicture = picture.trimmingCharacters(in: .whitespacesAndNewlines)
+        profileNip05 = nip05.trimmingCharacters(in: .whitespacesAndNewlines)
+        profileLud16 = lud16.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard model.authenticated else {
+            securityMessage = "Profile saved on this device."
+            return
+        }
+        securityMessage = "Publishing profile to Nostr…"
+        let profile = ProfileMetadataDTO(
+            name: profileName,
+            displayName: profileName,
+            about: profileAbout,
+            picture: profilePicture,
+            nip05: profileNip05,
+            lud16: profileLud16,
+            lud06: "",
+            updatedAt: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        Task {
+            let result = await model.publishProfile(profile)
+            if let result, result.published > 0 {
+                securityMessage = "Profile published to Nostr."
+            } else {
+                securityMessage = "Profile saved on this device — relays did not confirm."
             }
         }
     }
@@ -1292,7 +1420,8 @@ public struct SettingsView: View {
         _ base: LedgerAccountDTO?,
         name: String,
         currency: String,
-        opening: String
+        opening: String,
+        makeDefault: Bool
     ) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1303,13 +1432,16 @@ public struct SettingsView: View {
             name: trimmed,
             currency: currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
             openingBalance: Double(opening.replacingOccurrences(of: ",", with: "")) ?? 0,
-            isDefault: base?.isDefault ?? model.accounts.isEmpty,
+            isDefault: base?.isDefault ?? (makeDefault || model.accounts.isEmpty),
             createdAt: base?.createdAt ?? now,
             updatedAt: now
         )
         isWorking = true
         Task {
-            _ = await model.saveAccount(account)
+            let saved = await model.saveAccount(account)
+            if saved && makeDefault {
+                _ = await model.setDefaultAccount(account)
+            }
             isWorking = false
             accountDraft = nil
         }
@@ -2043,33 +2175,105 @@ private struct CategoryEditorSheet: View {
     }
 }
 
+private struct ProfileEditorSheet: View {
+    let onCancel: () -> Void
+    let onSave: (String, String, String, String, String) -> Void
+
+    @State private var name: String
+    @State private var about: String
+    @State private var picture: String
+    @State private var nip05: String
+    @State private var lud16: String
+
+    init(
+        initialName: String,
+        initialAbout: String,
+        initialPicture: String,
+        initialNip05: String,
+        initialLud16: String,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (String, String, String, String, String) -> Void
+    ) {
+        self.onCancel = onCancel
+        self.onSave = onSave
+        _name = State(initialValue: initialName)
+        _about = State(initialValue: initialAbout)
+        _picture = State(initialValue: initialPicture)
+        _nip05 = State(initialValue: initialNip05)
+        _lud16 = State(initialValue: initialLud16)
+    }
+
+    var body: some View {
+        PocketZapEditorSheet(
+            title: "Edit profile",
+            saveTitle: "Save profile",
+            isSaveDisabled: false,
+            onCancel: onCancel,
+            onSave: { onSave(name, about, picture, nip05, lud16) }
+        ) {
+            Section("Public profile") {
+                TextField("Display name", text: $name)
+                TextField("Bio", text: $about, axis: .vertical)
+                    .lineLimit(2...4)
+                TextField("Picture URL", text: $picture)
+                    #if os(iOS)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                TextField("NIP-05 — you@domain.com", text: $nip05)
+                    #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                TextField("Lightning address — you@getalby.com", text: $lud16)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+            }
+
+            Section {
+                Text("Saved on this device first. When signed in, PocketZap signs and publishes this as kind 0 metadata to your relays.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+        }
+    }
+}
+
 private struct AccountEditorSheet: View {
     let account: LedgerAccountDTO?
     let balance: Double?
+    let isFirstAccount: Bool
     let onCancel: () -> Void
-    let onSave: (String, String, String) -> Void
+    let onSave: (String, String, String, Bool) -> Void
     let onDelete: (() -> Void)?
 
     @State private var name: String
     @State private var currency: String
     @State private var opening: String
+    @State private var makeDefault: Bool
     @State private var confirmDelete = false
 
     init(
         account: LedgerAccountDTO?,
         balance: Double?,
+        isFirstAccount: Bool,
         onCancel: @escaping () -> Void,
-        onSave: @escaping (String, String, String) -> Void,
+        onSave: @escaping (String, String, String, Bool) -> Void,
         onDelete: (() -> Void)?
     ) {
         self.account = account
         self.balance = balance
+        self.isFirstAccount = isFirstAccount
         self.onCancel = onCancel
         self.onSave = onSave
         self.onDelete = onDelete
         _name = State(initialValue: account?.name ?? "")
         _currency = State(initialValue: account?.currency ?? "SATS")
         _opening = State(initialValue: account.map { String($0.openingBalance) } ?? "0")
+        _makeDefault = State(
+            initialValue: account?.isDefault == true || (account == nil && isFirstAccount)
+        )
     }
 
     var body: some View {
@@ -2078,7 +2282,7 @@ private struct AccountEditorSheet: View {
             saveTitle: account == nil ? "Add account" : "Save changes",
             isSaveDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             onCancel: onCancel,
-            onSave: { onSave(name, currency, opening) }
+            onSave: { onSave(name, currency, opening, makeDefault) }
         ) {
             Section("Account") {
                 TextField("Account name", text: $name)
@@ -2091,6 +2295,14 @@ private struct AccountEditorSheet: View {
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
+            }
+
+            Section("Default") {
+                Toggle("Default account", isOn: $makeDefault)
+                    .disabled(account?.isDefault == true || (account == nil && isFirstAccount))
+                Text("Unassigned entries and new transactions use this account.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
             }
 
             Section("Details") {

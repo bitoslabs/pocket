@@ -116,6 +116,49 @@ public enum CategoryType: String, Codable, Sendable, CaseIterable, Identifiable 
 
 // MARK: - Ledger
 
+public struct ProfileMetadataDTO: Codable, Sendable, Hashable {
+    public var name: String
+    public var displayName: String
+    public var about: String
+    public var picture: String
+    public var nip05: String
+    public var lud16: String
+    public var lud06: String
+    public var updatedAt: Int64
+
+    public init(
+        name: String = "",
+        displayName: String = "",
+        about: String = "",
+        picture: String = "",
+        nip05: String = "",
+        lud16: String = "",
+        lud06: String = "",
+        updatedAt: Int64 = 0
+    ) {
+        self.name = name
+        self.displayName = displayName
+        self.about = about
+        self.picture = picture
+        self.nip05 = nip05
+        self.lud16 = lud16
+        self.lud06 = lud06
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct ProfileRelayResultDTO: Codable, Sendable, Hashable {
+    public var url: String
+    public var ok: Bool
+    public var message: String
+}
+
+public struct ProfilePublishResultDTO: Codable, Sendable, Hashable {
+    public var published: Int
+    public var total: Int
+    public var relays: [ProfileRelayResultDTO]
+}
+
 public struct AccountBalanceDTO: Codable, Sendable, Identifiable, Hashable {
     public var accountId: String
     public var balance: Double

@@ -61,6 +61,24 @@ private let priceCurrencies = [
     "RUB", "TRY", "AED", "CHF", "SEK", "MXN",
 ]
 
+private let accountCurrencies = ["SATS", "BTC"] + priceCurrencies
+
+private struct AccountEditorDraft: Identifiable {
+    let id = UUID()
+    let account: LedgerAccountDTO?
+}
+
+private struct AccountTotal: Identifiable {
+    let currency: String
+    let value: Double
+    var id: String { currency }
+}
+
+private struct AssetEditorDraft: Identifiable {
+    let id = UUID()
+    let asset: InvestmentAssetDTO?
+}
+
 public struct SettingsView: View {
     @EnvironmentObject private var theme: PocketZapThemeStore
     @Environment(\.pocketZapCompact) private var compact
@@ -88,14 +106,8 @@ public struct SettingsView: View {
     @State private var restoreText = ""
     @State private var categoriesQuery = ""
     @State private var categoryFilter: CategoryFilter = .all
-    @State private var accountName = ""
-    @State private var accountCurrency = "SATS"
-    @State private var accountOpening = "0"
-    @State private var editingAccount: LedgerAccountDTO?
-    @State private var assetName = ""
-    @State private var assetSubtype: AssetSubtype = .crypto
-    @State private var assetSymbol = ""
-    @State private var editingAsset: InvestmentAssetDTO?
+    @State private var accountDraft: AccountEditorDraft?
+    @State private var assetDraft: AssetEditorDraft?
     @State private var categoryDraft: CategoryEditorDraft?
     @State private var pendingCategoryDelete: CategoryDTO?
     @State private var accentDraft = ""
@@ -257,6 +269,42 @@ public struct SettingsView: View {
         }
         .sheet(item: $backupPayload) { payload in
             IdentityBackupSheet(payload: payload) { backupPayload = nil }
+        }
+        .sheet(item: $accountDraft) { draft in
+            AccountEditorSheet(
+                account: draft.account,
+                balance: draft.account.flatMap { model.accountBalance(for: $0.id) },
+                onCancel: { accountDraft = nil },
+                onSave: { name, currency, opening in
+                    saveAccount(draft.account, name: name, currency: currency, opening: opening)
+                },
+                onDelete: draft.account.map { account in
+                    {
+                        Task {
+                            _ = await model.deleteAccount(account)
+                            accountDraft = nil
+                        }
+                    }
+                }
+            )
+        }
+        .sheet(item: $assetDraft) { draft in
+            AssetEditorSheet(
+                asset: draft.asset,
+                position: draft.asset.flatMap { model.assetPosition(for: $0.id) },
+                onCancel: { assetDraft = nil },
+                onSave: { name, subtype, symbol in
+                    saveAsset(draft.asset, name: name, subtype: subtype, symbol: symbol)
+                },
+                onDelete: draft.asset.map { asset in
+                    {
+                        Task {
+                            _ = await model.deleteAsset(asset)
+                            assetDraft = nil
+                        }
+                    }
+                }
+            )
         }
         .confirmationDialog(
             "Replace stored key?",
@@ -996,206 +1044,214 @@ public struct SettingsView: View {
     // MARK: - Categories
 
     private var accountsCard: some View {
-        SettingsCard(title: editingAccount == nil ? "Accounts" : "Edit account") {
+        SettingsCard(
+            title: "Accounts",
+            actionTitle: "Add",
+            action: { accountDraft = AccountEditorDraft(account: nil) }
+        ) {
             if model.accounts.isEmpty {
-                Text("No accounts yet. Add the first account to start tracking balances.")
-                    .font(.caption)
-                    .foregroundStyle(PocketZapColors.muted)
+                PocketZapEmptyState(
+                    title: "No accounts yet",
+                    message: "Add a cash account to separate balances, currencies and transfers.",
+                    systemImage: "banknote",
+                    actionTitle: "Add first account"
+                ) {
+                    accountDraft = AccountEditorDraft(account: nil)
+                }
             } else {
+                accountTotalsRow
                 ForEach(model.accounts) { account in
-                    HStack(spacing: PocketZapSpacing.sm) {
-                        Button {
-                            beginEditAccount(account)
-                        } label: {
-                            HStack(spacing: PocketZapSpacing.sm) {
-                                Image(systemName: "banknote.fill")
-                                    .foregroundStyle(theme.accent)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(account.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(PocketZapColors.text)
-                                    Text("\(account.currency) · opening \(PocketZapFormat.amount(account.openingBalance, currency: account.currency))" + (account.isDefault ? " · default" : ""))
-                                        .font(.caption2)
-                                        .foregroundStyle(PocketZapColors.muted)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-                        if let balance = model.accountBalance(for: account.id) {
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text(PocketZapFormat.amount(balance, currency: account.currency))
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(PocketZapColors.income)
-                                Text("balance")
-                                    .font(.caption2)
-                                    .foregroundStyle(PocketZapColors.muted)
-                            }
-                        }
-                        Button(role: .destructive) {
-                            Task {
-                                _ = await model.deleteAccount(account)
-                                if editingAccount?.id == account.id { cancelAccountEdit() }
-                            }
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(PocketZapColors.expense)
-                        .disabled(isWorking)
+                    accountRow(account)
+                    if account.id != model.accounts.last?.id {
+                        Divider().overlay(PocketZapColors.borderSoft)
                     }
-                    Divider().overlay(PocketZapColors.borderSoft)
                 }
+                Text("Tap an account to edit. Transfers require matching currencies.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
             }
-
-            TextField("Account name", text: $accountName)
-                .textFieldStyle(.roundedBorder)
-            HStack(spacing: PocketZapSpacing.sm) {
-                TextField("Currency", text: $accountCurrency)
-                    .textFieldStyle(.roundedBorder)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.characters)
-                    #endif
-                TextField("Opening balance", text: $accountOpening)
-                    .textFieldStyle(.roundedBorder)
-                    #if os(iOS)
-                    .keyboardType(.decimalPad)
-                    #endif
-            }
-            HStack(spacing: PocketZapSpacing.sm) {
-                Button(editingAccount == nil ? "Add account" : "Save account") {
-                    saveAccount()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
-                .disabled(accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
-
-                if editingAccount != nil {
-                    Button("Cancel") { cancelAccountEdit() }
-                        .buttonStyle(.bordered)
-                }
-            }
-
-            Text("Tap an account to edit it. The first account becomes the default; transfers require matching currencies.")
-                .font(.caption2)
-                .foregroundStyle(PocketZapColors.muted)
         }
+    }
+
+    private var accountTotalsRow: some View {
+        let totals = Dictionary(grouping: model.accounts, by: \.currency)
+            .map { currency, accounts in
+                AccountTotal(
+                    currency: currency,
+                    value: accounts.reduce(0) {
+                        $0 + (model.accountBalance(for: $1.id) ?? $1.openingBalance)
+                    }
+                )
+            }
+            .sorted { $0.currency < $1.currency }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PocketZapSpacing.xs) {
+                ForEach(totals) { total in
+                    Text(PocketZapFormat.amount(total.value, currency: total.currency))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(PocketZapColors.text)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PocketZapColors.surface2)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    private func accountRow(_ account: LedgerAccountDTO) -> some View {
+        Button {
+            accountDraft = AccountEditorDraft(account: account)
+        } label: {
+            HStack(spacing: PocketZapSpacing.sm) {
+                PocketZapIconChip(systemImage: "banknote.fill", tint: PocketZapColors.accent, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(account.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.text)
+                            .lineLimit(1)
+                        if account.isDefault {
+                            PocketZapBadge("Default")
+                        }
+                    }
+                    Text("\(account.currency) · opening \(PocketZapFormat.amount(account.openingBalance, currency: account.currency))")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(PocketZapFormat.amount(
+                        model.accountBalance(for: account.id) ?? account.openingBalance,
+                        currency: account.currency
+                    ))
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(PocketZapColors.income)
+                    Text("balance")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var assetsCard: some View {
-        SettingsCard(title: editingAsset == nil ? "Assets" : "Edit asset") {
+        SettingsCard(
+            title: "Assets",
+            actionTitle: "Add",
+            action: { assetDraft = AssetEditorDraft(asset: nil) }
+        ) {
             if model.assets.isEmpty {
-                Text("No assets yet. Add an asset before recording an investment.")
-                    .font(.caption)
-                    .foregroundStyle(PocketZapColors.muted)
+                PocketZapEmptyState(
+                    title: "No assets yet",
+                    message: "Add an asset before recording an investment or return.",
+                    systemImage: "chart.line.uptrend.xyaxis",
+                    actionTitle: "Add first asset"
+                ) {
+                    assetDraft = AssetEditorDraft(asset: nil)
+                }
             } else {
+                assetSummaryRow
                 ForEach(model.assets) { asset in
-                    HStack(spacing: PocketZapSpacing.sm) {
-                        Button {
-                            beginEditAsset(asset)
-                        } label: {
-                            HStack(spacing: PocketZapSpacing.sm) {
-                                Image(systemName: "chart.line.uptrend.xyaxis")
-                                    .foregroundStyle(PocketZapColors.zap)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(asset.name)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(PocketZapColors.text)
-                                    Text("\(asset.symbol) · \(asset.subtype)" + {
-                                        guard let position = model.assetPosition(for: asset.id),
-                                              position.quantity != 0 else { return "" }
-                                        return " · \(PocketZapFormat.number(position.quantity)) units"
-                                    }())
-                                        .font(.caption2)
-                                        .foregroundStyle(PocketZapColors.muted)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-                        if let position = model.assetPosition(for: asset.id) {
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text(PocketZapFormat.sats(position.costBasis))
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(PocketZapColors.zap)
-                                Text("cost basis")
-                                    .font(.caption2)
-                                    .foregroundStyle(PocketZapColors.muted)
-                            }
-                        }
-                        Button(role: .destructive) {
-                            Task {
-                                _ = await model.deleteAsset(asset)
-                                if editingAsset?.id == asset.id { cancelAssetEdit() }
-                            }
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(PocketZapColors.expense)
-                        .disabled(isWorking)
+                    assetRow(asset)
+                    if asset.id != model.assets.last?.id {
+                        Divider().overlay(PocketZapColors.borderSoft)
                     }
-                    Divider().overlay(PocketZapColors.borderSoft)
                 }
-            }
-
-            TextField("Asset name", text: $assetName)
-                .textFieldStyle(.roundedBorder)
-            Picker("Subtype", selection: $assetSubtype) {
-                ForEach(AssetSubtype.allCases) { subtype in
-                    Text(subtype.title).tag(subtype)
-                }
-            }
-            TextField("Symbol", text: $assetSymbol)
-                .textFieldStyle(.roundedBorder)
-                #if os(iOS)
-                .textInputAutocapitalization(.characters)
-                #endif
-            HStack(spacing: PocketZapSpacing.sm) {
-                Button(editingAsset == nil ? "Add asset" : "Save asset") {
-                    saveAsset()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.accent)
-                .disabled(assetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
-
-                if editingAsset != nil {
-                    Button("Cancel") { cancelAssetEdit() }
-                        .buttonStyle(.bordered)
-                }
+                Text("Tap an asset to edit. Investment entries update quantity and cost basis.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
             }
         }
     }
 
-    private func beginEditAccount(_ account: LedgerAccountDTO) {
-        editingAccount = account
-        accountName = account.name
-        accountCurrency = account.currency
-        accountOpening = String(account.openingBalance)
+    private var assetSummaryRow: some View {
+        HStack(spacing: PocketZapSpacing.xs) {
+            PocketZapBadge(
+                "\(model.assets.count) holding\(model.assets.count == 1 ? "" : "s")",
+                tint: PocketZapColors.zap
+            )
+            if let totalCost = model.assetPositionRows.isEmpty ? nil : model.assetPositionRows.reduce(0, { $0 + $1.costBasis }) {
+                Text("Cost basis \(PocketZapFormat.sats(totalCost))")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(PocketZapColors.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(PocketZapColors.surface2)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
+            }
+        }
     }
 
-    private func cancelAccountEdit() {
-        editingAccount = nil
-        accountName = ""
-        accountCurrency = "SATS"
-        accountOpening = "0"
+    private func assetRow(_ asset: InvestmentAssetDTO) -> some View {
+        let position = model.assetPosition(for: asset.id)
+        return Button {
+            assetDraft = AssetEditorDraft(asset: asset)
+        } label: {
+            HStack(spacing: PocketZapSpacing.sm) {
+                PocketZapIconChip(systemImage: "chart.line.uptrend.xyaxis", tint: PocketZapColors.zap, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(asset.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                        .lineLimit(1)
+                    Text(assetSubtitle(asset, position: position))
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Spacer()
+                if let position, position.costBasis != 0 {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(PocketZapFormat.sats(position.costBasis))
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(PocketZapColors.zap)
+                        Text("cost basis")
+                            .font(.caption2)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
-    private func saveAccount() {
-        let name = accountName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
+    private func assetSubtitle(_ asset: InvestmentAssetDTO, position: AssetPositionDTO?) -> String {
+        var parts = [asset.subtype.capitalized]
+        if !asset.symbol.isEmpty { parts.append(asset.symbol) }
+        if let position, position.quantity != 0 {
+            parts.append("\(PocketZapFormat.number(position.quantity)) units")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func saveAccount(
+        _ base: LedgerAccountDTO?,
+        name: String,
+        currency: String,
+        opening: String
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let base = editingAccount
         let account = LedgerAccountDTO(
             id: base?.id ?? PocketZapID.make("acc"),
             owner: base?.owner ?? "guest",
-            name: name,
-            currency: accountCurrency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-            openingBalance: Double(accountOpening) ?? 0,
+            name: trimmed,
+            currency: currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            openingBalance: Double(opening.replacingOccurrences(of: ",", with: "")) ?? 0,
             isDefault: base?.isDefault ?? model.accounts.isEmpty,
             createdAt: base?.createdAt ?? now,
             updatedAt: now
@@ -1204,35 +1260,25 @@ public struct SettingsView: View {
         Task {
             _ = await model.saveAccount(account)
             isWorking = false
-            cancelAccountEdit()
+            accountDraft = nil
         }
     }
 
-    private func beginEditAsset(_ asset: InvestmentAssetDTO) {
-        editingAsset = asset
-        assetName = asset.name
-        assetSubtype = AssetSubtype(rawValue: asset.subtype) ?? .crypto
-        assetSymbol = asset.symbol
-    }
-
-    private func cancelAssetEdit() {
-        editingAsset = nil
-        assetName = ""
-        assetSubtype = .crypto
-        assetSymbol = ""
-    }
-
-    private func saveAsset() {
-        let name = assetName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
+    private func saveAsset(
+        _ base: InvestmentAssetDTO?,
+        name: String,
+        subtype: String,
+        symbol: String
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let base = editingAsset
         let asset = InvestmentAssetDTO(
             id: base?.id ?? PocketZapID.make("ast"),
             owner: base?.owner ?? "guest",
-            name: name,
-            subtype: assetSubtype.rawValue,
-            symbol: assetSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            name: trimmed,
+            subtype: subtype,
+            symbol: symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
             createdAt: base?.createdAt ?? now,
             updatedAt: now
         )
@@ -1240,7 +1286,7 @@ public struct SettingsView: View {
         Task {
             _ = await model.saveAsset(asset)
             isWorking = false
-            cancelAssetEdit()
+            assetDraft = nil
         }
     }
 
@@ -1946,21 +1992,212 @@ private struct CategoryEditorSheet: View {
     }
 }
 
+private struct AccountEditorSheet: View {
+    let account: LedgerAccountDTO?
+    let balance: Double?
+    let onCancel: () -> Void
+    let onSave: (String, String, String) -> Void
+    let onDelete: (() -> Void)?
+
+    @State private var name: String
+    @State private var currency: String
+    @State private var opening: String
+    @State private var confirmDelete = false
+
+    init(
+        account: LedgerAccountDTO?,
+        balance: Double?,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (String, String, String) -> Void,
+        onDelete: (() -> Void)?
+    ) {
+        self.account = account
+        self.balance = balance
+        self.onCancel = onCancel
+        self.onSave = onSave
+        self.onDelete = onDelete
+        _name = State(initialValue: account?.name ?? "")
+        _currency = State(initialValue: account?.currency ?? "SATS")
+        _opening = State(initialValue: account.map { String($0.openingBalance) } ?? "0")
+    }
+
+    var body: some View {
+        PocketZapEditorSheet(
+            title: account == nil ? "New account" : "Edit account",
+            saveTitle: account == nil ? "Add account" : "Save changes",
+            isSaveDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCancel: onCancel,
+            onSave: { onSave(name, currency, opening) }
+        ) {
+            Section("Account") {
+                TextField("Account name", text: $name)
+                Picker("Currency", selection: $currency) {
+                    ForEach(accountCurrencies, id: \.self) { code in
+                        Text(code).tag(code)
+                    }
+                }
+                TextField("Opening balance", text: $opening)
+                    #if os(iOS)
+                    .keyboardType(.decimalPad)
+                    #endif
+            }
+
+            Section("Details") {
+                if let balance {
+                    LabeledContent("Current balance") {
+                        Text(PocketZapFormat.amount(balance, currency: currency))
+                            .monospacedDigit()
+                            .foregroundStyle(PocketZapColors.income)
+                    }
+                }
+                Text("Opening balance is the starting amount before transactions. The first account becomes the default.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+
+            if onDelete != nil {
+                Section {
+                    Button("Delete account", role: .destructive) {
+                        confirmDelete = true
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            "Delete account?",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) { onDelete?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Transactions keep their history but this account will no longer be available for new entries.")
+        }
+    }
+}
+
+private struct AssetEditorSheet: View {
+    let asset: InvestmentAssetDTO?
+    let position: AssetPositionDTO?
+    let onCancel: () -> Void
+    let onSave: (String, String, String) -> Void
+    let onDelete: (() -> Void)?
+
+    @State private var name: String
+    @State private var subtype: AssetSubtype
+    @State private var symbol: String
+    @State private var confirmDelete = false
+
+    init(
+        asset: InvestmentAssetDTO?,
+        position: AssetPositionDTO?,
+        onCancel: @escaping () -> Void,
+        onSave: @escaping (String, String, String) -> Void,
+        onDelete: (() -> Void)?
+    ) {
+        self.asset = asset
+        self.position = position
+        self.onCancel = onCancel
+        self.onSave = onSave
+        self.onDelete = onDelete
+        _name = State(initialValue: asset?.name ?? "")
+        _subtype = State(initialValue: AssetSubtype(rawValue: asset?.subtype ?? "") ?? .crypto)
+        _symbol = State(initialValue: asset?.symbol ?? "")
+    }
+
+    var body: some View {
+        PocketZapEditorSheet(
+            title: asset == nil ? "New asset" : "Edit asset",
+            saveTitle: asset == nil ? "Add asset" : "Save changes",
+            isSaveDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            onCancel: onCancel,
+            onSave: { onSave(name, subtype.rawValue, symbol) }
+        ) {
+            Section("Asset") {
+                TextField("Asset name", text: $name)
+                Picker("Subtype", selection: $subtype) {
+                    ForEach(AssetSubtype.allCases) { subtype in
+                        Text(subtype.title).tag(subtype)
+                    }
+                }
+                TextField("Symbol", text: $symbol)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+            }
+
+            Section("Position") {
+                if let position {
+                    LabeledContent("Quantity") {
+                        Text(PocketZapFormat.number(position.quantity))
+                            .monospacedDigit()
+                    }
+                    LabeledContent("Cost basis") {
+                        Text(PocketZapFormat.sats(position.costBasis))
+                            .monospacedDigit()
+                            .foregroundStyle(PocketZapColors.zap)
+                    }
+                } else {
+                    Text("No investment entries yet. Quantity and cost basis appear after the first investment.")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+
+            if onDelete != nil {
+                Section {
+                    Button("Delete asset", role: .destructive) {
+                        confirmDelete = true
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            "Delete asset?",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) { onDelete?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Investment entries keep their history but this asset will be removed.")
+        }
+    }
+}
+
 private struct SettingsCard<Content: View>: View {
     let title: String
+    let actionTitle: String?
+    let action: (() -> Void)?
     @ViewBuilder let content: Content
     @Environment(\.pocketZapCompact) private var compact
 
-    init(title: String, @ViewBuilder content: () -> Content) {
+    init(
+        title: String,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
         self.title = title
+        self.actionTitle = actionTitle
+        self.action = action
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.xs : PocketZapSpacing.sm) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(PocketZapColors.text)
+            HStack {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(PocketZapColors.text)
+                Spacer()
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .tint(PocketZapColors.accent)
+                }
+            }
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)

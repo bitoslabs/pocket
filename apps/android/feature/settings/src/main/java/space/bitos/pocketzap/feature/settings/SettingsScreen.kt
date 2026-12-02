@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +98,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +107,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
+import space.bitos.pocketzap.core.rustbridge.AssetPosition
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
@@ -119,8 +123,10 @@ import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
 import space.bitos.pocketzap.core.ui.PzDropdown
+import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzFontStyle
+import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzKeyValueRow
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
@@ -2179,182 +2185,256 @@ private fun CategoryEditorSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountsSection(state: SettingsUiState, viewModel: SettingsViewModel) {
-    var name by remember { mutableStateOf("") }
-    var currency by remember { mutableStateOf("SATS") }
-    var opening by remember { mutableStateOf("0") }
-    var confirmId by remember { mutableStateOf<String?>(null) }
+    var editorVisible by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<LedgerAccount?>(null) }
-
-    LaunchedEffect(editing?.id) {
-        name = editing?.name.orEmpty()
-        currency = editing?.currency ?: "SATS"
-        opening = editing?.openingBalance?.toString() ?: "0"
-    }
+    val totals = state.accounts
+        .groupBy { it.currency }
+        .mapValues { (_, accounts) ->
+            accounts.sumOf { state.accountBalances[it.id] ?: it.openingBalance }
+        }
+        .toSortedMap()
 
     PzCard {
         PzSectionTitle(
-            title = if (editing == null) "Accounts" else "Edit account",
+            title = "Accounts",
             eyebrow = "Ledger",
-            subtitle = "Cash accounts, balances and currencies",
+            subtitle = "Cash balances by account and currency",
+            actionLabel = "Add",
+            onAction = {
+                editing = null
+                editorVisible = true
+            },
         )
+
         if (state.accounts.isEmpty()) {
-            Text(
-                "No accounts yet. Add the first account to start tracking balances.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PzColors.muted,
+            PzEmpty(
+                icon = Icons.Filled.AccountBalanceWallet,
+                title = "No accounts yet",
+                subtitle = "Add a cash account to separate balances, currencies and transfers.",
+                actionLabel = "Add first account",
+                onAction = {
+                    editing = null
+                    editorVisible = true
+                },
             )
         } else {
-            state.accounts.forEach { account ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                totals.forEach { (currency, total) ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(PzColors.surface2)
+                            .border(1.dp, PzColors.borderSoft, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            "${formatAmount(total, currency)} $currency",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                        )
+                    }
+                }
+            }
+
+            state.accounts.forEachIndexed { index, account ->
                 val balance = state.accountBalances[account.id] ?: account.openingBalance
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable {
-                            confirmId = null
                             editing = account
+                            editorVisible = true
                         }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 10.dp, horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.AccountBalanceWallet,
-                        contentDescription = null,
+                    PzIconChip(
+                        icon = Icons.Filled.AccountBalanceWallet,
                         tint = PzColors.accent,
-                        modifier = Modifier.size(20.dp),
+                        size = 38,
                     )
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                account.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PzColors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (account.isDefault) {
+                                Text(
+                                    "Default",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PzColors.accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(PzColors.accent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                         Text(
-                            account.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PzColors.text,
-                        )
-                        Text(
-                            "${account.currency} · opening ${formatAmount(account.openingBalance)}" +
-                                if (account.isDefault) " · default" else "",
+                            "${account.currency} · opening ${formatAmount(account.openingBalance, account.currency)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = PzColors.muted,
                         )
                     }
-                    Text(
-                        formatAmount(balance, account.currency),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PzColors.income,
-                    )
-                    if (confirmId == account.id) {
-                        TextButton(onClick = { confirmId = null }) { Text("Cancel") }
-                        TextButton(onClick = {
-                            viewModel.deleteAccount(account.id)
-                            if (editing?.id == account.id) editing = null
-                            confirmId = null
-                        }) {
-                            Text("Delete", color = PzColors.expense)
-                        }
-                    } else {
-                        IconButton(onClick = { confirmId = account.id }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Delete account",
-                                tint = PzColors.expense,
-                            )
-                        }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            formatAmount(balance, account.currency),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.income,
+                        )
+                        Text(
+                            "balance",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                        )
                     }
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = "Edit ${account.name}",
+                        tint = PzColors.muted,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
+                if (index < state.accounts.lastIndex) PzDivider()
             }
-        }
 
-        PzDivider()
-        PzField(value = name, onValueChange = { name = it }, label = "Account name")
-        Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
-            PzField(
-                value = currency,
-                onValueChange = { currency = it.uppercase() },
-                label = "Currency",
-                modifier = Modifier.weight(1f),
-            )
-            PzField(
-                value = opening,
-                onValueChange = { opening = it },
-                label = "Opening balance",
-                modifier = Modifier.weight(1f),
+            Text(
+                "Tap an account to edit. Transfers require matching currencies.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
             )
         }
-        PzPrimaryButton(
-            text = if (editing == null) "Add account" else "Save account",
-            onClick = {
-                viewModel.saveAccount(editing, name, currency, opening)
+    }
+
+    if (editorVisible) {
+        AccountEditorSheet(
+            initial = editing,
+            balance = editing?.let { state.accountBalances[it.id] ?: it.openingBalance },
+            onDismiss = {
+                editorVisible = false
                 editing = null
-                name = ""
-                opening = "0"
             },
-            enabled = name.isNotBlank(),
-        )
-        if (editing != null) {
-            TextButton(onClick = {
+            onSave = { name, currency, opening ->
+                viewModel.saveAccount(editing, name, currency, opening)
+                editorVisible = false
                 editing = null
-                name = ""
-                opening = "0"
-            }) {
-                Text("Cancel edit", color = PzColors.muted)
-            }
-        }
-        Text(
-            "Tap an account to edit it. The first account becomes the default; transfers require matching currencies.",
-            style = MaterialTheme.typography.labelSmall,
-            color = PzColors.muted,
+            },
+            onDelete = editing?.let { account ->
+                {
+                    viewModel.deleteAccount(account.id)
+                    editorVisible = false
+                    editing = null
+                }
+            },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) {
-    var name by remember { mutableStateOf("") }
-    var subtype by remember { mutableStateOf(AssetSubtypes.CRYPTO) }
-    var symbol by remember { mutableStateOf("") }
-    var confirmId by remember { mutableStateOf<String?>(null) }
+    var editorVisible by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<InvestmentAsset?>(null) }
-
-    LaunchedEffect(editing?.id) {
-        name = editing?.name.orEmpty()
-        subtype = editing?.subtype ?: AssetSubtypes.CRYPTO
-        symbol = editing?.symbol.orEmpty()
-    }
+    val totalCost = state.assetPositions.values.sumOf { it.costBasis }
 
     PzCard {
         PzSectionTitle(
-            title = if (editing == null) "Assets" else "Edit asset",
+            title = "Assets",
             eyebrow = "Portfolio",
             subtitle = "Holdings, quantity and cost basis",
+            actionLabel = "Add",
+            onAction = {
+                editing = null
+                editorVisible = true
+            },
         )
+
         if (state.assets.isEmpty()) {
-            Text(
-                "No assets yet. Add an asset before recording an investment.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PzColors.muted,
+            PzEmpty(
+                icon = Icons.Filled.TrendingUp,
+                title = "No assets yet",
+                subtitle = "Add an asset before recording an investment or return.",
+                actionLabel = "Add first asset",
+                onAction = {
+                    editing = null
+                    editorVisible = true
+                },
             )
         } else {
-            state.assets.forEach { asset ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(PzColors.zap.copy(alpha = 0.12f))
+                        .border(1.dp, PzColors.zap.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "${state.assets.size} holding${if (state.assets.size == 1) "" else "s"}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.zap,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(PzColors.surface2)
+                        .border(1.dp, PzColors.borderSoft, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "Cost basis ${formatAmount(totalCost)} sats",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                }
+            }
+
+            state.assets.forEachIndexed { index, asset ->
                 val position = state.assetPositions[asset.id]
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable {
-                            confirmId = null
                             editing = asset
+                            editorVisible = true
                         }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = 10.dp, horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.TrendingUp,
-                        contentDescription = null,
+                    PzIconChip(
+                        icon = Icons.Filled.TrendingUp,
                         tint = PzColors.zap,
-                        modifier = Modifier.size(20.dp),
+                        size = 38,
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -2362,14 +2442,17 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = PzColors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "${asset.symbol} · ${asset.subtype}" +
+                            buildString {
+                                append(asset.subtype.replaceFirstChar { it.uppercase() })
+                                if (asset.symbol.isNotBlank()) append(" · ${asset.symbol}")
                                 if (position != null && position.quantity != 0.0) {
-                                    " · ${formatAmount(position.quantity)} units"
-                                } else {
-                                    ""
-                                },
+                                    append(" · ${formatAmount(position.quantity)} units")
+                                }
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = PzColors.muted,
                         )
@@ -2378,8 +2461,8 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
                                 formatAmount(position.costBasis),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = PzColors.zap,
                             )
                             Text(
@@ -2389,66 +2472,341 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
                             )
                         }
                     }
-                    if (confirmId == asset.id) {
-                        TextButton(onClick = { confirmId = null }) { Text("Cancel") }
-                        TextButton(onClick = {
-                            viewModel.deleteAsset(asset.id)
-                            if (editing?.id == asset.id) editing = null
-                            confirmId = null
-                        }) {
-                            Text("Delete", color = PzColors.expense)
-                        }
-                    } else {
-                        IconButton(onClick = { confirmId = asset.id }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Delete asset",
-                                tint = PzColors.expense,
-                            )
-                        }
-                    }
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = "Edit ${asset.name}",
+                        tint = PzColors.muted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (index < state.assets.lastIndex) PzDivider()
+            }
+
+            Text(
+                "Tap an asset to edit. Investment entries update quantity and cost basis.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+        }
+    }
+
+    if (editorVisible) {
+        AssetEditorSheet(
+            initial = editing,
+            position = editing?.let { state.assetPositions[it.id] },
+            onDismiss = {
+                editorVisible = false
+                editing = null
+            },
+            onSave = { name, subtype, symbol ->
+                viewModel.saveAsset(editing, name, subtype, symbol)
+                editorVisible = false
+                editing = null
+            },
+            onDelete = editing?.let { asset ->
+                {
+                    viewModel.deleteAsset(asset.id)
+                    editorVisible = false
+                    editing = null
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountEditorSheet(
+    initial: LedgerAccount?,
+    balance: Double?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, currency: String, opening: String) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var currency by remember(initial?.id) { mutableStateOf(initial?.currency ?: "SATS") }
+    var opening by remember(initial?.id) {
+        mutableStateOf(initial?.openingBalance?.toString() ?: "0")
+    }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val accountCurrencies = listOf("SATS", "BTC") + fiatCurrencies
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (initial == null) "New account" else "Edit account",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Separate cash by currency. The first account becomes the default.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
+            }
+
+            PzField(
+                value = name,
+                onValueChange = { name = it },
+                label = "Account name",
+            )
+            PzDropdown(
+                label = "Currency",
+                options = accountCurrencies.map { it to it },
+                selectedId = currency,
+                onSelect = { currency = it },
+            )
+            PzField(
+                value = opening,
+                onValueChange = { opening = it },
+                label = "Opening balance",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            Text(
+                "Opening balance is the starting amount before transactions.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+            if (balance != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PzColors.surface2)
+                        .border(1.dp, PzColors.borderSoft, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Current balance",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                    Text(
+                        formatAmount(balance, currency),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.income,
+                    )
+                }
+            }
+
+            PzPrimaryButton(
+                text = if (initial == null) "Add account" else "Save changes",
+                onClick = { onSave(name, currency, opening) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = name.isNotBlank(),
+            )
+            if (onDelete != null) {
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Delete account", color = PzColors.expense)
                 }
             }
         }
+    }
 
-        PzDivider()
-        PzField(value = name, onValueChange = { name = it }, label = "Asset name")
-        PzDropdown(
-            label = "Subtype",
-            options = AssetSubtypes.all.map {
-                it to it.replaceFirstChar { c -> c.uppercase() }
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete account?") },
+            text = {
+                Text(
+                    "Transactions keep their history but this account will no longer be available " +
+                        "for new entries.",
+                )
             },
-            selectedId = subtype,
-            onSelect = { subtype = it },
-        )
-        PzField(
-            value = symbol,
-            onValueChange = { symbol = it.uppercase() },
-            label = "Symbol",
-        )
-        PzPrimaryButton(
-            text = if (editing == null) "Add asset" else "Save asset",
-            onClick = {
-                viewModel.saveAsset(editing, name, subtype, symbol)
-                editing = null
-                name = ""
-                symbol = ""
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) {
+                    Text("Delete", color = PzColors.expense)
+                }
             },
-            enabled = name.isNotBlank(),
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
         )
-        if (editing != null) {
-            TextButton(onClick = {
-                editing = null
-                name = ""
-                symbol = ""
-            }) {
-                Text("Cancel edit", color = PzColors.muted)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AssetEditorSheet(
+    initial: InvestmentAsset?,
+    position: AssetPosition?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, subtype: String, symbol: String) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var subtype by remember(initial?.id) {
+        mutableStateOf(initial?.subtype ?: AssetSubtypes.CRYPTO)
+    }
+    var symbol by remember(initial?.id) { mutableStateOf(initial?.symbol.orEmpty()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (initial == null) "New asset" else "Edit asset",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Used by investment and investment-return entries.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
+            }
+
+            PzField(
+                value = name,
+                onValueChange = { name = it },
+                label = "Asset name",
+            )
+            PzDropdown(
+                label = "Subtype",
+                options = AssetSubtypes.all.map {
+                    it to it.replaceFirstChar { c -> c.uppercase() }
+                },
+                selectedId = subtype,
+                onSelect = { subtype = it },
+            )
+            PzField(
+                value = symbol,
+                onValueChange = { symbol = it.uppercase() },
+                label = "Symbol",
+            )
+            if (position != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(PzColors.surface2)
+                        .border(1.dp, PzColors.borderSoft, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            "Position",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PzColors.muted,
+                        )
+                        Text(
+                            "${formatAmount(position.quantity)} units",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "Cost basis",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PzColors.muted,
+                        )
+                        Text(
+                            formatAmount(position.costBasis),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.zap,
+                        )
+                    }
+                }
+            }
+
+            PzPrimaryButton(
+                text = if (initial == null) "Add asset" else "Save changes",
+                onClick = { onSave(name, subtype, symbol) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = name.isNotBlank(),
+            )
+            if (onDelete != null) {
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Delete asset", color = PzColors.expense)
+                }
             }
         }
-        Text(
-            "Tap an asset to edit it. Investment entries update quantity and cost basis.",
-            style = MaterialTheme.typography.labelSmall,
-            color = PzColors.muted,
+    }
+
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete asset?") },
+            text = { Text("Investment entries keep their history but this asset will be removed.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) {
+                    Text("Delete", color = PzColors.expense)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
         )
     }
 }

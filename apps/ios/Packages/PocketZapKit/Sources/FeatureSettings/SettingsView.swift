@@ -55,6 +55,12 @@ private let categoryColors = [
     "#EC4899", "#F43F5E", "#8C8C8C",
 ]
 
+private let priceCurrencies = [
+    "USD", "EUR", "GBP", "JPY", "CNY", "KRW", "INR", "SGD", "MYR",
+    "THB", "LAK", "VND", "PHP", "IDR", "AUD", "CAD", "BRL", "NGN", "ZAR",
+    "RUB", "TRY", "AED", "CHF", "SEK", "MXN",
+]
+
 public struct SettingsView: View {
     @EnvironmentObject private var theme: PocketZapThemeStore
     @Environment(\.pocketZapCompact) private var compact
@@ -66,11 +72,14 @@ public struct SettingsView: View {
     private let onLoggedOut: () -> Void
 
     @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
+    @AppStorage("pocketzap.priceCurrency") private var priceCurrency = "USD"
+    @AppStorage("pocketzap.showFiat") private var showFiat = true
+    @AppStorage("pocketzap.rateSource") private var rateSource = "auto"
+    @AppStorage("pocketzap.manualRate") private var manualRate = 0.0
     @State private var importText = ""
     @State private var showingImport = false
     @State private var generatedNsec: String?
     @State private var newRelay = ""
-    @State private var priceCurrency = "USD"
     @State private var satsText = ""
     @State private var fiatText = ""
     @State private var conversionResult = ""
@@ -79,6 +88,14 @@ public struct SettingsView: View {
     @State private var restoreText = ""
     @State private var categoriesQuery = ""
     @State private var categoryFilter: CategoryFilter = .all
+    @State private var accountName = ""
+    @State private var accountCurrency = "SATS"
+    @State private var accountOpening = "0"
+    @State private var editingAccount: LedgerAccountDTO?
+    @State private var assetName = ""
+    @State private var assetSubtype: AssetSubtype = .crypto
+    @State private var assetSymbol = ""
+    @State private var editingAsset: InvestmentAssetDTO?
     @State private var categoryDraft: CategoryEditorDraft?
     @State private var pendingCategoryDelete: CategoryDTO?
     @State private var accentDraft = ""
@@ -171,6 +188,22 @@ public struct SettingsView: View {
                         }
                         rowDivider
                         settingsRow(
+                            icon: "banknote.fill",
+                            title: "Accounts",
+                            subtitle: "\(model.accounts.count) account\(model.accounts.count == 1 ? "" : "s")"
+                        ) {
+                            detail("Accounts") { accountsCard }
+                        }
+                        rowDivider
+                        settingsRow(
+                            icon: "chart.line.uptrend.xyaxis",
+                            title: "Assets",
+                            subtitle: "\(model.assets.count) asset\(model.assets.count == 1 ? "" : "s")"
+                        ) {
+                            detail("Assets") { assetsCard }
+                        }
+                        rowDivider
+                        settingsRow(
                             icon: "externaldrive.badge.icloud",
                             title: "Encrypted backup",
                             subtitle: "NIP-04 export and restore"
@@ -178,6 +211,8 @@ public struct SettingsView: View {
                             detail("Encrypted backup") { backupCard }
                         }
                     }
+
+                    aboutCard
                 }
                 .padding(PocketZapSpacing.base)
                 .frame(maxWidth: 900, alignment: .leading)
@@ -748,22 +783,62 @@ public struct SettingsView: View {
 
     private var priceCard: some View {
         SettingsCard(title: "BTC price") {
-            HStack(spacing: PocketZapSpacing.sm) {
-                Picker("Currency", selection: $priceCurrency) {
-                    ForEach(["USD", "THB", "LAK", "EUR", "JPY"], id: \.self) { code in
-                        Text(code).tag(code)
-                    }
+            HStack {
+                Text("Market rate")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Spacer()
+                PocketZapBadge(
+                    rateSource == "manual" ? "Manual" : "Auto",
+                    tint: rateSource == "manual" ? PocketZapColors.zap : PocketZapColors.income
+                )
+            }
+
+            Picker("Currency", selection: $priceCurrency) {
+                ForEach(priceCurrencies, id: \.self) { code in
+                    Text(code).tag(code)
                 }
-                .fixedSize()
-                Button("Refresh") {
-                    isWorking = true
-                    Task {
-                        _ = await model.refreshRate(currency: priceCurrency)
-                        isWorking = false
-                    }
+            }
+            .pickerStyle(.menu)
+
+            Toggle(isOn: $showFiat) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show fiat values")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(showFiat
+                         ? "Compare sats with \(priceCurrency) where the app shows money."
+                         : "Show sats only.")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
                 }
-                .buttonStyle(.bordered)
-                .disabled(isWorking)
+            }
+            .tint(theme.accent)
+
+            Picker("Rate source", selection: $rateSource) {
+                Text("Auto").tag("auto")
+                Text("Manual").tag("manual")
+            }
+            .pickerStyle(.segmented)
+
+            if rateSource == "manual" {
+                TextField("Manual rate — 1 BTC in \(priceCurrency)", value: $manualRate, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    #if os(iOS)
+                    .keyboardType(.decimalPad)
+                    #endif
+            }
+
+            HStack {
+                Text(rateSource == "manual" ? "Manual rate" : "Cached rate")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+                Spacer()
+                Text(effectiveRate > 0
+                     ? "1 BTC = \(PocketZapFormat.fiat(effectiveRate, code: priceCurrency))"
+                     : "Not fetched")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(effectiveRate > 0 ? PocketZapColors.text : PocketZapColors.muted)
             }
 
             ForEach(model.prices) { quote in
@@ -777,6 +852,16 @@ public struct SettingsView: View {
                         .foregroundStyle(PocketZapColors.text)
                 }
             }
+
+            Button("Refresh BTC price") {
+                isWorking = true
+                Task {
+                    _ = await model.refreshRate(currency: priceCurrency)
+                    isWorking = false
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(isWorking)
 
             Divider().overlay(PocketZapColors.borderSoft)
             Text("Manual conversion")
@@ -804,27 +889,56 @@ public struct SettingsView: View {
         }
     }
 
-    private var currentRate: Double? {
-        model.prices.first(where: { $0.currency.uppercased() == priceCurrency.uppercased() })?.btcRate
+    private var effectiveRate: Double {
+        if rateSource == "manual" && manualRate > 0 { return manualRate }
+        return model.prices.first(where: { $0.currency.uppercased() == priceCurrency.uppercased() })?.btcRate
             ?? model.prices.first?.btcRate
+            ?? 0
     }
 
     private func convertSats() {
-        guard let rate = currentRate, let sats = Double(satsText) else { return }
+        guard effectiveRate > 0, let sats = Double(satsText) else { return }
         Task {
-            if let value = await model.satsToFiat(sats: Int64(sats), rate: rate) {
+            if let value = await model.satsToFiat(sats: Int64(sats), rate: effectiveRate) {
                 conversionResult = "\(Int64(sats)) sats = \(PocketZapFormat.fiat(value, code: priceCurrency))"
             }
         }
     }
 
     private func convertFiat() {
-        guard let rate = currentRate, let fiat = Double(fiatText) else { return }
+        guard effectiveRate > 0, let fiat = Double(fiatText) else { return }
         Task {
-            if let sats = await model.fiatToSats(fiat: fiat, rate: rate) {
+            if let sats = await model.fiatToSats(fiat: fiat, rate: effectiveRate) {
                 conversionResult = "\(PocketZapFormat.fiat(fiat, code: priceCurrency)) = \(sats) sats"
             }
         }
+    }
+
+    private var aboutCard: some View {
+        SettingsCard(title: "About PocketZap") {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("PocketZap")
+                        .font(.headline)
+                        .foregroundStyle(PocketZapColors.text)
+                    Text("Version \(appVersion)")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                Spacer()
+                PocketZapBadge("Non-custodial", tint: PocketZapColors.accent)
+            }
+            Text("A private Bitcoin journal and multi-currency ledger. Your keys and ledger stay on this device; sync is optional and uses your Nostr identity.")
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.text2)
+            Text("By BitOS")
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
+        }
+    }
+
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
     }
 
     // MARK: - Sync
@@ -880,6 +994,255 @@ public struct SettingsView: View {
     }
 
     // MARK: - Categories
+
+    private var accountsCard: some View {
+        SettingsCard(title: editingAccount == nil ? "Accounts" : "Edit account") {
+            if model.accounts.isEmpty {
+                Text("No accounts yet. Add the first account to start tracking balances.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            } else {
+                ForEach(model.accounts) { account in
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        Button {
+                            beginEditAccount(account)
+                        } label: {
+                            HStack(spacing: PocketZapSpacing.sm) {
+                                Image(systemName: "banknote.fill")
+                                    .foregroundStyle(theme.accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(account.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(PocketZapColors.text)
+                                    Text("\(account.currency) · opening \(PocketZapFormat.amount(account.openingBalance, currency: account.currency))" + (account.isDefault ? " · default" : ""))
+                                        .font(.caption2)
+                                        .foregroundStyle(PocketZapColors.muted)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+                        if let balance = model.accountBalance(for: account.id) {
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text(PocketZapFormat.amount(balance, currency: account.currency))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(PocketZapColors.income)
+                                Text("balance")
+                                    .font(.caption2)
+                                    .foregroundStyle(PocketZapColors.muted)
+                            }
+                        }
+                        Button(role: .destructive) {
+                            Task {
+                                _ = await model.deleteAccount(account)
+                                if editingAccount?.id == account.id { cancelAccountEdit() }
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(PocketZapColors.expense)
+                        .disabled(isWorking)
+                    }
+                    Divider().overlay(PocketZapColors.borderSoft)
+                }
+            }
+
+            TextField("Account name", text: $accountName)
+                .textFieldStyle(.roundedBorder)
+            HStack(spacing: PocketZapSpacing.sm) {
+                TextField("Currency", text: $accountCurrency)
+                    .textFieldStyle(.roundedBorder)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+                TextField("Opening balance", text: $accountOpening)
+                    .textFieldStyle(.roundedBorder)
+                    #if os(iOS)
+                    .keyboardType(.decimalPad)
+                    #endif
+            }
+            HStack(spacing: PocketZapSpacing.sm) {
+                Button(editingAccount == nil ? "Add account" : "Save account") {
+                    saveAccount()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.accent)
+                .disabled(accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
+
+                if editingAccount != nil {
+                    Button("Cancel") { cancelAccountEdit() }
+                        .buttonStyle(.bordered)
+                }
+            }
+
+            Text("Tap an account to edit it. The first account becomes the default; transfers require matching currencies.")
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
+        }
+    }
+
+    private var assetsCard: some View {
+        SettingsCard(title: editingAsset == nil ? "Assets" : "Edit asset") {
+            if model.assets.isEmpty {
+                Text("No assets yet. Add an asset before recording an investment.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            } else {
+                ForEach(model.assets) { asset in
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        Button {
+                            beginEditAsset(asset)
+                        } label: {
+                            HStack(spacing: PocketZapSpacing.sm) {
+                                Image(systemName: "chart.line.uptrend.xyaxis")
+                                    .foregroundStyle(PocketZapColors.zap)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(asset.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(PocketZapColors.text)
+                                    Text("\(asset.symbol) · \(asset.subtype)" + {
+                                        guard let position = model.assetPosition(for: asset.id),
+                                              position.quantity != 0 else { return "" }
+                                        return " · \(PocketZapFormat.number(position.quantity)) units"
+                                    }())
+                                        .font(.caption2)
+                                        .foregroundStyle(PocketZapColors.muted)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+                        if let position = model.assetPosition(for: asset.id) {
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text(PocketZapFormat.sats(position.costBasis))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(PocketZapColors.zap)
+                                Text("cost basis")
+                                    .font(.caption2)
+                                    .foregroundStyle(PocketZapColors.muted)
+                            }
+                        }
+                        Button(role: .destructive) {
+                            Task {
+                                _ = await model.deleteAsset(asset)
+                                if editingAsset?.id == asset.id { cancelAssetEdit() }
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(PocketZapColors.expense)
+                        .disabled(isWorking)
+                    }
+                    Divider().overlay(PocketZapColors.borderSoft)
+                }
+            }
+
+            TextField("Asset name", text: $assetName)
+                .textFieldStyle(.roundedBorder)
+            Picker("Subtype", selection: $assetSubtype) {
+                ForEach(AssetSubtype.allCases) { subtype in
+                    Text(subtype.title).tag(subtype)
+                }
+            }
+            TextField("Symbol", text: $assetSymbol)
+                .textFieldStyle(.roundedBorder)
+                #if os(iOS)
+                .textInputAutocapitalization(.characters)
+                #endif
+            HStack(spacing: PocketZapSpacing.sm) {
+                Button(editingAsset == nil ? "Add asset" : "Save asset") {
+                    saveAsset()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.accent)
+                .disabled(assetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
+
+                if editingAsset != nil {
+                    Button("Cancel") { cancelAssetEdit() }
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+
+    private func beginEditAccount(_ account: LedgerAccountDTO) {
+        editingAccount = account
+        accountName = account.name
+        accountCurrency = account.currency
+        accountOpening = String(account.openingBalance)
+    }
+
+    private func cancelAccountEdit() {
+        editingAccount = nil
+        accountName = ""
+        accountCurrency = "SATS"
+        accountOpening = "0"
+    }
+
+    private func saveAccount() {
+        let name = accountName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let base = editingAccount
+        let account = LedgerAccountDTO(
+            id: base?.id ?? PocketZapID.make("acc"),
+            owner: base?.owner ?? "guest",
+            name: name,
+            currency: accountCurrency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            openingBalance: Double(accountOpening) ?? 0,
+            isDefault: base?.isDefault ?? model.accounts.isEmpty,
+            createdAt: base?.createdAt ?? now,
+            updatedAt: now
+        )
+        isWorking = true
+        Task {
+            _ = await model.saveAccount(account)
+            isWorking = false
+            cancelAccountEdit()
+        }
+    }
+
+    private func beginEditAsset(_ asset: InvestmentAssetDTO) {
+        editingAsset = asset
+        assetName = asset.name
+        assetSubtype = AssetSubtype(rawValue: asset.subtype) ?? .crypto
+        assetSymbol = asset.symbol
+    }
+
+    private func cancelAssetEdit() {
+        editingAsset = nil
+        assetName = ""
+        assetSubtype = .crypto
+        assetSymbol = ""
+    }
+
+    private func saveAsset() {
+        let name = assetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let base = editingAsset
+        let asset = InvestmentAssetDTO(
+            id: base?.id ?? PocketZapID.make("ast"),
+            owner: base?.owner ?? "guest",
+            name: name,
+            subtype: assetSubtype.rawValue,
+            symbol: assetSymbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+            createdAt: base?.createdAt ?? now,
+            updatedAt: now
+        )
+        isWorking = true
+        Task {
+            _ = await model.saveAsset(asset)
+            isWorking = false
+            cancelAssetEdit()
+        }
+    }
 
     private var categoriesCard: some View {
         SettingsCard(title: "Categories") {
@@ -1426,123 +1789,117 @@ private struct CategoryEditorSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 12) {
-                        Text(icon)
-                            .font(.system(size: 24))
-                            .frame(width: 46, height: 46)
-                            .background(
-                                (Color(hex: color) ?? PocketZapColors.muted).opacity(0.14)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(name.isEmpty ? "Category name" : name)
-                                .font(.headline)
-                                .foregroundStyle(PocketZapColors.text)
-                            Text("\(type.title) · Preview")
-                                .font(.caption)
-                                .foregroundStyle(PocketZapColors.muted)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("Name") {
-                    TextField("e.g. Coffee", text: $name)
-                }
-
-                Section("Type") {
-                    Picker("Type", selection: $type) {
-                        ForEach(CategoryType.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Section("Icon") {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 40), spacing: 8)],
-                        spacing: 8
-                    ) {
-                        ForEach(categoryIcons, id: \.self) { emoji in
-                            Button {
-                                icon = emoji
-                            } label: {
-                                Text(emoji)
-                                    .font(.system(size: 20))
-                                    .frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(
-                                        icon == emoji
-                                            ? PocketZapColors.accent.opacity(0.16)
-                                            : PocketZapColors.surface2
-                                    )
-                                    .clipShape(
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                            .strokeBorder(
-                                                icon == emoji
-                                                    ? PocketZapColors.accent
-                                                    : PocketZapColors.borderSoft,
-                                                lineWidth: 1
-                                            )
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                Section("Color") {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 36), spacing: 12)],
-                        spacing: 12
-                    ) {
-                        ForEach(categoryColors, id: \.self) { hex in
-                            Button {
-                                color = hex
-                            } label: {
-                                Circle()
-                                    .fill(Color(hex: hex) ?? PocketZapColors.muted)
-                                    .frame(width: 30, height: 30)
-                                    .overlay(
-                                        Circle().strokeBorder(
-                                            Color.primary,
-                                            lineWidth: color == hex ? 2 : 0
-                                        )
-                                    )
-                                    .overlay(
-                                        Image(systemName: "checkmark")
-                                            .font(.caption2.weight(.bold))
-                                            .foregroundStyle(.white)
-                                            .opacity(color == hex ? 1 : 0)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                if !model.authenticated {
-                    Section {
-                        Text("Sign in to create custom categories.")
+        PocketZapEditorSheet(
+            title: draft.original == nil ? "New category" : "Edit category",
+            saveTitle: isSaving ? "Saving…" : "Save",
+            isSaveDisabled: !canSave,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section {
+                HStack(spacing: 12) {
+                    Text(icon)
+                        .font(.system(size: 24))
+                        .frame(width: 46, height: 46)
+                        .background(
+                            (Color(hex: color) ?? PocketZapColors.muted).opacity(0.14)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name.isEmpty ? "Category name" : name)
+                            .font(.headline)
+                            .foregroundStyle(PocketZapColors.text)
+                        Text("\(type.title) · Preview")
                             .font(.caption)
                             .foregroundStyle(PocketZapColors.muted)
                     }
                 }
+                .padding(.vertical, 4)
             }
-            .navigationTitle(draft.original == nil ? "New category" : "Edit category")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+
+            Section("Name") {
+                TextField("e.g. Coffee", text: $name)
+            }
+
+            Section("Type") {
+                Picker("Type", selection: $type) {
+                    ForEach(CategoryType.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isSaving ? "Saving…" : "Save") { save() }
-                        .disabled(!canSave)
+                .pickerStyle(.segmented)
+            }
+
+            Section("Icon") {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 40), spacing: 8)],
+                    spacing: 8
+                ) {
+                    ForEach(categoryIcons, id: \.self) { emoji in
+                        Button {
+                            icon = emoji
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: 20))
+                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .background(
+                                    icon == emoji
+                                        ? PocketZapColors.accent.opacity(0.16)
+                                        : PocketZapColors.surface2
+                                )
+                                .clipShape(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(
+                                            icon == emoji
+                                                ? PocketZapColors.accent
+                                                : PocketZapColors.borderSoft,
+                                            lineWidth: 1
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Section("Color") {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 36), spacing: 12)],
+                    spacing: 12
+                ) {
+                    ForEach(categoryColors, id: \.self) { hex in
+                        Button {
+                            color = hex
+                        } label: {
+                            Circle()
+                                .fill(Color(hex: hex) ?? PocketZapColors.muted)
+                                .frame(width: 30, height: 30)
+                                .overlay(
+                                    Circle().strokeBorder(
+                                        Color.primary,
+                                        lineWidth: color == hex ? 2 : 0
+                                    )
+                                )
+                                .overlay(
+                                    Image(systemName: "checkmark")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.white)
+                                        .opacity(color == hex ? 1 : 0)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !model.authenticated {
+                Section {
+                    Text("Sign in to create custom categories.")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
                 }
             }
         }

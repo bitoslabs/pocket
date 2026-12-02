@@ -169,6 +169,14 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         unitCall("accounts.delete", buildJsonObject { put("id", id) })
     }
 
+    suspend fun accountBalances(): List<AccountBalance> =
+        call(
+            "accounts.balances",
+            JsonObject(emptyMap()),
+            ListSerializer(AccountBalance.serializer()),
+            emptyList(),
+        )
+
     // ---- Assets ----------------------------------------------------------
 
     suspend fun assets(): List<InvestmentAsset> =
@@ -187,6 +195,14 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
     suspend fun deleteAsset(id: String) {
         unitCall("assets.delete", buildJsonObject { put("id", id) })
     }
+
+    suspend fun assetPositions(): List<AssetPosition> =
+        call(
+            "assets.positions",
+            JsonObject(emptyMap()),
+            ListSerializer(AssetPosition.serializer()),
+            emptyList(),
+        )
 
     // ---- Transactions ----------------------------------------------------
 

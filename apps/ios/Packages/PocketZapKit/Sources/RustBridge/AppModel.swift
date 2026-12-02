@@ -20,7 +20,9 @@ public final class AppModel {
 
     public private(set) var dashboard: DashboardSnapshotDTO?
     public private(set) var accounts: [LedgerAccountDTO] = []
+    public private(set) var accountBalances: [AccountBalanceDTO] = []
     public private(set) var assets: [InvestmentAssetDTO] = []
+    public private(set) var assetPositionRows: [AssetPositionDTO] = []
     public private(set) var transactions: [TransactionDTO] = []
     public private(set) var stats: TransactionStatsDTO?
     public private(set) var spendingByCategory: [CategorySpendingDTO] = []
@@ -81,6 +83,15 @@ public final class AppModel {
 
     public var categoryLookup: [String: CategoryDTO] {
         Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+    }
+
+    public func accountBalance(for accountId: String) -> Double? {
+        accountBalances.first(where: { $0.accountId == accountId })?.balance
+    }
+
+    public func assetPosition(for assetId: String) -> AssetPositionDTO? {
+        assetPositionRows.first(where: { $0.assetId == assetId })
+            ?? dashboard?.assetPositions[assetId]
     }
 
     public func budget(for categoryId: String) -> BudgetDTO? {
@@ -146,11 +157,13 @@ public final class AppModel {
     public func refreshAccounts() async {
         guard isAvailable else { return }
         do { accounts = try await client.listAccounts() } catch { handle(error) }
+        do { accountBalances = try await client.listAccountBalances() } catch { handle(error) }
     }
 
     public func refreshAssets() async {
         guard isAvailable else { return }
         do { assets = try await client.listAssets() } catch { handle(error) }
+        do { assetPositionRows = try await client.listAssetPositions() } catch { handle(error) }
     }
 
     public func refreshDashboard() async {
@@ -710,6 +723,7 @@ public final class AppModel {
 
     private func refreshAfterLedgerChange() async {
         await refreshAccounts()
+        await refreshAssets()
         await refreshDashboard()
         await refreshTransactions()
         await refreshBudgets()

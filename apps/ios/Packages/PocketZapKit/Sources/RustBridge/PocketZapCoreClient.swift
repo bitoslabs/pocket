@@ -38,6 +38,10 @@ public extension PocketZapCoreClient {
         try await invokeDecoded([LedgerAccountDTO].self, method: "accounts.list")
     }
 
+    func listAccountBalances() async throws -> [AccountBalanceDTO] {
+        try await invokeDecoded([AccountBalanceDTO].self, method: "accounts.balances")
+    }
+
     func upsertAccount(_ account: LedgerAccountDTO) async throws -> LedgerAccountDTO {
         try await invokeDecoded(LedgerAccountDTO.self, method: "accounts.upsert", params: try zapEncode(account))
     }
@@ -50,6 +54,10 @@ public extension PocketZapCoreClient {
 
     func listAssets() async throws -> [InvestmentAssetDTO] {
         try await invokeDecoded([InvestmentAssetDTO].self, method: "assets.list")
+    }
+
+    func listAssetPositions() async throws -> [AssetPositionDTO] {
+        try await invokeDecoded([AssetPositionDTO].self, method: "assets.positions")
     }
 
     func upsertAsset(_ asset: InvestmentAssetDTO) async throws -> InvestmentAssetDTO {

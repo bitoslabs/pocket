@@ -399,55 +399,63 @@ struct BudgetEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Budget") {
-                    TextField("Name", text: $name)
-                    Picker("Category", selection: $categoryId) {
-                        Text("All categories").tag("")
-                        ForEach(model.categories) { category in
-                            Text("\(category.icon) \(category.name)").tag(category.id)
-                        }
-                    }
-                    TextField("Amount", text: $amountText)
-                    Picker("Period", selection: $period) {
-                        ForEach(BudgetPeriod.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
+        PocketZapEditorSheet(
+            title: existing == nil ? "New Budget" : "Edit Budget",
+            isSaveDisabled: !isValid || isSaving,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section("Budget") {
+                TextField("Name", text: $name)
+                Picker("Category", selection: $categoryId) {
+                    Text("All categories").tag("")
+                    ForEach(model.categories) { category in
+                        Text("\(category.icon) \(category.name)").tag(category.id)
                     }
                 }
-                Section("Behavior") {
-                    VStack(alignment: .leading, spacing: PocketZapSpacing.xs) {
-                        HStack {
-                            Text("Alert threshold")
-                            Spacer()
-                            Text(PocketZapFormat.percent(threshold * 100))
-                                .foregroundStyle(PocketZapColors.text2)
-                        }
-                        Slider(value: $threshold, in: 0.1...1.0, step: 0.05)
-                    }
-                    Toggle("Roll over unused amount", isOn: $rollover)
-                    Toggle("Active", isOn: $isActive)
-                }
-                if let error = model.errorMessage {
-                    Section {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(PocketZapColors.expense)
+                TextField("Amount", text: $amountText)
+                Picker("Period", selection: $period) {
+                    ForEach(BudgetPeriod.allCases) { option in
+                        Text(option.title).tag(option)
                     }
                 }
             }
-            .navigationTitle(existing == nil ? "New Budget" : "Edit Budget")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+            Section("Behavior") {
+                VStack(alignment: .leading, spacing: PocketZapSpacing.xs) {
+                    HStack {
+                        Text("Alert threshold")
+                        Spacer()
+                        Text(PocketZapFormat.percent(threshold * 100))
+                            .foregroundStyle(PocketZapColors.text2)
+                    }
+                    thresholdSlider
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!isValid || isSaving)
+                Toggle("Roll over unused amount", isOn: $rollover)
+                Toggle("Active", isOn: $isActive)
+            }
+            if let error = model.errorMessage {
+                Section {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.expense)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var thresholdSlider: some View {
+        #if os(macOS)
+        Slider(value: $threshold, in: 0.1...1.0)
+            .onChange(of: threshold) { _, newValue in
+                let snapped = (newValue * 20).rounded() / 20
+                if snapped != newValue {
+                    threshold = snapped
+                }
+            }
+        #else
+        Slider(value: $threshold, in: 0.1...1.0, step: 0.05)
+        #endif
     }
 
     private var isValid: Bool {
@@ -509,49 +517,42 @@ struct RecurringEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Rule") {
-                    TextField("Name", text: $name)
-                    TextField("Description", text: $descriptionText)
-                    TextField("Amount", text: $amountText)
-                    Picker("Type", selection: $type) {
-                        Text(TxType.income.title).tag(TxType.income)
-                        Text(TxType.expense.title).tag(TxType.expense)
-                    }
-                    Picker("Category", selection: $categoryId) {
-                        Text("Uncategorized").tag("")
-                        ForEach(model.categories) { category in
-                            Text("\(category.icon) \(category.name)").tag(category.id)
-                        }
-                    }
+        PocketZapEditorSheet(
+            title: existing == nil ? "New Recurring Rule" : "Edit Recurring Rule",
+            isSaveDisabled: !isValid || isSaving,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section("Rule") {
+                TextField("Name", text: $name)
+                TextField("Description", text: $descriptionText)
+                TextField("Amount", text: $amountText)
+                Picker("Type", selection: $type) {
+                    Text(TxType.income.title).tag(TxType.income)
+                    Text(TxType.expense.title).tag(TxType.expense)
                 }
-                Section("Schedule") {
-                    Picker("Frequency", selection: $frequency) {
-                        ForEach(RecurringFrequency.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
-                    }
-                    Stepper("Every \(interval) \(frequency.rawValue)\(interval == 1 ? "" : "s")", value: $interval, in: 1...12)
-                    DatePicker("Start date", selection: $startDate, displayedComponents: .date)
-                    Toggle("Active", isOn: $isActive)
-                }
-                if let error = model.errorMessage {
-                    Section {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(PocketZapColors.expense)
+                Picker("Category", selection: $categoryId) {
+                    Text("Uncategorized").tag("")
+                    ForEach(model.categories) { category in
+                        Text("\(category.icon) \(category.name)").tag(category.id)
                     }
                 }
             }
-            .navigationTitle(existing == nil ? "New Recurring Rule" : "Edit Recurring Rule")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+            Section("Schedule") {
+                Picker("Frequency", selection: $frequency) {
+                    ForEach(RecurringFrequency.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!isValid || isSaving)
+                Stepper("Every \(interval) \(frequency.rawValue)\(interval == 1 ? "" : "s")", value: $interval, in: 1...12)
+                DatePicker("Start date", selection: $startDate, displayedComponents: .date)
+                Toggle("Active", isOn: $isActive)
+            }
+            if let error = model.errorMessage {
+                Section {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.expense)
                 }
             }
         }

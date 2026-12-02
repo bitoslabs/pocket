@@ -322,48 +322,60 @@ struct JournalEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Entry") {
-                    TextEditor(text: $text)
-                        .frame(minHeight: 140)
-                    Text("The first line becomes the entry title.")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-                }
-                Section("Organization") {
-                    Picker("Primary tag", selection: $tag) {
-                        ForEach(tagOptions, id: \.self) { option in
-                            Text(option.capitalized).tag(option)
-                        }
-                    }
-                    TextField("Tags (comma separated)", text: $tagsText)
-                    Picker("Mood", selection: $mood) {
-                        Text("None").tag("")
-                        ForEach(moodOptions.filter { !$0.isEmpty }, id: \.self) { option in
-                            Text(option.capitalized).tag(option)
-                        }
+        PocketZapEditorSheet(
+            title: existing == nil ? "New Entry" : "Edit Entry",
+            isSaveDisabled: !isValid || isSaving,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section("Entry") {
+                entryEditor
+                Text("The first line becomes the entry title.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            Section("Organization") {
+                Picker("Primary tag", selection: $tag) {
+                    ForEach(tagOptions, id: \.self) { option in
+                        Text(option.capitalized).tag(option)
                     }
                 }
-                if let error = model.errorMessage {
-                    Section {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(PocketZapColors.expense)
+                TextField("Tags (comma separated)", text: $tagsText)
+                Picker("Mood", selection: $mood) {
+                    Text("None").tag("")
+                    ForEach(moodOptions.filter { !$0.isEmpty }, id: \.self) { option in
+                        Text(option.capitalized).tag(option)
                     }
                 }
             }
-            .navigationTitle(existing == nil ? "New Entry" : "Edit Entry")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!isValid || isSaving)
+            if let error = model.errorMessage {
+                Section {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.expense)
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var entryEditor: some View {
+        #if os(macOS)
+        TextEditor(text: $text)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .padding(8)
+            .frame(minHeight: 160)
+            .background(PocketZapColors.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(PocketZapColors.border, lineWidth: 1)
+            }
+        #else
+        TextEditor(text: $text)
+            .frame(minHeight: 140)
+        #endif
     }
 
     private var parsedTags: [String] {

@@ -13,7 +13,8 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use pocketzap_domain::{
-    asset_positions, balances_by_currency, budget_progress_at, cash_balance, default_categories,
+    account_balance, asset_positions, balances_by_currency, budget_progress_at, cash_balance,
+    default_categories,
     evaluate_budget_progress, fiat_to_sats, parse_d_tag, period_totals_in_range, sats_to_fiat,
     AssetPosition, Budget, BudgetHealth, BudgetPeriod, BudgetProgress, Category, CategoryType,
     CurrencyCode, DomainError, InvestmentAsset, JournalEntry, LedgerAccount, OutboxOp, OwnerScope,
@@ -72,6 +73,13 @@ pub struct DashboardSnapshot {
     pub period_totals: PeriodTotals,
     pub asset_positions: BTreeMap<String, AssetPosition>,
     pub sync: SyncStatusSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountBalance {
+    pub account_id: String,
+    pub balance: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -674,6 +682,30 @@ impl PocketZapCore {
         self.list_typed(SyncEntity::Account)
     }
 
+    /// Current balance for every account, including opening balances and all
+    /// assigned transactions. Unassigned transactions belong to the primary
+    /// account so the per-account rows add up to the dashboard cash balance.
+    pub fn account_balances(&self) -> Result<Vec<AccountBalance>, ContractError> {
+        let txs = self.list_transactions()?;
+        let accounts = self.list_accounts()?;
+        let primary_id = accounts
+            .iter()
+            .find(|a| a.is_default)
+            .or_else(|| accounts.first())
+            .map(|a| a.id.as_str());
+        Ok(accounts
+            .iter()
+            .map(|account| AccountBalance {
+                account_id: account.id.clone(),
+                balance: account_balance(
+                    &txs,
+                    account,
+                    primary_id == Some(account.id.as_str()),
+                ),
+            })
+            .collect())
+    }
+
     pub fn delete_account(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
         let removed = self
             .list_accounts()?
@@ -717,6 +749,11 @@ impl PocketZapCore {
 
     pub fn list_assets(&self) -> Result<Vec<InvestmentAsset>, ContractError> {
         self.list_typed(SyncEntity::Asset)
+    }
+
+    /// Current quantity and cost basis for every asset.
+    pub fn list_asset_positions(&self) -> Result<Vec<AssetPosition>, ContractError> {
+        Ok(asset_positions(&self.list_transactions()?).into_values().collect())
     }
 
     pub fn delete_asset(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
@@ -1837,6 +1874,7 @@ impl PocketZapCore {
                 serde_json::to_value(self.dashboard_snapshot(start, end)?)?
             }
             "accounts.list" => serde_json::to_value(self.list_accounts()?)?,
+            "accounts.balances" => serde_json::to_value(self.account_balances()?)?,
             "accounts.upsert" => {
                 let account: LedgerAccount = serde_json::from_value(params)?;
                 serde_json::to_value(self.upsert_account(account, at_ms)?)?
@@ -1846,6 +1884,7 @@ impl PocketZapCore {
                 Value::Null
             }
             "assets.list" => serde_json::to_value(self.list_assets()?)?,
+            "assets.positions" => serde_json::to_value(self.list_asset_positions()?)?,
             "assets.upsert" => {
                 let asset: InvestmentAsset = serde_json::from_value(params)?;
                 serde_json::to_value(self.upsert_asset(asset, at_ms)?)?
@@ -2324,6 +2363,15 @@ mod tests {
         let listed = core.invoke_json(r#"{"method":"accounts.list"}"#);
         let parsed: Value = serde_json::from_str(&listed).unwrap();
         assert_eq!(parsed["data"].as_array().unwrap().len(), 1);
+
+        let balances = core.invoke_json(r#"{"method":"accounts.balances"}"#);
+        let parsed: Value = serde_json::from_str(&balances).unwrap();
+        assert_eq!(parsed["data"][0]["accountId"], "a1");
+        assert_eq!(parsed["data"][0]["balance"], 500.0);
+
+        let positions = core.invoke_json(r#"{"method":"assets.positions"}"#);
+        let parsed: Value = serde_json::from_str(&positions).unwrap();
+        assert!(parsed["data"].as_array().unwrap().is_empty());
 
         let bad = core.invoke_json(r#"{"method":"nope"}"#);
         let parsed: Value = serde_json::from_str(&bad).unwrap();

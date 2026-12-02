@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Backup
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
@@ -102,7 +104,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
+import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
 import space.bitos.pocketzap.core.rustbridge.Category
+import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
+import space.bitos.pocketzap.core.rustbridge.LedgerAccount
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.security.BiometricGate
 import space.bitos.pocketzap.core.ui.LocalPocketZapPalette
@@ -113,6 +118,7 @@ import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
+import space.bitos.pocketzap.core.ui.PzDropdown
 import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzFontStyle
 import space.bitos.pocketzap.core.ui.PzKeyValueRow
@@ -129,6 +135,12 @@ private val categoryIconChoices = listOf(
     "🍔", "☕", "🛒", "🚗", "⛽", "🏠", "💡", "📱", "🎮", "🎬",
     "🎵", "✈️", "🏥", "💊", "📚", "🎓", "👕", "💄", "🐶", "🎁",
     "💼", "💰", "📈", "💻", "❤️", "🌱", "🔧", "📌", "⚡", "🏦",
+)
+
+private val fiatCurrencies = listOf(
+    "USD", "EUR", "GBP", "JPY", "CNY", "KRW", "INR", "SGD", "MYR",
+    "THB", "LAK", "VND", "PHP", "IDR", "AUD", "CAD", "BRL", "NGN", "ZAR",
+    "RUB", "TRY", "AED", "CHF", "SEK", "MXN",
 )
 
 private val categoryColorChoices = listOf(
@@ -180,6 +192,14 @@ private enum class SettingsPage(
         "categories", "Categories", "Income and expense labels",
         Icons.Filled.Category, 0xFFFF2D55L, 0xFFFF375FL,
     ),
+    Accounts(
+        "accounts", "Accounts", "Balances and default account",
+        Icons.Filled.AccountBalanceWallet, 0xFF34C759L, 0xFF30D158L,
+    ),
+    Assets(
+        "assets", "Assets", "Investment holdings and cost basis",
+        Icons.Filled.TrendingUp, 0xFF5856D6L, 0xFF5E5CE6L,
+    ),
     Backup(
         "backup", "Encrypted backup", "Export and restore your data",
         Icons.Filled.Backup, 0xFF5856D6L, 0xFF5E5CE6L,
@@ -197,6 +217,11 @@ fun SettingsScreen(
 ) {
     val state = viewModel.state
     val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.0.0" }
+    }
     val clipboard = LocalClipboardManager.current
     val gate = remember(context) { BiometricGate.from(context) }
     var pageKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -285,6 +310,7 @@ fun SettingsScreen(
     if (page == null) {
         SettingsHome(
             state = state,
+            appVersion = appVersion,
             onOpen = { pageKey = it.key },
         )
     } else {
@@ -335,6 +361,8 @@ fun SettingsScreen(
                     onDelete = { confirmCategoryId = it },
                 )
             },
+            accounts = { AccountsSection(state = state, viewModel = viewModel) },
+            assets = { AssetsSection(state = state, viewModel = viewModel) },
             backup = { BackupSection(state = state, viewModel = viewModel) },
         )
     }
@@ -547,6 +575,7 @@ fun SettingsScreen(
 @Composable
 private fun SettingsHome(
     state: SettingsUiState,
+    appVersion: String,
     onOpen: (SettingsPage) -> Unit,
 ) {
     val identity = state.authInfo.npub ?: state.authInfo.owner
@@ -728,11 +757,48 @@ private fun SettingsHome(
                 )
                 PzDivider()
                 SettingsRow(
+                    icon = SettingsPage.Accounts.icon,
+                    iconTint = SettingsPage.Accounts.iconTint(),
+                    title = SettingsPage.Accounts.title,
+                    subtitle = "${state.accounts.size} account${if (state.accounts.size == 1) "" else "s"}",
+                    onClick = { onOpen(SettingsPage.Accounts) },
+                )
+                PzDivider()
+                SettingsRow(
+                    icon = SettingsPage.Assets.icon,
+                    iconTint = SettingsPage.Assets.iconTint(),
+                    title = SettingsPage.Assets.title,
+                    subtitle = "${state.assets.size} asset${if (state.assets.size == 1) "" else "s"}",
+                    onClick = { onOpen(SettingsPage.Assets) },
+                )
+                PzDivider()
+                SettingsRow(
                     icon = SettingsPage.Backup.icon,
                     iconTint = SettingsPage.Backup.iconTint(),
                     title = SettingsPage.Backup.title,
                     subtitle = "NIP-04 encrypted export and restore",
                     onClick = { onOpen(SettingsPage.Backup) },
+                )
+            }
+        }
+
+        item {
+            PzCard {
+                PzSectionTitle(
+                    title = "About PocketZap",
+                    eyebrow = "Version $appVersion",
+                    subtitle = "Non-custodial Bitcoin journal and multi-currency ledger.",
+                )
+                Text(
+                    "Your keys and ledger stay on this device. Sync is optional and uses your " +
+                        "Nostr identity. PocketZap never asks for a seed phrase.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.text2,
+                )
+                Text(
+                    "By BitOS · $appVersion",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
                 )
             }
         }
@@ -750,6 +816,8 @@ private fun SettingsDetail(
     price: @Composable () -> Unit,
     sync: @Composable () -> Unit,
     categories: @Composable () -> Unit,
+    accounts: @Composable () -> Unit,
+    assets: @Composable () -> Unit,
     backup: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -800,6 +868,8 @@ private fun SettingsDetail(
                     SettingsPage.Price -> price()
                     SettingsPage.Sync -> sync()
                     SettingsPage.Categories -> categories()
+                    SettingsPage.Accounts -> accounts()
+                    SettingsPage.Assets -> assets()
                     SettingsPage.Backup -> backup()
                 }
             }
@@ -1496,35 +1566,170 @@ private fun RelaysSection(
 
 @Composable
 private fun PriceSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val quote = state.quotes.firstOrNull {
+        it.currency.equals(state.priceCurrency, ignoreCase = true)
+    }
+    val effectiveRate = if (state.rateSource == "manual" && state.manualRate > 0.0) {
+        state.manualRate
+    } else {
+        quote?.btcRate ?: 0.0
+    }
+
     PzCard {
         PzSectionTitle(
             title = "BTC price",
             eyebrow = "Market",
-            subtitle = "Cached fiat quotes for SATS conversion",
+            subtitle = "Fiat display, rate source and conversions",
+            actionLabel = "Refresh",
+            onAction = viewModel::refreshPrice,
         )
-        PzField(
-            value = state.priceCurrency,
-            onValueChange = viewModel::setPriceCurrency,
-            label = "Fiat currency (USD, THB, LAK…)",
+
+        PzDropdown(
+            label = "Fiat currency",
+            options = fiatCurrencies.map { it to it },
+            selectedId = state.priceCurrency,
+            onSelect = viewModel::setPriceCurrency,
         )
-        PzPrimaryButton(text = "Refresh BTC price", onClick = viewModel::refreshPrice)
-        if (state.quotes.isEmpty()) {
-            Text(
-                "No cached quotes yet.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PzColors.muted,
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Show fiat values",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.text,
+                )
+                Text(
+                    if (state.showFiat) {
+                        "Compare sats with ${state.priceCurrency} where the app shows money."
+                    } else {
+                        "Show sats only."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+            }
+            Switch(
+                checked = state.showFiat,
+                onCheckedChange = viewModel::setShowFiat,
+                colors = SwitchDefaults.colors(checkedTrackColor = PzColors.accent),
             )
         }
-        state.quotes.forEach { quote ->
-            PzKeyValueRow(
-                label = quote.currency,
-                value = "1 BTC = ${formatAmount(quote.btcRate)}",
+
+        Text(
+            "Rate source",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = PzColors.text,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AppearanceChoice(
+                text = "Auto",
+                selected = state.rateSource == "auto",
+                modifier = Modifier.weight(1f),
+            ) { viewModel.setRateSource("auto") }
+            AppearanceChoice(
+                text = "Manual",
+                selected = state.rateSource == "manual",
+                modifier = Modifier.weight(1f),
+            ) { viewModel.setRateSource("manual") }
+        }
+
+        if (state.rateSource == "manual") {
+            PzField(
+                value = state.manualRateInput,
+                onValueChange = viewModel::setManualRate,
+                label = "Manual rate — 1 BTC in ${state.priceCurrency}",
             )
+        }
+
+        PzKeyValueRow(
+            label = if (state.rateSource == "manual") "Manual rate" else "Cached rate",
+            value = if (effectiveRate > 0.0) {
+                "1 BTC = ${formatAmount(effectiveRate, state.priceCurrency)}"
+            } else {
+                "Not fetched"
+            },
+            valueColor = if (effectiveRate > 0.0) PzColors.text else PzColors.muted,
+        )
+        if (quote != null && state.rateSource == "auto") {
             Text(
                 "Updated ${formatDateTime(quote.updatedAtMs)} · USD ${formatAmount(quote.btcUsd)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = PzColors.muted,
             )
+        }
+
+        PzDivider()
+        Text(
+            "Manual conversion",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = PzColors.text,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PzField(
+                value = state.satsInput,
+                onValueChange = viewModel::setSatsInput,
+                label = "sats",
+                modifier = Modifier.weight(1f),
+            )
+            PzSecondaryButton(
+                text = "→ fiat",
+                onClick = viewModel::convertSats,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PzField(
+                value = state.fiatInput,
+                onValueChange = viewModel::setFiatInput,
+                label = state.priceCurrency,
+                modifier = Modifier.weight(1f),
+            )
+            PzSecondaryButton(
+                text = "→ sats",
+                onClick = viewModel::convertFiat,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (state.conversionResult.isNotBlank()) {
+            Text(
+                state.conversionResult,
+                style = MaterialTheme.typography.bodyMedium,
+                color = PzColors.accent,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+
+        if (state.quotes.isEmpty()) {
+            Text(
+                "No cached quotes yet. Refresh while using automatic rates.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        } else {
+            state.quotes.forEach { cached ->
+                PzKeyValueRow(
+                    label = cached.currency,
+                    value = "1 BTC = ${formatAmount(cached.btcRate)}",
+                )
+            }
         }
     }
 }
@@ -1971,6 +2176,280 @@ private fun CategoryEditorSheet(
                 enabled = name.isNotBlank(),
             )
         }
+    }
+}
+
+@Composable
+private fun AccountsSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    var name by remember { mutableStateOf("") }
+    var currency by remember { mutableStateOf("SATS") }
+    var opening by remember { mutableStateOf("0") }
+    var confirmId by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<LedgerAccount?>(null) }
+
+    LaunchedEffect(editing?.id) {
+        name = editing?.name.orEmpty()
+        currency = editing?.currency ?: "SATS"
+        opening = editing?.openingBalance?.toString() ?: "0"
+    }
+
+    PzCard {
+        PzSectionTitle(
+            title = if (editing == null) "Accounts" else "Edit account",
+            eyebrow = "Ledger",
+            subtitle = "Cash accounts, balances and currencies",
+        )
+        if (state.accounts.isEmpty()) {
+            Text(
+                "No accounts yet. Add the first account to start tracking balances.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        } else {
+            state.accounts.forEach { account ->
+                val balance = state.accountBalances[account.id] ?: account.openingBalance
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            confirmId = null
+                            editing = account
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = PzColors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            account.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                        )
+                        Text(
+                            "${account.currency} · opening ${formatAmount(account.openingBalance)}" +
+                                if (account.isDefault) " · default" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                        )
+                    }
+                    Text(
+                        formatAmount(balance, account.currency),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.income,
+                    )
+                    if (confirmId == account.id) {
+                        TextButton(onClick = { confirmId = null }) { Text("Cancel") }
+                        TextButton(onClick = {
+                            viewModel.deleteAccount(account.id)
+                            if (editing?.id == account.id) editing = null
+                            confirmId = null
+                        }) {
+                            Text("Delete", color = PzColors.expense)
+                        }
+                    } else {
+                        IconButton(onClick = { confirmId = account.id }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete account",
+                                tint = PzColors.expense,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        PzDivider()
+        PzField(value = name, onValueChange = { name = it }, label = "Account name")
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+            PzField(
+                value = currency,
+                onValueChange = { currency = it.uppercase() },
+                label = "Currency",
+                modifier = Modifier.weight(1f),
+            )
+            PzField(
+                value = opening,
+                onValueChange = { opening = it },
+                label = "Opening balance",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        PzPrimaryButton(
+            text = if (editing == null) "Add account" else "Save account",
+            onClick = {
+                viewModel.saveAccount(editing, name, currency, opening)
+                editing = null
+                name = ""
+                opening = "0"
+            },
+            enabled = name.isNotBlank(),
+        )
+        if (editing != null) {
+            TextButton(onClick = {
+                editing = null
+                name = ""
+                opening = "0"
+            }) {
+                Text("Cancel edit", color = PzColors.muted)
+            }
+        }
+        Text(
+            "Tap an account to edit it. The first account becomes the default; transfers require matching currencies.",
+            style = MaterialTheme.typography.labelSmall,
+            color = PzColors.muted,
+        )
+    }
+}
+
+@Composable
+private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    var name by remember { mutableStateOf("") }
+    var subtype by remember { mutableStateOf(AssetSubtypes.CRYPTO) }
+    var symbol by remember { mutableStateOf("") }
+    var confirmId by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<InvestmentAsset?>(null) }
+
+    LaunchedEffect(editing?.id) {
+        name = editing?.name.orEmpty()
+        subtype = editing?.subtype ?: AssetSubtypes.CRYPTO
+        symbol = editing?.symbol.orEmpty()
+    }
+
+    PzCard {
+        PzSectionTitle(
+            title = if (editing == null) "Assets" else "Edit asset",
+            eyebrow = "Portfolio",
+            subtitle = "Holdings, quantity and cost basis",
+        )
+        if (state.assets.isEmpty()) {
+            Text(
+                "No assets yet. Add an asset before recording an investment.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        } else {
+            state.assets.forEach { asset ->
+                val position = state.assetPositions[asset.id]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            confirmId = null
+                            editing = asset
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.TrendingUp,
+                        contentDescription = null,
+                        tint = PzColors.zap,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            asset.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                        )
+                        Text(
+                            "${asset.symbol} · ${asset.subtype}" +
+                                if (position != null && position.quantity != 0.0) {
+                                    " · ${formatAmount(position.quantity)} units"
+                                } else {
+                                    ""
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                        )
+                    }
+                    if (position != null) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                formatAmount(position.costBasis),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PzColors.zap,
+                            )
+                            Text(
+                                "cost basis",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PzColors.muted,
+                            )
+                        }
+                    }
+                    if (confirmId == asset.id) {
+                        TextButton(onClick = { confirmId = null }) { Text("Cancel") }
+                        TextButton(onClick = {
+                            viewModel.deleteAsset(asset.id)
+                            if (editing?.id == asset.id) editing = null
+                            confirmId = null
+                        }) {
+                            Text("Delete", color = PzColors.expense)
+                        }
+                    } else {
+                        IconButton(onClick = { confirmId = asset.id }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete asset",
+                                tint = PzColors.expense,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        PzDivider()
+        PzField(value = name, onValueChange = { name = it }, label = "Asset name")
+        PzDropdown(
+            label = "Subtype",
+            options = AssetSubtypes.all.map {
+                it to it.replaceFirstChar { c -> c.uppercase() }
+            },
+            selectedId = subtype,
+            onSelect = { subtype = it },
+        )
+        PzField(
+            value = symbol,
+            onValueChange = { symbol = it.uppercase() },
+            label = "Symbol",
+        )
+        PzPrimaryButton(
+            text = if (editing == null) "Add asset" else "Save asset",
+            onClick = {
+                viewModel.saveAsset(editing, name, subtype, symbol)
+                editing = null
+                name = ""
+                symbol = ""
+            },
+            enabled = name.isNotBlank(),
+        )
+        if (editing != null) {
+            TextButton(onClick = {
+                editing = null
+                name = ""
+                symbol = ""
+            }) {
+                Text("Cancel edit", color = PzColors.muted)
+            }
+        }
+        Text(
+            "Tap an asset to edit it. Investment entries update quantity and cost basis.",
+            style = MaterialTheme.typography.labelSmall,
+            color = PzColors.muted,
+        )
     }
 }
 

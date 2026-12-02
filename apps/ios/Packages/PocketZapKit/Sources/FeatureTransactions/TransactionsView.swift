@@ -406,142 +406,135 @@ struct TransactionEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Transaction") {
-                    Picker("Type", selection: $type) {
-                        ForEach(TxType.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
+        PocketZapEditorSheet(
+            title: existing == nil ? "New Transaction" : "Edit Transaction",
+            isSaveDisabled: !isValid || isSaving,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section("Transaction") {
+                Picker("Type", selection: $type) {
+                    ForEach(TxType.allCases) { option in
+                        Text(option.title).tag(option)
                     }
-                    #if os(iOS)
-                    TextField("Amount", text: $amountText)
-                        .keyboardType(.decimalPad)
-                    #else
-                    TextField("Amount", text: $amountText)
-                    #endif
-                    Picker("Currency", selection: $currency) {
-                        ForEach(currencyOptions, id: \.self) { code in
-                            Text(code).tag(code)
-                        }
-                    }
-                    TextField("Description", text: $descriptionText)
-                    DatePicker("Date", selection: $date, displayedComponents: .date)
                 }
+                #if os(iOS)
+                TextField("Amount", text: $amountText)
+                    .keyboardType(.decimalPad)
+                #else
+                TextField("Amount", text: $amountText)
+                #endif
+                Picker("Currency", selection: $currency) {
+                    ForEach(currencyOptions, id: \.self) { code in
+                        Text(code).tag(code)
+                    }
+                }
+                TextField("Description", text: $descriptionText)
+                DatePicker("Date", selection: $date, displayedComponents: .date)
+            }
 
-                switch type {
-                case .income, .expense:
-                    Section("Classification") {
-                        Picker("Account", selection: $accountId) {
-                            Text("Unassigned").tag("")
-                            ForEach(accountOptions) { account in
-                                Text("\(account.name) · \(account.currency)").tag(account.id)
-                            }
-                        }
-                        Picker("Category", selection: $categoryId) {
-                            Text("Uncategorized").tag("")
-                            ForEach(categoryOptions) { category in
-                                Text("\(category.icon) \(category.name)").tag(category.id)
-                            }
+            switch type {
+            case .income, .expense:
+                Section("Classification") {
+                    Picker("Account", selection: $accountId) {
+                        Text("Unassigned").tag("")
+                        ForEach(accountOptions) { account in
+                            Text("\(account.name) · \(account.currency)").tag(account.id)
                         }
                     }
-                case .transfer:
-                    Section("Transfer accounts") {
-                        Picker("From", selection: $fromAccountId) {
-                            Text("Select account").tag("")
-                            ForEach(accountOptions) { account in
-                                Text("\(account.name) · \(account.currency)").tag(account.id)
-                            }
-                        }
-                        Picker("To", selection: $toAccountId) {
-                            Text("Select account").tag("")
-                            ForEach(transferTargets) { account in
-                                Text("\(account.name) · \(account.currency)").tag(account.id)
-                            }
-                        }
-                        if transferValidationMessage != nil {
-                            Text(transferValidationMessage ?? "")
-                                .font(.caption)
-                                .foregroundStyle(PocketZapColors.expense)
-                        }
-                    }
-                case .investment, .investmentReturn:
-                    Section("Investment") {
-                        Picker("Account", selection: $accountId) {
-                            Text("Unassigned").tag("")
-                            ForEach(accountOptions) { account in
-                                Text("\(account.name) · \(account.currency)").tag(account.id)
-                            }
-                        }
-                        Picker("Asset", selection: $assetId) {
-                            Text("Select asset").tag("")
-                            ForEach(model.assets) { asset in
-                                Text(asset.symbol.isEmpty ? asset.name : "\(asset.name) · \(asset.symbol)").tag(asset.id)
-                            }
-                        }
-                        TextField("Quantity", text: $quantityText)
-                        Button {
-                            sheet = .asset
-                        } label: {
-                            Label("Create asset", systemImage: "plus")
-                        }
-                    }
-                case .adjustment:
-                    Section("Adjustment") {
-                        Picker("Direction", selection: $direction) {
-                            ForEach(AdjustmentDirection.allCases) { option in
-                                Text(option.title).tag(option)
-                            }
-                        }
-                        Picker("Account", selection: $accountId) {
-                            Text("Unassigned").tag("")
-                            ForEach(accountOptions) { account in
-                                Text("\(account.name) · \(account.currency)").tag(account.id)
-                            }
+                    Picker("Category", selection: $categoryId) {
+                        Text("Uncategorized").tag("")
+                        ForEach(categoryOptions) { category in
+                            Text("\(category.icon) \(category.name)").tag(category.id)
                         }
                     }
                 }
-
-                Section {
-                    Button {
-                        sheet = .account
-                    } label: {
-                        Label("Create account", systemImage: "creditcard")
+            case .transfer:
+                Section("Transfer accounts") {
+                    Picker("From", selection: $fromAccountId) {
+                        Text("Select account").tag("")
+                        ForEach(accountOptions) { account in
+                            Text("\(account.name) · \(account.currency)").tag(account.id)
+                        }
                     }
-                }
-
-                if let error = model.errorMessage {
-                    Section {
-                        Text(error)
+                    Picker("To", selection: $toAccountId) {
+                        Text("Select account").tag("")
+                        ForEach(transferTargets) { account in
+                            Text("\(account.name) · \(account.currency)").tag(account.id)
+                        }
+                    }
+                    if transferValidationMessage != nil {
+                        Text(transferValidationMessage ?? "")
                             .font(.caption)
                             .foregroundStyle(PocketZapColors.expense)
                     }
                 }
-            }
-            .navigationTitle(existing == nil ? "New Transaction" : "Edit Transaction")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+            case .investment, .investmentReturn:
+                Section("Investment") {
+                    Picker("Account", selection: $accountId) {
+                        Text("Unassigned").tag("")
+                        ForEach(accountOptions) { account in
+                            Text("\(account.name) · \(account.currency)").tag(account.id)
+                        }
+                    }
+                    Picker("Asset", selection: $assetId) {
+                        Text("Select asset").tag("")
+                        ForEach(model.assets) { asset in
+                            Text(asset.symbol.isEmpty ? asset.name : "\(asset.name) · \(asset.symbol)").tag(asset.id)
+                        }
+                    }
+                    TextField("Quantity", text: $quantityText)
+                    Button {
+                        sheet = .asset
+                    } label: {
+                        Label("Create asset", systemImage: "plus")
+                    }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(!isValid || isSaving)
+            case .adjustment:
+                Section("Adjustment") {
+                    Picker("Direction", selection: $direction) {
+                        ForEach(AdjustmentDirection.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    Picker("Account", selection: $accountId) {
+                        Text("Unassigned").tag("")
+                        ForEach(accountOptions) { account in
+                            Text("\(account.name) · \(account.currency)").tag(account.id)
+                        }
+                    }
                 }
             }
-            .sheet(item: $sheet) { destination in
-                switch destination {
-                case .account:
-                    AccountEditorView(model: model)
-                case .asset:
-                    AssetEditorView(model: model)
+
+            Section {
+                Button {
+                    sheet = .account
+                } label: {
+                    Label("Create account", systemImage: "creditcard")
                 }
             }
-            .onAppear(perform: applyDefaults)
-            #if os(iOS)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-            #endif
+
+            if let error = model.errorMessage {
+                Section {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.expense)
+                }
+            }
         }
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .account:
+                AccountEditorView(model: model)
+            case .asset:
+                AssetEditorView(model: model)
+            }
+        }
+        .onAppear(perform: applyDefaults)
+        #if os(iOS)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        #endif
     }
 
     private var accountOptions: [LedgerAccountDTO] {
@@ -671,28 +664,21 @@ struct AccountEditorView: View {
     @State private var isSaving = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Account") {
-                    TextField("Name", text: $name)
-                    Picker("Currency", selection: $currency) {
-                        ForEach(["SATS", "LAK", "THB", "USD", "EUR", "JPY", "BTC"], id: \.self) { code in
-                            Text(code).tag(code)
-                        }
+        PocketZapEditorSheet(
+            title: "New Account",
+            isSaveDisabled: name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section("Account") {
+                TextField("Name", text: $name)
+                Picker("Currency", selection: $currency) {
+                    ForEach(["SATS", "LAK", "THB", "USD", "EUR", "JPY", "BTC"], id: \.self) { code in
+                        Text(code).tag(code)
                     }
-                    TextField("Opening balance", text: $openingBalanceText)
-                    Toggle("Make default account", isOn: $isDefault)
                 }
-            }
-            .navigationTitle("New Account")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
-                }
+                TextField("Opening balance", text: $openingBalanceText)
+                Toggle("Make default account", isOn: $isDefault)
             }
         }
     }
@@ -725,27 +711,20 @@ struct AssetEditorView: View {
     @State private var isSaving = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Asset") {
-                    TextField("Name", text: $name)
-                    Picker("Subtype", selection: $subtype) {
-                        ForEach(AssetSubtype.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
+        PocketZapEditorSheet(
+            title: "New Asset",
+            isSaveDisabled: name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving,
+            onCancel: { dismiss() },
+            onSave: { save() }
+        ) {
+            Section("Asset") {
+                TextField("Name", text: $name)
+                Picker("Subtype", selection: $subtype) {
+                    ForEach(AssetSubtype.allCases) { option in
+                        Text(option.title).tag(option)
                     }
-                    TextField("Symbol", text: $symbol)
                 }
-            }
-            .navigationTitle("New Asset")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
-                }
+                TextField("Symbol", text: $symbol)
             }
         }
     }

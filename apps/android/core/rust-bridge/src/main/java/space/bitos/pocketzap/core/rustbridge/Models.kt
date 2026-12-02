@@ -89,6 +89,12 @@ data class LedgerAccount(
 )
 
 @Serializable
+data class AccountBalance(
+    val accountId: String = "",
+    val balance: Double = 0.0,
+)
+
+@Serializable
 data class InvestmentAsset(
     val id: String = "",
     val owner: String = "",

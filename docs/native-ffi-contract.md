@@ -44,8 +44,10 @@ uses the current time. All timestamps in records are Unix milliseconds except
 | `relays.probe` | — | `[{url, connected, error}]` |
 | `dashboard.snapshot` | `{periodStartMs, periodEndMs}` | `{owner, primaryCashBalance, balancesByCurrency, periodTotals, assetPositions, sync}` |
 | `accounts.list` | — | `LedgerAccount[]` |
+| `accounts.balances` | — | `[{accountId, balance}]` |
 | `accounts.upsert` / `accounts.delete` | `LedgerAccount` / `{id}` | record / `null` |
 | `assets.list` | — | `InvestmentAsset[]` |
+| `assets.positions` | — | `[{assetId, quantity, costBasis, invested, returned, investedCost, returnedCost}]` |
 | `assets.upsert` / `assets.delete` | `InvestmentAsset` / `{id}` | record / `null` |
 | `transactions.list` | `{type?, category?, startDate?, endDate?, limit?}` | `Transaction[]` |
 | `transactions.upsert` / `transactions.delete` | `Transaction` / `{id}` | record / `null` |

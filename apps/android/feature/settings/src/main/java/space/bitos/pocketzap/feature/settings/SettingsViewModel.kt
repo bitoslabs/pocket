@@ -8,8 +8,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.rustbridge.AuthInfo
+import space.bitos.pocketzap.core.rustbridge.AssetPosition
+import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.CoreStatus
+import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
+import space.bitos.pocketzap.core.rustbridge.LedgerAccount
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.RelayStatus
@@ -17,6 +21,7 @@ import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.security.SecretVault
 import space.bitos.pocketzap.core.security.UnlockPreferences
+import space.bitos.pocketzap.core.ui.formatAmount
 
 data class SettingsUiState(
     val loading: Boolean = true,
@@ -28,6 +33,13 @@ data class SettingsUiState(
     val relays: List<String> = emptyList(),
     val relayStatuses: List<RelayStatus> = emptyList(),
     val priceCurrency: String = "USD",
+    val showFiat: Boolean = true,
+    val rateSource: String = "auto",
+    val manualRate: Double = 0.0,
+    val manualRateInput: String = "",
+    val satsInput: String = "",
+    val fiatInput: String = "",
+    val conversionResult: String = "",
     val quotes: List<PriceQuote> = emptyList(),
     val syncStatus: SyncStatus = SyncStatus(),
     val generatedNsec: String? = null,
@@ -40,6 +52,10 @@ data class SettingsUiState(
     val backupText: String = "",
     val restoreText: String = "",
     val categories: List<Category> = emptyList(),
+    val accounts: List<LedgerAccount> = emptyList(),
+    val accountBalances: Map<String, Double> = emptyMap(),
+    val assets: List<InvestmentAsset> = emptyList(),
+    val assetPositions: Map<String, AssetPosition> = emptyMap(),
     val newCategoryName: String = "",
     val newCategoryIcon: String = "🏷️",
     val newCategoryColor: String = "#8C8C8C",
@@ -50,6 +66,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val repository = PocketZapRepository()
     private val vault = SecretVault.create(application)
     private val unlockPreferences = UnlockPreferences.create(application)
+    private val settingsPreferences = SettingsPreferences.create(application)
 
     var state by mutableStateOf(
         SettingsUiState(
@@ -58,6 +75,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             remoteSessionAvailable = vault.hasRemoteSession(),
             encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
             requireUnlock = unlockPreferences.requireUnlock,
+            priceCurrency = settingsPreferences.priceCurrency,
+            showFiat = settingsPreferences.showFiat,
+            rateSource = settingsPreferences.rateSource,
+            manualRate = settingsPreferences.manualRate,
+            manualRateInput = settingsPreferences.manualRate.takeIf { it > 0 }?.toString().orEmpty(),
         ),
     )
         private set
@@ -76,6 +98,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 val quotes = repository.cachedPrices()
                 val syncStatus = repository.syncStatus()
                 val categories = repository.categories()
+                val accounts = repository.accounts()
+                val accountBalances = repository.accountBalances().associate { it.accountId to it.balance }
+                val assets = repository.assets()
+                val assetPositions = repository.assetPositions().associateBy { it.assetId }
                 state = state.copy(
                     loading = false,
                     error = null,
@@ -86,6 +112,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     quotes = quotes,
                     syncStatus = syncStatus,
                     categories = categories,
+                    accounts = accounts,
+                    accountBalances = accountBalances,
+                    assets = assets,
+                    assetPositions = assetPositions,
                     storedKeyAvailable = vault.hasNsec() || vault.hasRemoteSession(),
                     remoteSessionAvailable = vault.hasRemoteSession(),
                     encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
@@ -133,7 +163,81 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setPriceCurrency(currency: String) {
-        state = state.copy(priceCurrency = currency.uppercase())
+        val normalized = currency.uppercase().ifBlank { "USD" }
+        settingsPreferences.priceCurrency = normalized
+        state = state.copy(priceCurrency = normalized, conversionResult = "")
+    }
+
+    fun setShowFiat(enabled: Boolean) {
+        settingsPreferences.showFiat = enabled
+        state = state.copy(showFiat = enabled)
+    }
+
+    fun setRateSource(source: String) {
+        val normalized = if (source == "manual") "manual" else "auto"
+        settingsPreferences.rateSource = normalized
+        state = state.copy(rateSource = normalized, conversionResult = "")
+    }
+
+    fun setManualRate(value: String) {
+        val parsed = value.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        settingsPreferences.manualRate = parsed
+        state = state.copy(manualRate = parsed, manualRateInput = value, conversionResult = "")
+    }
+
+    fun setSatsInput(value: String) {
+        state = state.copy(satsInput = value)
+    }
+
+    fun setFiatInput(value: String) {
+        state = state.copy(fiatInput = value)
+    }
+
+    fun convertSats() {
+        val rate = effectiveRate()
+        val sats = state.satsInput.toLongOrNull()
+        if (rate <= 0.0 || sats == null) {
+            state = state.copy(error = "Enter sats and a valid BTC rate first")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val value = repository.satsToFiat(sats, rate)
+                state = state.copy(
+                    conversionResult = "$sats sats = ${formatAmount(value, state.priceCurrency)}",
+                    error = null,
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not convert sats")
+            }
+        }
+    }
+
+    fun convertFiat() {
+        val rate = effectiveRate()
+        val fiat = state.fiatInput.toDoubleOrNull()
+        if (rate <= 0.0 || fiat == null) {
+            state = state.copy(error = "Enter a fiat amount and a valid BTC rate first")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val sats = repository.fiatToSats(fiat, rate)
+                state = state.copy(
+                    conversionResult = "${formatAmount(fiat, state.priceCurrency)} = ${sats.toLong()} sats",
+                    error = null,
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not convert fiat")
+            }
+        }
+    }
+
+    private fun effectiveRate(): Double {
+        if (state.rateSource == "manual" && state.manualRate > 0.0) return state.manualRate
+        return state.quotes.firstOrNull {
+            it.currency.equals(state.priceCurrency, ignoreCase = true)
+        }?.btcRate ?: 0.0
     }
 
     fun importNsec(secret: String) {
@@ -223,14 +327,27 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             vault.clear()
+            settingsPreferences.reset()
             state = state.copy(
                 authInfo = AuthInfo(),
                 coreStatus = CoreStatus(),
                 relays = emptyList(),
                 relayStatuses = emptyList(),
+                priceCurrency = "USD",
+                showFiat = true,
+                rateSource = "auto",
+                manualRate = 0.0,
+                manualRateInput = "",
+                satsInput = "",
+                fiatInput = "",
+                conversionResult = "",
                 quotes = emptyList(),
                 syncStatus = SyncStatus(),
                 categories = emptyList(),
+                accounts = emptyList(),
+                accountBalances = emptyMap(),
+                assets = emptyList(),
+                assetPositions = emptyMap(),
                 generatedNsec = null,
                 storedKeyAvailable = false,
                 remoteSessionAvailable = false,
@@ -405,6 +522,121 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 )
             } catch (t: Throwable) {
                 state = state.copy(error = t.message ?: "Could not delete category")
+            }
+        }
+    }
+
+    fun addAccount(name: String, currency: String, openingBalance: String) {
+        saveAccount(null, name, currency, openingBalance)
+    }
+
+    fun saveAccount(
+        existing: LedgerAccount?,
+        name: String,
+        currency: String,
+        openingBalance: String,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            state = state.copy(error = "Account name is required")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val base = existing ?: LedgerAccount(
+                    id = newRecordId("acc"),
+                    isDefault = state.accounts.isEmpty(),
+                    createdAt = now,
+                )
+                repository.upsertAccount(
+                    base.copy(
+                        name = trimmed,
+                        currency = currency.uppercase().ifBlank { "SATS" },
+                        openingBalance = openingBalance.toDoubleOrNull() ?: 0.0,
+                        updatedAt = now,
+                    ),
+                )
+                state = state.copy(
+                    accounts = repository.accounts(),
+                    accountBalances = repository.accountBalances()
+                        .associate { it.accountId to it.balance },
+                    message = if (existing == null) "Account added" else "Account updated",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not save account")
+            }
+        }
+    }
+
+    fun deleteAccount(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteAccount(id)
+                state = state.copy(
+                    accounts = repository.accounts(),
+                    accountBalances = repository.accountBalances()
+                        .associate { it.accountId to it.balance },
+                    message = "Account deleted",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not delete account")
+            }
+        }
+    }
+
+    fun addAsset(name: String, subtype: String, symbol: String) {
+        saveAsset(null, name, subtype, symbol)
+    }
+
+    fun saveAsset(
+        existing: InvestmentAsset?,
+        name: String,
+        subtype: String,
+        symbol: String,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            state = state.copy(error = "Asset name is required")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val base = existing ?: InvestmentAsset(
+                    id = newRecordId("ast"),
+                    createdAt = now,
+                )
+                repository.upsertAsset(
+                    base.copy(
+                        name = trimmed,
+                        subtype = subtype.ifBlank { AssetSubtypes.CRYPTO },
+                        symbol = symbol.trim().uppercase(),
+                        updatedAt = now,
+                    ),
+                )
+                state = state.copy(
+                    assets = repository.assets(),
+                    assetPositions = repository.assetPositions().associateBy { it.assetId },
+                    message = if (existing == null) "Asset added" else "Asset updated",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not save asset")
+            }
+        }
+    }
+
+    fun deleteAsset(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteAsset(id)
+                state = state.copy(
+                    assets = repository.assets(),
+                    assetPositions = repository.assetPositions().associateBy { it.assetId },
+                    message = "Asset deleted",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not delete asset")
             }
         }
     }

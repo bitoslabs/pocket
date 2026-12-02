@@ -5,6 +5,7 @@ import RustBridge
 
 public struct DashboardView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @AppStorage("pocketzap.showFiat") private var showFiat = true
     @State private var showAlerts = false
     private let model: AppModel
     private let onOpenLedger: () -> Void
@@ -273,7 +274,7 @@ public struct DashboardView: View {
                         Text("≈ \(PocketZapFormat.btc(fromSats: model.primaryBalance))")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.white.opacity(0.78))
-                        if let quote = model.primaryPrice {
+                        if showFiat, let quote = model.primaryPrice {
                             Text("1 BTC = \(PocketZapFormat.fiat(quote.btcRate, code: quote.currency))")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.white.opacity(0.58))

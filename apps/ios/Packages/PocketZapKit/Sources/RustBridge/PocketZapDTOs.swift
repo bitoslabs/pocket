@@ -116,6 +116,13 @@ public enum CategoryType: String, Codable, Sendable, CaseIterable, Identifiable 
 
 // MARK: - Ledger
 
+public struct AccountBalanceDTO: Codable, Sendable, Identifiable, Hashable {
+    public var accountId: String
+    public var balance: Double
+
+    public var id: String { accountId }
+}
+
 public struct LedgerAccountDTO: Codable, Sendable, Identifiable, Hashable {
     public var id: String
     public var owner: String

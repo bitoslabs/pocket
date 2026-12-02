@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -53,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -61,8 +63,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -87,6 +91,39 @@ fun PzCard(
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PocketZapSpacing.sm.dp),
             content = content,
         )
+    }
+}
+
+@Composable
+fun PzProfileAvatar(
+    name: String,
+    pictureUrl: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+) {
+    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(PzColors.accent.copy(alpha = 0.14f))
+            .border(1.dp, PzColors.accent.copy(alpha = 0.35f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initial,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = PzColors.accent,
+        )
+        if (!pictureUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = pictureUrl,
+                contentDescription = "Profile picture",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

@@ -31,6 +31,9 @@ public struct PocketZapRootView: View {
     @State private var pendingIntent: PocketZapIntent?
     @StateObject private var theme = PocketZapThemeStore()
     @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
+    @AppStorage("pocketzap.profileName") private var profileName = ""
+    @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
+    @AppStorage("pocketzap.profileNip05") private var profileNip05 = ""
 
     public init(
         model: AppModel,
@@ -200,7 +203,15 @@ public struct PocketZapRootView: View {
                 )
             }
             if model.authenticated {
-                Label(model.npub?.prefix(18).description ?? model.owner, systemImage: "person.crop.circle.badge.checkmark")
+                Label(
+                    profileName.isEmpty
+                        ? (model.npub?.prefix(18).description ?? model.owner)
+                        : profileName,
+                    systemImage: "person.crop.circle.badge.checkmark"
+                )
+                if !profileNip05.isEmpty {
+                    Text(profileNip05)
+                }
                 if requireUnlock {
                     Button {
                         lockApp()
@@ -220,8 +231,11 @@ public struct PocketZapRootView: View {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
         } label: {
-            Image(systemName: model.authenticated ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle")
-                .foregroundStyle(PocketZapColors.accent)
+            PocketZapProfileAvatar(
+                name: profileName.isEmpty ? (model.authenticated ? model.owner : "Guest") : profileName,
+                pictureURL: profilePicture,
+                size: 28
+            )
         }
     }
 

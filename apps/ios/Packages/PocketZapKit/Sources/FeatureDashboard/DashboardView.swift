@@ -6,6 +6,9 @@ import RustBridge
 public struct DashboardView: View {
     @Environment(\.pocketZapCompact) private var compact
     @AppStorage("pocketzap.showFiat") private var showFiat = true
+    @AppStorage("pocketzap.profileName") private var profileName = ""
+    @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
+    @AppStorage("pocketzap.profileNip05") private var profileNip05 = ""
     @State private var showAlerts = false
     private let model: AppModel
     private let onOpenLedger: () -> Void
@@ -97,7 +100,10 @@ public struct DashboardView: View {
             }
             .ignoresSafeArea()
         }
-        .task { await model.bootstrap() }
+        .task {
+            await model.bootstrap()
+            await model.refreshProfileCacheIfNeeded()
+        }
         .refreshable { await model.refreshAll() }
         .sheet(isPresented: $showAlerts) {
             AlertsSheet(
@@ -147,10 +153,17 @@ public struct DashboardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 HStack(spacing: 5) {
-                    Text(model.authenticated ? shortIdentity : "Guest workspace")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(PocketZapColors.muted)
-                        .lineLimit(1)
+                    Text(
+                        model.authenticated
+                            ? (profileNip05.isEmpty ? shortIdentity : profileNip05)
+                            : "Guest workspace"
+                    )
+                    .font(profileNip05.isEmpty
+                          ? .system(size: 9.5, weight: .medium)
+                          : .system(size: 10, weight: .medium))
+                    .foregroundStyle(PocketZapColors.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                     if let sync = model.syncStatus {
                         Circle()
                             .fill(sync.online == true ? PocketZapColors.income : PocketZapColors.muted)
@@ -168,23 +181,21 @@ public struct DashboardView: View {
             Spacer(minLength: PocketZapSpacing.sm)
             alertsButton
             Button(action: onOpenSettings) {
-                Text(avatarInitial)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(PocketZapColors.accent)
-                    .frame(width: 38, height: 38)
-                    .background(Circle().fill(PocketZapColors.accent.opacity(0.14)))
-                    .overlay(
-                        Circle().strokeBorder(PocketZapColors.accent.opacity(0.35), lineWidth: 1)
-                    )
+                PocketZapProfileAvatar(
+                    name: avatarName,
+                    pictureURL: profilePicture,
+                    size: 38
+                )
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Account settings")
         }
     }
 
-    private var avatarInitial: String {
-        let source = model.authenticated ? (model.owner.isEmpty ? shortIdentity : model.owner) : "guest"
-        return String(source.prefix(1)).uppercased()
+    private var avatarName: String {
+        if !profileName.isEmpty { return profileName }
+        if model.authenticated { return model.owner.isEmpty ? shortIdentity : model.owner }
+        return "Guest"
     }
 
     private var alertCount: Int {
@@ -342,11 +353,15 @@ public struct DashboardView: View {
 
     private var greeting: String {
         let hour = Calendar.current.component(.hour, from: Date())
+        let base: String
         switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<18: return "Good afternoon"
-        default: return "Good evening"
+        case 5..<12: base = "Good morning"
+        case 12..<18: base = "Good afternoon"
+        default: base = "Good evening"
         }
+        let firstName = profileName.split(separator: " ").first.map(String.init)
+        guard model.authenticated, let firstName, !firstName.isEmpty else { return base }
+        return "\(base), \(firstName)"
     }
 
     private struct SpendingBar: Identifiable {

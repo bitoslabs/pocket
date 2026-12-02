@@ -385,21 +385,11 @@ public struct SettingsView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Circle()
-                    .fill(theme.accent.opacity(0.14))
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        Text(
-                            String(
-                                (profileName.isEmpty
-                                    ? (model.npub ?? model.owner)
-                                    : profileName).prefix(1)
-                            ).uppercased()
-                        )
-                        .font(.headline.bold())
-                        .foregroundStyle(theme.accent)
-                    )
-                    .overlay(Circle().strokeBorder(theme.accent.opacity(0.35), lineWidth: 1))
+                PocketZapProfileAvatar(
+                    name: profileName.isEmpty ? (model.npub ?? model.owner) : profileName,
+                    pictureURL: profilePicture,
+                    size: 48
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(profileName.isEmpty
@@ -641,21 +631,7 @@ public struct SettingsView: View {
     }
 
     private func loadProfileIfNeeded() async {
-        guard model.authenticated else { return }
-        let hasAllFields = !profileName.isEmpty &&
-            !profileAbout.isEmpty &&
-            !profilePicture.isEmpty &&
-            !profileNip05.isEmpty &&
-            !profileLud16.isEmpty
-        guard !hasAllFields else { return }
-        guard let remote = await model.fetchProfile() else { return }
-        if profileName.isEmpty {
-            profileName = remote.name.isEmpty ? remote.displayName : remote.name
-        }
-        if profileAbout.isEmpty { profileAbout = remote.about }
-        if profilePicture.isEmpty { profilePicture = remote.picture }
-        if profileNip05.isEmpty { profileNip05 = remote.nip05 }
-        if profileLud16.isEmpty { profileLud16 = remote.lud16 }
+        await model.refreshProfileCacheIfNeeded()
     }
 
     private func saveProfile(

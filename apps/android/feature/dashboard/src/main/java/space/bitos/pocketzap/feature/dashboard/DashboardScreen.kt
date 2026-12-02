@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +104,7 @@ import space.bitos.pocketzap.core.ui.LocalPocketZapCompact
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
 import space.bitos.pocketzap.core.ui.PzThemeMode
 import space.bitos.pocketzap.core.ui.PzLoading
+import space.bitos.pocketzap.core.ui.PzProfileAvatar
 import space.bitos.pocketzap.core.ui.PzProgressBar
 import space.bitos.pocketzap.core.ui.PzQuickAction
 import space.bitos.pocketzap.core.ui.PzSectionTitle
@@ -131,6 +134,7 @@ fun DashboardScreen(
     val state = viewModel.state
     val compact = LocalPocketZapCompact.current
     var showAlerts by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { viewModel.refreshProfile() }
     val alertCount = state.budgetAlerts.size + state.upcomingRecurring.size
     Box(
         modifier = Modifier
@@ -161,6 +165,9 @@ fun DashboardScreen(
                 sync = state.snapshot?.sync,
                 alertCount = alertCount,
                 initial = state.snapshot?.owner?.take(1)?.uppercase() ?: "G",
+                profileName = state.profileName,
+                profilePicture = state.profilePicture,
+                profileNip05 = state.profileNip05,
                 onRefresh = viewModel::load,
                 onOpenAlerts = { showAlerts = true },
                 onNavigate = onNavigate,
@@ -266,6 +273,9 @@ private fun DashboardHeader(
     sync: SyncStatus?,
     alertCount: Int,
     initial: String,
+    profileName: String,
+    profilePicture: String,
+    profileNip05: String,
     onRefresh: () -> Unit,
     onOpenAlerts: () -> Unit,
     onNavigate: (String) -> Unit,
@@ -388,23 +398,41 @@ private fun DashboardHeader(
                         .clickable { menuOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(PzColors.accent.copy(alpha = 0.14f))
-                            .border(1.dp, PzColors.accent.copy(alpha = 0.35f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = initial,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = PzColors.accent,
-                        )
-                    }
+                    PzProfileAvatar(
+                        name = profileName.ifBlank { initial },
+                        pictureUrl = profilePicture,
+                        size = 40.dp,
+                    )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (profileName.isNotBlank()) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        profileName,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (profileNip05.isNotBlank()) {
+                                        Text(
+                                            profileNip05,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PzColors.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onNavigate("settings")
+                            },
+                        )
+                        Divider(color = PzColors.borderSoft)
+                    }
                     DropdownMenuItem(
                         text = { Text("Alerts") },
                         onClick = {

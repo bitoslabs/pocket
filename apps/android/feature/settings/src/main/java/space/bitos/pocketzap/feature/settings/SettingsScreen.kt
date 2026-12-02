@@ -134,6 +134,7 @@ import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzKeyValueRow
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
+import space.bitos.pocketzap.core.ui.PzProfileAvatar
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.PzSectionTitle
 import space.bitos.pocketzap.core.ui.PzTextSize
@@ -1524,28 +1525,17 @@ private fun ProfileCard(
     val name = state.profileName.ifBlank {
         if (state.authInfo.authenticated) "Nostr profile" else "Local profile"
     }
-    val initial = name.firstOrNull()?.uppercaseChar()?.toString() ?: "P"
     PzCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(PzColors.accent.copy(alpha = 0.14f))
-                    .border(1.dp, PzColors.accent.copy(alpha = 0.3f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = PzColors.accent,
-                )
-            }
+            PzProfileAvatar(
+                name = name,
+                pictureUrl = state.profilePicture,
+                size = 54.dp,
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     name,

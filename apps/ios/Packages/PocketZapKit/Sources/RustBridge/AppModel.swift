@@ -49,6 +49,14 @@ public final class AppModel {
     private let client: any PocketZapCoreClient
     private var didBootstrap = false
 
+    private enum ProfileCacheKey {
+        static let name = "pocketzap.profileName"
+        static let about = "pocketzap.profileAbout"
+        static let picture = "pocketzap.profilePicture"
+        static let nip05 = "pocketzap.profileNip05"
+        static let lud16 = "pocketzap.profileLud16"
+    }
+
     public init(client: any PocketZapCoreClient) {
         self.client = client
     }
@@ -105,6 +113,30 @@ public final class AppModel {
         }
     }
 
+    /// Fills missing local kind 0 fields from Nostr once per account refresh.
+    /// Locally saved values always win, so a publish is never overwritten by a
+    /// slower relay response.
+    public func refreshProfileCacheIfNeeded() async {
+        guard authenticated else { return }
+        let defaults = UserDefaults.standard
+        let name = defaults.string(forKey: ProfileCacheKey.name) ?? ""
+        let about = defaults.string(forKey: ProfileCacheKey.about) ?? ""
+        let picture = defaults.string(forKey: ProfileCacheKey.picture) ?? ""
+        let nip05 = defaults.string(forKey: ProfileCacheKey.nip05) ?? ""
+        let lud16 = defaults.string(forKey: ProfileCacheKey.lud16) ?? ""
+        let complete = !name.isEmpty && !about.isEmpty && !picture.isEmpty &&
+            !nip05.isEmpty && !lud16.isEmpty
+        guard !complete else { return }
+        guard let remote = await fetchProfile() else { return }
+        if name.isEmpty {
+            defaults.set(remote.name.isEmpty ? remote.displayName : remote.name, forKey: ProfileCacheKey.name)
+        }
+        if about.isEmpty { defaults.set(remote.about, forKey: ProfileCacheKey.about) }
+        if picture.isEmpty { defaults.set(remote.picture, forKey: ProfileCacheKey.picture) }
+        if nip05.isEmpty { defaults.set(remote.nip05, forKey: ProfileCacheKey.nip05) }
+        if lud16.isEmpty { defaults.set(remote.lud16, forKey: ProfileCacheKey.lud16) }
+    }
+
     public func accountBalance(for accountId: String) -> Double? {
         accountBalances.first(where: { $0.accountId == accountId })?.balance
     }
@@ -153,6 +185,7 @@ public final class AppModel {
         await refreshPrice()
         await refreshSync()
         await refreshRelays()
+        Task { await refreshProfileCacheIfNeeded() }
     }
 
     public func clearError() {

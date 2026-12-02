@@ -187,14 +187,28 @@ export class ProfilePage extends Component {
     van.add(
       frag,
       div({ class: 'view-title' }, t('profile.title')),
-      this._heroCard({ name, npub, picture, nip05, lud16, bio, entries, streak, tin, tout }),
+      this._heroCard({
+        name,
+        npub,
+        picture,
+        nip05,
+        lud16,
+        bio,
+        entries,
+        streak,
+        tin,
+        tout,
+        authenticated,
+      }),
+      this._accountCard({ authenticated, npub, hasLocalKey }),
+      this._securityCard(appLock),
+      this._dataCard(),
       topCat ? this._topCatCard(topCat) : null,
       this._appearanceCard(themeMode, accent, fontId),
       this._languageCard(),
       this._manageCard(),
       this._moneyRateCard(price),
       this._syncCard(sync, relays, authenticated),
-      this._actionsCard({ authenticated, npub, appLock, hasLocalKey }),
       this._relaysCard(savedRelays, relays),
       div(
         { class: 'card', style: 'padding:6px 16px' },
@@ -225,7 +239,19 @@ export class ProfilePage extends Component {
     return span({ class: 'ic', innerHTML: Icons[name] });
   }
 
-  _heroCard({ name, npub, picture, nip05, lud16, bio, entries, streak, tin, tout }) {
+  _heroCard({
+    name,
+    npub,
+    picture,
+    nip05,
+    lud16,
+    bio,
+    entries,
+    streak,
+    tin,
+    tout,
+    authenticated,
+  }) {
     return div(
       { class: 'card', style: 'padding-bottom:14px' },
       div({ class: 'banner' }),
@@ -258,7 +284,15 @@ export class ProfilePage extends Component {
           t('profile.editProfile')
         )
       ),
-      h2({ class: 'prof-name' }, name),
+      div(
+        { class: 'prof-name-row' },
+        h2({ class: 'prof-name' }, name),
+        span(
+          { class: `identity-status ${authenticated ? 'on' : ''}`.trim() },
+          span({ class: 'dot' }),
+          authenticated ? t('profile.signedInNostr') : t('profile.localOnly')
+        )
+      ),
       npub
         ? button(
             { class: 'npub-full', 'data-action': 'copy-npub' },
@@ -287,6 +321,13 @@ export class ProfilePage extends Component {
           )
         : null,
       p({ class: 'bio' }, bio),
+      authenticated
+        ? null
+        : button(
+            { type: 'button', class: 'btn btn-primary btn-block identity-connect', 'data-action': 'connect' },
+            span({ class: 'ic', innerHTML: Icons.plug }),
+            t('profile.connect')
+          ),
       div(
         { class: 'prof-stats' },
         div({ class: 'pstat' }, b(`${entries.length}`), span(t('profile.entries'))),
@@ -855,53 +896,84 @@ export class ProfilePage extends Component {
     );
   }
 
-  _actionsCard({ authenticated, npub, appLock, hasLocalKey }) {
+  _accountCard({ authenticated, npub, hasLocalKey }) {
     return div(
       { class: 'card', style: 'padding:6px 16px' },
+      div(
+        { class: 'card-head', style: 'padding-top:10px;margin-bottom:4px' },
+        h3(t('profile.account'))
+      ),
+      button(
+        { class: 'set-row', 'data-action': 'edit-profile' },
+        span({ class: 'set-ic' }, this._ic('edit')),
+        span(b(t('profile.editProfile')), span(t('profile.nameBio')))
+      ),
       authenticated
         ? button(
             { class: 'set-row', 'data-action': 'logout' },
-            this._ic('lock'),
+            span({ class: 'set-ic' }, this._ic('lock')),
             span(b(t('profile.disconnect')), span(shortNpub(npub)))
           )
         : button(
             { class: 'set-row', 'data-action': 'connect' },
-            this._ic('plug'),
+            span({ class: 'set-ic' }, this._ic('plug')),
             span(b(t('profile.connect')), span(t('profile.connectSub')))
           ),
-      button(
-        { class: 'set-row', 'data-action': 'edit-profile' },
-        this._ic('edit'),
-        span(b(t('profile.editProfile')), span(t('profile.nameBio')))
-      ),
-      button(
-        { class: 'set-row', 'data-action': 'toggle-lock', 'aria-pressed': String(appLock) },
-        this._ic('lock'),
-        span(b(t('profile.appLock')), span(appLock ? t('profile.pinRequired') : t('profile.offNoPin'))),
-        span({ class: `switch ${appLock ? 'on' : ''}`, 'aria-hidden': 'true' })
-      ),
-      appLock
-        ? button(
-            { class: 'set-row', 'data-action': 'change-pin' },
-            this._ic('lock'),
-            span(b(t('profile.changePin')), span(t('profile.reLock')))
-          )
-        : null,
-      button(
-        { class: 'set-row', 'data-action': 'export' },
-        this._ic('download'),
-        span(b(t('profile.export')), span(t('profile.exportSub')))
-      ),
       authenticated
         ? button(
             { class: 'set-row', 'data-action': 'backup-key' },
-            this._ic('key'),
+            span({ class: 'set-ic' }, this._ic('key')),
             span(
               b(t('profile.backupKey')),
               span(hasLocalKey ? t('profile.backupKeySub') : t('profile.keyManagedByExt'))
             )
           )
         : null
+    );
+  }
+
+  _securityCard(appLock) {
+    return div(
+      { class: 'card', style: 'padding:6px 16px' },
+      div(
+        { class: 'card-head', style: 'padding-top:10px;margin-bottom:4px' },
+        h3(t('profile.security'))
+      ),
+      button(
+        { class: 'set-row', 'data-action': 'toggle-lock', 'aria-pressed': String(appLock) },
+        span({ class: 'set-ic' }, this._ic('lock')),
+        span(b(t('profile.appLock')), span(appLock ? t('profile.pinRequired') : t('profile.offNoPin'))),
+        span({ class: `switch ${appLock ? 'on' : ''}`, 'aria-hidden': 'true' })
+      ),
+      appLock
+        ? button(
+            { class: 'set-row', 'data-action': 'change-pin' },
+            span({ class: 'set-ic' }, this._ic('key')),
+            span(b(t('profile.changePin')), span(t('profile.reLock')))
+          )
+        : null,
+      appLock
+        ? button(
+            { class: 'set-row', 'data-action': 'lock-now' },
+            span({ class: 'set-ic' }, this._ic('lock')),
+            span(b(t('profile.lockNow')), span(t('profile.lockNowSub')))
+          )
+        : null
+    );
+  }
+
+  _dataCard() {
+    return div(
+      { class: 'card', style: 'padding:6px 16px' },
+      div(
+        { class: 'card-head', style: 'padding-top:10px;margin-bottom:4px' },
+        h3(t('profile.data'))
+      ),
+      button(
+        { class: 'set-row', 'data-action': 'export' },
+        span({ class: 'set-ic' }, this._ic('download')),
+        span(b(t('profile.export')), span(t('profile.exportSub')))
+      )
     );
   }
 
@@ -1433,6 +1505,8 @@ export class ProfilePage extends Component {
         }
       } else if (action === 'change-pin') {
         lock.show('setup', { cancelable: true });
+      } else if (action === 'lock-now') {
+        lock.show('unlock');
       } else if (action === 'sub-open') {
         this._sub = el.dataset.sub;
         this.render();
@@ -1616,7 +1690,7 @@ export class ProfilePage extends Component {
   }
 
   _openEditProfile() {
-    const { name, bio, picture, nip05, lud16 } = this._profile();
+    const { name, npub, bio, picture, nip05, lud16 } = this._profile();
 
     const nameEl = input({ type: 'text', id: 'peName', maxlength: '40', value: name });
     const bioEl = textarea({ id: 'peBio', rows: '3', maxlength: '160' }, bio);
@@ -1640,7 +1714,28 @@ export class ProfilePage extends Component {
       value: lud16,
     });
 
+    const previewInitial = span({ class: 'avatar-initial' }, (name[0] || '?').toUpperCase());
+    const previewName = b({ class: 'cat-preview-name' }, name);
+    const previewMeta = span(
+      { class: 'cat-preview-meta' },
+      npub ? shortNpub(npub) : t('profile.anon')
+    );
+    const preview = div(
+      { class: 'cat-preview' },
+      div(
+        { class: 'avatar', style: 'width:52px;height:52px;font-size:20px;border-width:2px' },
+        previewInitial
+      ),
+      div({ class: 'cat-preview-copy' }, previewName, previewMeta)
+    );
+    nameEl.addEventListener('input', () => {
+      const next = nameEl.value.trim() || t('profile.displayName');
+      previewName.textContent = next;
+      previewInitial.textContent = (next[0] || '?').toUpperCase();
+    });
+
     const content = div(
+      preview,
       label({ class: 'fld' }, t('profile.displayName'), nameEl),
       label({ class: 'fld' }, t('profile.bio'), bioEl),
       label({ class: 'fld' }, t('profile.picture'), pictureEl),
@@ -1652,7 +1747,9 @@ export class ProfilePage extends Component {
     modal.open({
       title: t('profile.editProfile'),
       content,
+      variant: 'form',
       actions: [
+        { label: t('common.cancel'), variant: 'btn-ghost', handler: () => {} },
         {
           label: t('common.save'),
           variant: 'btn-primary',

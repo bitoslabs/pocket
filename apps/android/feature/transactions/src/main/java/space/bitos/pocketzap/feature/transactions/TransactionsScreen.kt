@@ -3,6 +3,7 @@ package space.bitos.pocketzap.feature.transactions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,14 +22,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -53,11 +62,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.text.format.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AdjustmentDirections
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
@@ -74,6 +89,7 @@ import space.bitos.pocketzap.core.ui.PzDivider
 import space.bitos.pocketzap.core.ui.PzDropdown
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
+import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
@@ -97,6 +113,15 @@ fun TransactionsScreen(
     var pendingDelete by remember { mutableStateOf<Transaction?>(null) }
     val visible = viewModel.visibleTransactions()
     val snackbarHostState = remember { SnackbarHostState() }
+    val filtersActive = state.filterType != null ||
+        state.filterCategory != null ||
+        state.query.isNotBlank()
+    val groups = remember(visible) {
+        visible
+            .groupBy { dayKey(it.createdAt) }
+            .entries
+            .sortedByDescending { entry -> entry.value.first().createdAt }
+    }
 
     LaunchedEffect(state.message) {
         state.message?.let { message ->
@@ -146,9 +171,29 @@ fun TransactionsScreen(
                             color = PzColors.muted,
                         )
                     }
-                    TextButton(onClick = { showLedgerSetup = true }) {
-                        Text("Accounts & assets", color = PzColors.accent)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (filtersActive) {
+                            TextButton(onClick = {
+                                viewModel.setQuery("")
+                                viewModel.setFilterType(null)
+                                viewModel.setFilterCategory(null)
+                            }) {
+                                Text("Clear", color = PzColors.muted)
+                            }
+                        }
+                        TextButton(onClick = { showLedgerSetup = true }) {
+                            Text("Accounts & assets", color = PzColors.accent)
+                        }
                     }
+                }
+            }
+
+            if (state.transactions.isNotEmpty()) {
+                item {
+                    MonthSummaryCard(
+                        transactions = state.transactions,
+                        accounts = state.accounts,
+                    )
                 }
             }
 
@@ -170,6 +215,20 @@ fun TransactionsScreen(
                     value = state.query,
                     onValueChange = viewModel::setQuery,
                     label = "Search description, category or type",
+                    trailingIcon = if (state.query.isBlank()) {
+                        null
+                    } else {
+                        {
+                            IconButton(onClick = { viewModel.setQuery("") }) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Clear search",
+                                    tint = PzColors.muted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
                 )
             }
 
@@ -213,23 +272,63 @@ fun TransactionsScreen(
                     PzCard {
                         PzEmpty(
                             icon = Icons.Filled.Edit,
-                            title = "No transactions",
-                            subtitle = "Use the + button to record income, expenses, transfers or investments.",
+                            title = if (state.transactions.isEmpty()) {
+                                "No transactions yet"
+                            } else {
+                                "No matching transactions"
+                            },
+                            subtitle = if (state.transactions.isEmpty()) {
+                                "Record income, spending, transfers or investments to start your ledger."
+                            } else {
+                                "Try a different search or filter, or add a new entry."
+                            },
+                            actionLabel = if (state.transactions.isEmpty()) {
+                                "Add transaction"
+                            } else {
+                                "Clear filters"
+                            },
+                            onAction = {
+                                if (state.transactions.isEmpty()) {
+                                    editing = null
+                                    showEditor = true
+                                } else {
+                                    viewModel.setQuery("")
+                                    viewModel.setFilterType(null)
+                                    viewModel.setFilterCategory(null)
+                                }
+                            },
                         )
                     }
                 }
             } else {
-                items(visible, key = { it.id }) { tx ->
-                    TransactionListItem(
-                        tx = tx,
-                        accountLabel = viewModel.accountName(tx.accountId),
-                        categoryLabel = viewModel.categoryName(tx.category),
-                        onEdit = {
-                            editing = tx
-                            showEditor = true
-                        },
-                        onDelete = { pendingDelete = tx },
+                item {
+                    Text(
+                        if (filtersActive) "Filtered transactions" else "All transactions",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
+                }
+                groups.forEach { (day, dayTransactions) ->
+                    item(key = "day-$day") {
+                        DayHeader(
+                            label = dayLabel(dayTransactions.first().createdAt),
+                            count = dayTransactions.size,
+                        )
+                    }
+                    items(dayTransactions, key = { it.id }) { tx ->
+                        TransactionListItem(
+                            tx = tx,
+                            accountLabel = viewModel.accountName(tx.accountId),
+                            categoryLabel = viewModel.categoryName(tx.category),
+                            onEdit = {
+                                editing = tx
+                                showEditor = true
+                            },
+                            onDelete = { pendingDelete = tx },
+                        )
+                    }
                 }
             }
         }
@@ -285,6 +384,117 @@ fun TransactionsScreen(
 }
 
 @Composable
+private fun MonthSummaryCard(
+    transactions: List<Transaction>,
+    accounts: List<LedgerAccount>,
+) {
+    val primary = accounts.firstOrNull { it.isDefault }?.currency
+        ?: accounts.firstOrNull()?.currency
+        ?: "SATS"
+    val calendar = Calendar.getInstance()
+    val monthTransactions = transactions.filter {
+        val txCalendar = Calendar.getInstance().apply { timeInMillis = it.createdAt }
+        it.unit == primary &&
+            txCalendar.get(Calendar.YEAR) == calendar.get(Calendar.YEAR) &&
+            txCalendar.get(Calendar.MONTH) == calendar.get(Calendar.MONTH)
+    }
+    val income = monthTransactions
+        .filter { it.type == TxTypes.INCOME }
+        .sumOf { it.amount }
+    val spending = monthTransactions
+        .filter { it.type == TxTypes.EXPENSE }
+        .sumOf { it.amount }
+    val net = income - spending
+
+    PzCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "This month",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.text,
+            )
+            Text(
+                "$primary · ${monthTransactions.size} entries",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            MonthStat(
+                label = "Income",
+                value = "+${formatAmount(income, primary)}",
+                color = PzColors.income,
+                modifier = Modifier.weight(1f),
+            )
+            MonthStat(
+                label = "Spending",
+                value = "-${formatAmount(spending, primary)}",
+                color = PzColors.expense,
+                modifier = Modifier.weight(1f),
+            )
+            MonthStat(
+                label = "Net",
+                value = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net), primary)}",
+                color = if (net >= 0) PzColors.income else PzColors.expense,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MonthStat(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = PzColors.muted,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun DayHeader(label: String, count: Int) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 0.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = PzColors.text2,
+        )
+        Text(
+            "$count ${if (count == 1) "entry" else "entries"}",
+            style = MaterialTheme.typography.labelSmall,
+            color = PzColors.muted,
+        )
+    }
+}
+
+@Composable
 private fun TransactionListItem(
     tx: Transaction,
     accountLabel: String,
@@ -292,26 +502,37 @@ private fun TransactionListItem(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val tint = txTypeColor(tx.type)
     PzCard(modifier = Modifier.clickable(onClick = onEdit)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            PzIconChip(
+                icon = txTypeIcon(tx.type),
+                tint = tint,
+                size = 38,
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     tx.description?.takeIf { it.isNotBlank() } ?: txTypeLabel(tx.type),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = PzColors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "${txTypeLabel(tx.type)} · $categoryLabel · $accountLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = PzColors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    formatDate(tx.createdAt),
+                    DateFormat.format("h:mm a", tx.createdAt).toString(),
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
                 )
@@ -321,14 +542,81 @@ private fun TransactionListItem(
                     "${signFor(tx)}${formatAmount(tx.amount, tx.unit)} ${tx.unit}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = txTypeColor(tx.type),
+                    color = tint,
                 )
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = PzColors.expense)
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = "Transaction actions",
+                            tint = PzColors.muted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Edit, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = PzColors.expense) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = PzColors.expense,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun txTypeIcon(type: String): ImageVector = when (type) {
+    TxTypes.INCOME -> Icons.Filled.ArrowDownward
+    TxTypes.EXPENSE -> Icons.Filled.ArrowUpward
+    TxTypes.TRANSFER -> Icons.Filled.SwapHoriz
+    TxTypes.INVESTMENT -> Icons.Filled.TrendingUp
+    TxTypes.INVESTMENT_RETURN -> Icons.Filled.TrendingDown
+    else -> Icons.Filled.Edit
+}
+
+private fun dayKey(ms: Long): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+
+private fun dayLabel(ms: Long): String {
+    val today = Calendar.getInstance()
+    val target = Calendar.getInstance().apply { timeInMillis = ms }
+    val sameYear = today.get(Calendar.YEAR) == target.get(Calendar.YEAR)
+    val sameDay = sameYear &&
+        today.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+    if (sameDay) return "Today"
+    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    if (yesterday.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+        yesterday.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return "Yesterday"
+    }
+    return SimpleDateFormat("EEEE, MMM d", Locale.getDefault()).format(Date(ms))
 }
 
 private fun signFor(tx: Transaction): String = when (tx.type) {

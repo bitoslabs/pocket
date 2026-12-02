@@ -345,6 +345,7 @@ public struct SettingsView: View {
             detail("Identity & security") {
                 accountCard
                 securityCard
+                dangerCard
             }
         } label: {
             HStack(spacing: 12) {
@@ -476,21 +477,47 @@ public struct SettingsView: View {
 
     private var accountCard: some View {
         SettingsCard(title: "Account") {
-            HStack {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(theme.accent.opacity(0.14))
+                    .frame(width: 48, height: 48)
+                    .overlay(
+                        Text(String((model.npub ?? model.owner).prefix(1)).uppercased())
+                            .font(.headline.bold())
+                            .foregroundStyle(theme.accent)
+                    )
+                    .overlay(Circle().strokeBorder(theme.accent.opacity(0.3), lineWidth: 1))
+
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(model.authenticated ? "Signed in" : "Guest workspace")
+                    Text(model.authenticated ? "Signed in with Nostr" : "Guest workspace")
                         .font(.headline)
                         .foregroundStyle(PocketZapColors.text)
-                    Text(model.npub ?? model.owner)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(PocketZapColors.text2)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        Text(model.npub ?? (model.owner.isEmpty ? "No identity yet" : model.owner))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(PocketZapColors.text2)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                        Button {
+                            copyPublicKey()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Copy public key")
+                        .disabled((model.npub ?? model.owner).isEmpty)
+                    }
                 }
-                Spacer()
-                PocketZapBadge(model.authenticated ? "Nostr" : "Local", tint: model.authenticated ? PocketZapColors.income : PocketZapColors.muted)
+                Spacer(minLength: 8)
+                PocketZapBadge(
+                    model.authenticated ? "Nostr" : "Local",
+                    tint: model.authenticated ? PocketZapColors.income : PocketZapColors.muted
+                )
             }
+
+            rowDivider
 
             if showingImport {
                 VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
@@ -537,15 +564,38 @@ public struct SettingsView: View {
                     .disabled(isWorking)
                 }
             }
+        }
+    }
+
+    private func copyPublicKey() {
+        let value = model.npub ?? model.owner
+        guard !value.isEmpty else { return }
+        copySecret(value)
+        securityMessage = "Public key copied."
+    }
+
+    private var dangerCard: some View {
+        SettingsCard(title: "Danger zone") {
+            Text(
+                "Erasing removes every account, transaction, journal entry, budget, " +
+                    "recurring rule, category, cached rate, relay override and the signing " +
+                    "key from this device. This cannot be undone."
+            )
+            .font(.caption)
+            .foregroundStyle(PocketZapColors.muted)
 
             if model.authenticated || vault.hasStoredNsec || vault.hasStoredRemoteSession {
                 Button(role: .destructive) {
                     confirmLogout = true
                 } label: {
-                    Label("Log out and remove key", systemImage: "rectangle.portrait.and.arrow.right")
-                        .frame(maxWidth: .infinity)
+                    Label(
+                        "Log out and remove key",
+                        systemImage: "rectangle.portrait.and.arrow.right"
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .tint(PocketZapColors.expense)
             }
 
             Button(role: .destructive) {
@@ -555,6 +605,7 @@ public struct SettingsView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .tint(PocketZapColors.expense)
         }
     }
 

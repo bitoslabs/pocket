@@ -45,7 +45,7 @@ public struct DashboardView: View {
                     PocketZapErrorBanner(message: error) { model.clearError() }
                 }
 
-                if model.accounts.isEmpty && model.transactions.isEmpty {
+                if !hasAccount || !hasEntry {
                     gettingStartedCard
                 }
 
@@ -730,12 +730,21 @@ public struct DashboardView: View {
 
     // MARK: - Getting started
 
+    private var hasAccount: Bool { !model.accounts.isEmpty }
+    private var hasEntry: Bool { !model.transactions.isEmpty }
+    private var hasSync: Bool { model.authenticated }
+    private var requiredStepsDone: Int {
+        [hasAccount, hasEntry].filter { $0 }.count
+    }
+
     private var gettingStartedCard: some View {
         PocketZapCard {
             VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
                 PocketZapSectionHeader(
-                    "Set up in three steps",
-                    subtitle: "Your local-first zap ledger is ready",
+                    requiredStepsDone == 0
+                        ? "Get started"
+                        : requiredStepsDone == 1 ? "One step left" : "Finish setup",
+                    subtitle: "\(requiredStepsDone) of 2 required steps complete",
                     eyebrow: "Welcome"
                 )
                 stepRow(
@@ -743,6 +752,7 @@ public struct DashboardView: View {
                     title: "Add a cash account",
                     detail: "SATS, LAK, THB, or any currency you use",
                     action: "Open ledger",
+                    completed: hasAccount,
                     onTap: onOpenLedger
                 )
                 stepRow(
@@ -750,6 +760,7 @@ public struct DashboardView: View {
                     title: "Record your first entry",
                     detail: "Income, expense, transfer, or investment",
                     action: "Add entry",
+                    completed: hasEntry,
                     onTap: onAddExpense
                 )
                 stepRow(
@@ -757,6 +768,7 @@ public struct DashboardView: View {
                     title: "Connect Nostr",
                     detail: "Optional end-to-end encrypted sync",
                     action: "Open settings",
+                    completed: hasSync,
                     onTap: onOpenSettings
                 )
             }
@@ -768,30 +780,42 @@ public struct DashboardView: View {
         title: String,
         detail: String,
         action: String,
+        completed: Bool,
         onTap: @escaping () -> Void
     ) -> some View {
         Button(action: onTap) {
             HStack(alignment: .center, spacing: PocketZapSpacing.md) {
-                Text("\(number)")
-                    .font(.caption.bold())
-                    .foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(PocketZapTheme.accentGradient))
+                ZStack {
+                    Circle()
+                        .fill(completed ? PocketZapColors.income.opacity(0.16) : PocketZapColors.accent)
+                    if completed {
+                        Image(systemName: "checkmark")
+                            .font(.caption2.bold())
+                            .foregroundStyle(PocketZapColors.income)
+                    } else {
+                        Text("\(number)")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 24, height: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(PocketZapColors.text)
+                        .foregroundStyle(completed ? PocketZapColors.text2 : PocketZapColors.text)
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(PocketZapColors.muted)
                 }
                 Spacer(minLength: 8)
-                Text(action)
+                Text(completed ? "Done" : action)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.accent)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(PocketZapColors.muted)
+                    .foregroundStyle(completed ? PocketZapColors.income : PocketZapColors.accent)
+                if !completed {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(PocketZapColors.muted)
+                }
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())

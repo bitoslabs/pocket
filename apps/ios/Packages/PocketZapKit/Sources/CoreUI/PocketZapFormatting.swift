@@ -52,6 +52,12 @@ public enum PocketZapFormat {
         return dateOnlyFormatter.string(from: date)
     }
 
+    public static func time(ms: Int64) -> String {
+        guard ms > 0 else { return "—" }
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
+        return timeFormatter.string(from: date)
+    }
+
     public static func relative(ms: Int64) -> String {
         guard ms > 0 else { return "Never" }
         let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
@@ -75,6 +81,13 @@ public enum PocketZapFormat {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
+        return formatter
+    }()
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
         return formatter
     }()
 }

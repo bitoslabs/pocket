@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
@@ -185,8 +186,18 @@ fun DashboardScreen(
 
         val snapshot = state.snapshot
         if (snapshot != null) {
-            if (snapshot.balancesByCurrency.isEmpty() && state.recentTransactions.isEmpty()) {
-                item { GettingStartedCard(onNavigate) }
+            val hasAccount = snapshot.balancesByCurrency.isNotEmpty()
+            val hasEntry = state.recentTransactions.isNotEmpty()
+            val hasSync = snapshot.sync.authenticated
+            if (!hasAccount || !hasEntry) {
+                item {
+                    GettingStartedCard(
+                        hasAccount = hasAccount,
+                        hasEntry = hasEntry,
+                        hasSync = hasSync,
+                        onNavigate = onNavigate,
+                    )
+                }
             }
 
             item { BalanceHero(snapshot) }
@@ -1373,30 +1384,43 @@ private fun categoryColor(hex: String): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(PzColors.accent)
 
 @Composable
-private fun GettingStartedCard(onNavigate: (String) -> Unit) {
+private fun GettingStartedCard(
+    hasAccount: Boolean,
+    hasEntry: Boolean,
+    hasSync: Boolean,
+    onNavigate: (String) -> Unit,
+) {
+    val completed = listOf(hasAccount, hasEntry).count { it }
     PzCard {
         PzSectionTitle(
-            title = "Set up in three steps",
+            title = when (completed) {
+                0 -> "Get started"
+                1 -> "One step left"
+                else -> "Finish setup"
+            },
             eyebrow = "Welcome",
-            subtitle = "Your local-first zap ledger is ready",
+            subtitle = "$completed of 2 required steps complete",
         )
         StepRow(
             number = 1,
             title = "Add a cash account",
             detail = "SATS, LAK, THB, or any currency you use",
             action = "Open ledger",
+            completed = hasAccount,
         ) { onNavigate("ledger") }
         StepRow(
             number = 2,
             title = "Record your first entry",
             detail = "Income, expense, transfer, or investment",
             action = "Add entry",
+            completed = hasEntry,
         ) { onNavigate("ledger") }
         StepRow(
             number = 3,
             title = "Connect Nostr",
             detail = "Optional end-to-end encrypted sync",
             action = "Open settings",
+            completed = hasSync,
         ) { onNavigate("settings") }
     }
 }
@@ -1407,8 +1431,10 @@ private fun StepRow(
     title: String,
     detail: String,
     action: String,
+    completed: Boolean,
     onTap: () -> Unit,
 ) {
+    val tint = if (completed) PzColors.income else PzColors.accent
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1422,30 +1448,43 @@ private fun StepRow(
             modifier = Modifier
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(PzGradients.accent),
+                .background(
+                    if (completed) PzColors.income.copy(alpha = 0.16f) else PzColors.accent,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "$number",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
+            if (completed) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "Completed",
+                    tint = PzColors.income,
+                    modifier = Modifier.size(14.dp),
+                )
+            } else {
+                Text(
+                    "$number",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = PzColors.text,
+                color = if (completed) PzColors.text2 else PzColors.text,
             )
             Text(detail, style = MaterialTheme.typography.bodySmall, color = PzColors.muted)
         }
         Text(
-            action,
+            if (completed) "Done" else action,
             style = MaterialTheme.typography.labelLarge,
-            color = PzColors.accent,
+            color = tint,
         )
-        Text("›", style = MaterialTheme.typography.titleMedium, color = PzColors.muted)
+        if (!completed) {
+            Text("›", style = MaterialTheme.typography.titleMedium, color = PzColors.muted)
+        }
     }
 }

@@ -2452,25 +2452,45 @@ impl DesktopApp {
         });
         ui.add_space(pz_gap());
 
-        if self.accounts.is_empty() && self.transactions.is_empty() {
+        let has_account = !self.accounts.is_empty();
+        let has_entry = !self.transactions.is_empty();
+        let has_sync = self.sync.as_ref().is_some_and(|sync| sync.authenticated);
+        let required_done = (has_account as usize) + (has_entry as usize);
+        if !has_account || !has_entry {
+            let title = match required_done {
+                0 => "Get started",
+                1 => "One step left",
+                _ => "Finish setup",
+            };
+            let progress = format!("{required_done} of 2 required steps complete");
             pz_card_frame().show(ui, |ui| {
-                pz_section(
-                    ui,
-                    "Welcome",
-                    "Set up in three steps",
-                    Some("Your local-first zap ledger is ready"),
-                );
+                pz_section(ui, "Welcome", title, Some(&progress));
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("1. Add a cash account").clicked() {
+                    let account_label = if has_account {
+                        "✓ Add a cash account"
+                    } else {
+                        "1. Add a cash account"
+                    };
+                    if ui.button(account_label).clicked() {
                         self.tab = Tab::Settings;
                         self.refresh_all();
                     }
-                    if ui.button("2. Record an entry").clicked() {
+                    let entry_label = if has_entry {
+                        "✓ Record an entry"
+                    } else {
+                        "2. Record an entry"
+                    };
+                    if ui.button(entry_label).clicked() {
                         self.tab = Tab::Transactions;
                         self.refresh_all();
                     }
-                    if ui.button("3. Connect Nostr").clicked() {
+                    let sync_label = if has_sync {
+                        "✓ Connect Nostr (optional)"
+                    } else {
+                        "3. Connect Nostr (optional)"
+                    };
+                    if ui.button(sync_label).clicked() {
                         self.tab = Tab::Settings;
                         self.refresh_all();
                     }

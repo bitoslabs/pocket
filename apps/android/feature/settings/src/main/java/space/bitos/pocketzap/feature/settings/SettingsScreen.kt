@@ -8,6 +8,7 @@ import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -73,6 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
@@ -1293,11 +1296,64 @@ private fun IdentitySection(
                 eyebrow = "Account",
                 subtitle = "Nostr keys and sign-in state",
             )
-            PzKeyValueRow(
-                "Status",
-                if (state.authInfo.authenticated) "Signed in" else "Guest workspace",
-                valueColor = if (state.authInfo.authenticated) PzColors.income else PzColors.zap,
-            )
+            val identity = state.authInfo.npub ?: state.authInfo.owner
+            val initial = identity.firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(PzColors.accent.copy(alpha = 0.14f))
+                        .border(1.dp, PzColors.accent.copy(alpha = 0.3f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        initial,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.accent,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (state.authInfo.authenticated) "Signed in with Nostr"
+                        else "Guest workspace",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        shortKey(identity.ifBlank { "No identity yet" }),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = PzColors.text2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (state.authInfo.authenticated) PzColors.income.copy(alpha = 0.14f)
+                            else PzColors.surface2,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        if (state.authInfo.authenticated) "Nostr" else "Local",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (state.authInfo.authenticated) PzColors.income
+                        else PzColors.muted,
+                    )
+                }
+            }
+            PzDivider()
             IdentityKeyRow("Owner", state.authInfo.owner, clipboard)
             state.authInfo.npub?.let { IdentityKeyRow("npub", it, clipboard) }
             state.authInfo.pubkey?.let { IdentityKeyRow("pubkey", it, clipboard) }
@@ -1411,44 +1467,43 @@ private fun IdentitySection(
             )
         }
 
-        if (state.authInfo.authenticated || state.storedKeyAvailable) {
-            PzCard {
-                PzSectionTitle(
-                    title = "Sign out",
-                    eyebrow = "This device",
-                    subtitle = "Remove the signing key",
-                )
-                Text(
-                    "Logging out removes the nsec and signing key from this device. Your local " +
-                        "ledger remains, but you need your backup to sign in again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PzColors.text2,
-                )
-                PzSecondaryButton(
+        PzCard {
+            PzSectionTitle(
+                title = "Danger zone",
+                eyebrow = "This device",
+                subtitle = "Remove access and delete data",
+            )
+            Text(
+                "Logging out removes the nsec and signing key from this device. Erasing also " +
+                    "deletes every account, transaction, journal entry, budget, recurring rule, " +
+                    "category, cached rate and relay override. Neither can be undone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.text2,
+            )
+            if (state.authInfo.authenticated || state.storedKeyAvailable) {
+                DangerActionButton(
                     text = "Log out and remove key",
                     onClick = onRequestLogout,
                 )
             }
-        }
-
-        PzCard {
-            PzSectionTitle(
-                title = "Erase all data",
-                eyebrow = "Danger zone",
-                subtitle = "Permanently delete everything",
-            )
-            Text(
-                "Removes every account, transaction, journal entry, budget, recurring rule, " +
-                    "category, cached rate, relay override, and the signing key from this device. " +
-                    "This cannot be undone.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PzColors.text2,
-            )
-            PzSecondaryButton(
+            DangerActionButton(
                 text = "Erase all data",
                 onClick = onRequestErase,
             )
         }
+    }
+}
+
+@Composable
+private fun DangerActionButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, PzColors.expense),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = PzColors.expense),
+    ) {
+        Text(text, fontWeight = FontWeight.SemiBold)
     }
 }
 

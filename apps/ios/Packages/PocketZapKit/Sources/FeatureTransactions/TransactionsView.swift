@@ -189,34 +189,68 @@ public struct TransactionsView: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: PocketZapSpacing.sm) {
+                    if !model.transactions.isEmpty {
+                        monthSummaryCard
+                    }
                     if let error = model.errorMessage {
                         PocketZapErrorBanner(message: error) { model.clearError() }
                     }
                     if filteredTransactions.isEmpty {
                         PocketZapEmptyState(
-                            title: "No matching transactions",
-                            message: "Try another filter or add a new entry.",
+                            title: model.transactions.isEmpty
+                                ? "No transactions yet"
+                                : "No matching transactions",
+                            message: model.transactions.isEmpty
+                                ? "Record income, spending, transfers or investments to start your ledger."
+                                : "Try a different search or filter, or add a new entry.",
                             systemImage: "list.bullet.rectangle",
-                            actionTitle: "Add transaction",
-                            action: { sheet = .create(type: nil) }
-                        )
-                    }
-                    ForEach(filteredTransactions) { transaction in
-                        transactionRow(transaction)
-                            .contentShape(Rectangle())
-                            .onTapGesture { sheet = .edit(transaction) }
-                            .contextMenu {
-                                Button {
-                                    sheet = .edit(transaction)
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                }
-                                Button(role: .destructive) {
-                                    pendingDelete = transaction
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
+                            actionTitle: model.transactions.isEmpty ? "Add transaction" : "Clear filters",
+                            action: {
+                                if model.transactions.isEmpty {
+                                    sheet = .create(type: nil)
+                                } else {
+                                    clearFilters()
                                 }
                             }
+                        )
+                    }
+                    if !groupedTransactions.isEmpty {
+                        Text(filter == nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                             ? "All transactions"
+                             : "Filtered transactions")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.text)
+                            .padding(.top, PocketZapSpacing.xs)
+                    }
+                    ForEach(groupedTransactions) { group in
+                        HStack {
+                            Text(dayLabel(group.day))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PocketZapColors.text2)
+                            Spacer()
+                            Text("\(group.items.count) \(group.items.count == 1 ? "entry" : "entries")")
+                                .font(.caption2)
+                                .foregroundStyle(PocketZapColors.muted)
+                        }
+                        .padding(.top, PocketZapSpacing.xs)
+
+                        ForEach(group.items) { transaction in
+                            transactionRow(transaction)
+                                .contentShape(Rectangle())
+                                .onTapGesture { sheet = .edit(transaction) }
+                                .contextMenu {
+                                    Button {
+                                        sheet = .edit(transaction)
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        pendingDelete = transaction
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                        }
                     }
                 }
                 .padding(.horizontal, PocketZapSpacing.base)
@@ -237,6 +271,77 @@ public struct TransactionsView: View {
             break
         }
         intent.wrappedValue = nil
+    }
+
+    private var monthSummaryCard: some View {
+        let calendar = Calendar.current
+        let now = Date()
+        let monthTransactions = model.transactions.filter { transaction in
+            transaction.unit == model.primaryCurrency &&
+                calendar.isDate(
+                    Date(timeIntervalSince1970: TimeInterval(transaction.createdAt) / 1000),
+                    equalTo: now,
+                    toGranularity: .month
+                )
+        }
+        let income = monthTransactions
+            .filter { $0.txType == .income }
+            .reduce(0) { $0 + $1.amount }
+        let spending = monthTransactions
+            .filter { $0.txType == .expense }
+            .reduce(0) { $0 + $1.amount }
+        let net = income - spending
+
+        return PocketZapCard {
+            HStack {
+                Text("This month")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Spacer()
+                Text("\(model.primaryCurrency) · \(monthTransactions.count) entries")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            HStack(spacing: PocketZapSpacing.sm) {
+                summaryMetric("Income", value: "+\(PocketZapFormat.amount(income, currency: model.primaryCurrency))", tint: PocketZapColors.income)
+                summaryMetric("Spending", value: "−\(PocketZapFormat.amount(spending, currency: model.primaryCurrency))", tint: PocketZapColors.expense)
+                summaryMetric("Net", value: "\(net >= 0 ? "+" : "−")\(PocketZapFormat.amount(abs(net), currency: model.primaryCurrency))", tint: net >= 0 ? PocketZapColors.income : PocketZapColors.expense)
+            }
+        }
+    }
+
+    private func summaryMetric(_ label: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
+            Text(value)
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(tint)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var groupedTransactions: [TransactionDayGroup] {
+        let calendar = Calendar.current
+        let groups = Dictionary(grouping: filteredTransactions) { transaction in
+            calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(transaction.createdAt) / 1000))
+        }
+        return groups
+            .map { TransactionDayGroup(day: $0.key, items: $0.value) }
+            .sorted { $0.day > $1.day }
+    }
+
+    private func dayLabel(_ day: Date) -> String {
+        if Calendar.current.isDateInToday(day) { return "Today" }
+        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+    }
+
+    private func clearFilters() {
+        filter = nil
+        searchText = ""
     }
 
     private var filteredTransactions: [TransactionDTO] {
@@ -274,7 +379,7 @@ public struct TransactionsView: View {
                             .font(.caption2)
                             .foregroundStyle(PocketZapColors.muted)
                     }
-                    Text(PocketZapFormat.dateTime(ms: transaction.createdAt))
+                    Text(PocketZapFormat.time(ms: transaction.createdAt))
                         .font(.caption2)
                         .foregroundStyle(PocketZapColors.muted)
                 }
@@ -290,6 +395,25 @@ public struct TransactionsView: View {
                         .foregroundStyle(PocketZapColors.muted)
                 }
             }
+            Menu {
+                Button {
+                    sheet = .edit(transaction)
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+                Button(role: .destructive) {
+                    pendingDelete = transaction
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+                    .frame(width: 28, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .padding(compact ? 10 : PocketZapSpacing.md)
         .background(
@@ -342,6 +466,12 @@ public struct TransactionsView: View {
     private func decimals(for currency: String) -> Int {
         ["SATS", "LAK", "JPY", "VND", "KHR"].contains(currency.uppercased()) ? 0 : 2
     }
+}
+
+private struct TransactionDayGroup: Identifiable {
+    let day: Date
+    let items: [TransactionDTO]
+    var id: Date { day }
 }
 
 private enum TxSheet: Identifiable {

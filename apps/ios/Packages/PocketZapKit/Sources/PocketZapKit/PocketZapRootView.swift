@@ -111,7 +111,7 @@ public struct PocketZapRootView: View {
             tabView
                 .toolbar(.hidden, for: .tabBar)
             PocketZapBottomBar(selection: $selectedTab) {
-                pendingIntent = .newExpense
+                pendingIntent = .quickAdd
                 selectedTab = .ledger
             }
         }
@@ -148,8 +148,12 @@ public struct PocketZapRootView: View {
             .tag(AppTab.dashboard)
 
             NavigationStack {
-                TransactionsView(model: model, intent: $pendingIntent)
-                    .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                TransactionsView(
+                    model: model,
+                    intent: $pendingIntent,
+                    onManageAccounts: { selectedTab = .settings }
+                )
+                .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Ledger", systemImage: "list.bullet.rectangle") }
             .tag(AppTab.ledger)

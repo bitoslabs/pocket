@@ -78,6 +78,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     var quickAdd by remember { mutableStateOf(false) }
+    var ledgerQuickAdd by remember { mutableStateOf(false) }
     var quickAddType by remember { mutableStateOf<String?>(null) }
     var budgetQuickAdd by remember { mutableStateOf(false) }
     var journalQuickAdd by remember { mutableStateOf(false) }
@@ -117,7 +118,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                             journalInitialMood = ""
                             journalQuickAdd = true
                         }
-                        else -> quickAdd = true
+                        else -> ledgerQuickAdd = true
                     }
                     selectedTab = target
                     navController.navigate(target) {
@@ -184,9 +185,21 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                 TransactionsScreen(
                     openCreate = quickAdd,
                     initialCreateType = quickAddType,
+                    openQuickAdd = ledgerQuickAdd,
                     onConsumed = {
                         quickAdd = false
                         quickAddType = null
+                    },
+                    onQuickAddConsumed = { ledgerQuickAdd = false },
+                    onManageAccounts = {
+                        selectedTab = "settings"
+                        navController.navigate("settings") {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
                     },
                 )
             }

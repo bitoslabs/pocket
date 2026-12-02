@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -19,12 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -61,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +78,6 @@ import java.util.Date
 import java.util.Locale
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AdjustmentDirections
-import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.LedgerAccount
@@ -93,7 +95,6 @@ import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
-import space.bitos.pocketzap.core.ui.PzSectionTitle
 import space.bitos.pocketzap.core.ui.formatAmount
 import space.bitos.pocketzap.core.ui.formatDate
 import space.bitos.pocketzap.core.ui.txTypeColor
@@ -103,13 +104,17 @@ import space.bitos.pocketzap.core.ui.txTypeLabel
 fun TransactionsScreen(
     openCreate: Boolean = false,
     initialCreateType: String? = null,
+    openQuickAdd: Boolean = false,
     onConsumed: () -> Unit = {},
+    onQuickAddConsumed: () -> Unit = {},
+    onManageAccounts: () -> Unit = {},
     viewModel: TransactionsViewModel = viewModel(),
 ) {
     val state = viewModel.state
     var showEditor by remember { mutableStateOf(false) }
+    var showQuickAdd by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Transaction?>(null) }
-    var showLedgerSetup by remember { mutableStateOf(false) }
+    var createType by remember { mutableStateOf(initialCreateType) }
     var pendingDelete by remember { mutableStateOf<Transaction?>(null) }
     val visible = viewModel.visibleTransactions()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -133,8 +138,16 @@ fun TransactionsScreen(
     LaunchedEffect(openCreate) {
         if (openCreate) {
             editing = null
+            createType = initialCreateType
             showEditor = true
             onConsumed()
+        }
+    }
+
+    LaunchedEffect(openQuickAdd) {
+        if (openQuickAdd) {
+            showQuickAdd = true
+            onQuickAddConsumed()
         }
     }
 
@@ -181,8 +194,8 @@ fun TransactionsScreen(
                                 Text("Clear", color = PzColors.muted)
                             }
                         }
-                        TextButton(onClick = { showLedgerSetup = true }) {
-                            Text("Accounts & assets", color = PzColors.accent)
+                        TextButton(onClick = onManageAccounts) {
+                            Text("Manage", color = PzColors.accent)
                         }
                     }
                 }
@@ -337,31 +350,37 @@ fun TransactionsScreen(
     if (showEditor) {
         TransactionEditorSheet(
             initial = editing,
-            initialType = if (editing == null) initialCreateType else null,
+            initialType = if (editing == null) createType else null,
             accounts = state.accounts,
             assets = state.assets,
             categories = state.categories,
             onDismiss = {
                 showEditor = false
                 editing = null
+                createType = null
             },
             onSave = { tx ->
                 viewModel.saveTransaction(tx)
                 showEditor = false
                 editing = null
+                createType = null
             },
         )
     }
 
-    if (showLedgerSetup) {
-        AccountsAssetsDialog(
-            accounts = state.accounts,
-            assets = state.assets,
-            onAddAccount = viewModel::saveAccount,
-            onDeleteAccount = viewModel::deleteAccount,
-            onAddAsset = viewModel::saveAsset,
-            onDeleteAsset = viewModel::deleteAsset,
-            onDismiss = { showLedgerSetup = false },
+    if (showQuickAdd) {
+        QuickAddSheet(
+            onDismiss = { showQuickAdd = false },
+            onSelect = { type ->
+                showQuickAdd = false
+                editing = null
+                createType = type
+                showEditor = true
+            },
+            onManageAccounts = {
+                showQuickAdd = false
+                onManageAccounts()
+            },
         )
     }
 
@@ -925,176 +944,157 @@ private fun TransactionEditorSheet(
     }
 }
 
+private data class QuickAddOption(
+    val type: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val tint: Color,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AccountsAssetsDialog(
-    accounts: List<LedgerAccount>,
-    assets: List<InvestmentAsset>,
-    onAddAccount: (LedgerAccount) -> Unit,
-    onDeleteAccount: (String) -> Unit,
-    onAddAsset: (InvestmentAsset) -> Unit,
-    onDeleteAsset: (String) -> Unit,
+private fun QuickAddSheet(
     onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+    onManageAccounts: () -> Unit,
 ) {
-    var accountName by remember { mutableStateOf("") }
-    var accountCurrency by remember { mutableStateOf("SATS") }
-    var openingBalance by remember { mutableStateOf("0") }
-
-    var assetName by remember { mutableStateOf("") }
-    var assetSubtype by remember { mutableStateOf(AssetSubtypes.CRYPTO) }
-    var assetSymbol by remember { mutableStateOf("") }
-    var confirmAccountId by remember { mutableStateOf<String?>(null) }
-    var confirmAssetId by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Accounts & assets") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-            ) {
-                PzSectionTitle("Accounts")
-                accounts.forEach { account ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(account.name, color = PzColors.text)
-                            Text(
-                                "${account.currency} · opening ${formatAmount(account.openingBalance)}" +
-                                    if (account.isDefault) " · default" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PzColors.muted,
-                            )
-                        }
-                        if (confirmAccountId == account.id) {
-                            TextButton(onClick = { confirmAccountId = null }) { Text("Cancel") }
-                            TextButton(onClick = {
-                                onDeleteAccount(account.id)
-                                confirmAccountId = null
-                            }) {
-                                Text("Delete", color = PzColors.expense)
-                            }
-                        } else {
-                            IconButton(onClick = { confirmAccountId = account.id }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Delete account",
-                                    tint = PzColors.expense,
-                                )
-                            }
-                        }
-                    }
-                }
-                PzField(accountName, { accountName = it }, "Account name")
-                Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
-                    PzField(
-                        value = accountCurrency,
-                        onValueChange = { accountCurrency = it.uppercase() },
-                        label = "Currency",
-                        modifier = Modifier.weight(1f),
-                    )
-                    PzField(
-                        value = openingBalance,
-                        onValueChange = { openingBalance = it },
-                        label = "Opening balance",
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
-                }
-                PzPrimaryButton(
-                    text = "Add account",
-                    onClick = {
-                        if (accountName.isNotBlank()) {
-                            val now = System.currentTimeMillis()
-                            onAddAccount(
-                                LedgerAccount(
-                                    id = newRecordId("acc"),
-                                    name = accountName.trim(),
-                                    currency = accountCurrency.ifBlank { "SATS" },
-                                    openingBalance = openingBalance.toDoubleOrNull() ?: 0.0,
-                                    isDefault = accounts.isEmpty(),
-                                    createdAt = now,
-                                    updatedAt = now,
-                                ),
-                            )
-                            accountName = ""
-                            openingBalance = "0"
-                        }
-                    },
-                )
-
-                PzDivider()
-                PzSectionTitle("Assets")
-                assets.forEach { asset ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(asset.name, color = PzColors.text)
-                            Text(
-                                "${asset.symbol} · ${asset.subtype}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = PzColors.muted,
-                            )
-                        }
-                        if (confirmAssetId == asset.id) {
-                            TextButton(onClick = { confirmAssetId = null }) { Text("Cancel") }
-                            TextButton(onClick = {
-                                onDeleteAsset(asset.id)
-                                confirmAssetId = null
-                            }) {
-                                Text("Delete", color = PzColors.expense)
-                            }
-                        } else {
-                            IconButton(onClick = { confirmAssetId = asset.id }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Delete asset",
-                                    tint = PzColors.expense,
-                                )
-                            }
-                        }
-                    }
-                }
-                PzField(assetName, { assetName = it }, "Asset name")
-                PzDropdown(
-                    label = "Subtype",
-                    options = AssetSubtypes.all.map {
-                        it to it.replaceFirstChar { c -> c.uppercase() }
-                    },
-                    selectedId = assetSubtype,
-                    onSelect = { assetSubtype = it },
-                )
-                PzField(assetSymbol, { assetSymbol = it.uppercase() }, "Symbol")
-                PzPrimaryButton(
-                    text = "Add asset",
-                    onClick = {
-                        if (assetName.isNotBlank()) {
-                            val now = System.currentTimeMillis()
-                            onAddAsset(
-                                InvestmentAsset(
-                                    id = newRecordId("ast"),
-                                    name = assetName.trim(),
-                                    subtype = assetSubtype,
-                                    symbol = assetSymbol.trim().uppercase(),
-                                    createdAt = now,
-                                    updatedAt = now,
-                                ),
-                            )
-                            assetName = ""
-                            assetSymbol = ""
-                        }
-                    },
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
-        },
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val options = listOf(
+        QuickAddOption(
+            TxTypes.EXPENSE,
+            "Expense",
+            "Money going out",
+            Icons.Filled.ArrowUpward,
+            PzColors.expense,
+        ),
+        QuickAddOption(
+            TxTypes.INCOME,
+            "Income",
+            "Money coming in",
+            Icons.Filled.ArrowDownward,
+            PzColors.income,
+        ),
+        QuickAddOption(
+            TxTypes.INVESTMENT,
+            "Investment",
+            "Buy or add to an asset",
+            Icons.Filled.TrendingUp,
+            PzColors.zap,
+        ),
+        QuickAddOption(
+            TxTypes.TRANSFER,
+            "Transfer",
+            "Move money between accounts",
+            Icons.Filled.SwapHoriz,
+            PzColors.accent,
+        ),
+        QuickAddOption(
+            TxTypes.ADJUSTMENT,
+            "Adjustment",
+            "Correct an account balance",
+            Icons.Filled.Edit,
+            PzColors.text2,
+        ),
     )
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Add to ledger",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Choose what you want to record.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
+            }
+
+            options.forEachIndexed { index, option ->
+                QuickAddRow(
+                    icon = option.icon,
+                    tint = option.tint,
+                    title = option.title,
+                    subtitle = option.subtitle,
+                    onClick = { onSelect(option.type) },
+                )
+                if (index < options.lastIndex) PzDivider()
+            }
+
+            PzDivider()
+            QuickAddRow(
+                icon = Icons.Filled.AccountBalanceWallet,
+                tint = PzColors.accent,
+                title = "Manage accounts & assets",
+                subtitle = "Edit cash accounts, currencies and holdings",
+                onClick = onManageAccounts,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickAddRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        PzIconChip(icon = icon, tint = tint, size = 38)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.text,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        }
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = PzColors.muted,
+            modifier = Modifier.size(18.dp),
+        )
+    }
 }

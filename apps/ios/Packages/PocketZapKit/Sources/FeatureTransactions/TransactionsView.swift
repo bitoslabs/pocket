@@ -7,15 +7,21 @@ public struct TransactionsView: View {
     @Environment(\.pocketZapCompact) private var compact
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
+    private let onManageAccounts: () -> Void
 
     @State private var filter: TxType? = nil
     @State private var searchText = ""
     @State private var sheet: TxSheet?
     @State private var pendingDelete: TransactionDTO?
 
-    public init(model: AppModel, intent: Binding<PocketZapIntent?> = .constant(nil)) {
+    public init(
+        model: AppModel,
+        intent: Binding<PocketZapIntent?> = .constant(nil),
+        onManageAccounts: @escaping () -> Void = {}
+    ) {
         self.model = model
         self.intent = intent
+        self.onManageAccounts = onManageAccounts
     }
 
     public var body: some View {
@@ -35,10 +41,14 @@ public struct TransactionsView: View {
                 TransactionEditorView(model: model, existing: nil, initialType: type)
             case .edit(let transaction):
                 TransactionEditorView(model: model, existing: transaction)
-            case .account:
-                AccountEditorView(model: model)
-            case .asset:
-                AssetEditorView(model: model)
+            case .quickAdd:
+                QuickAddView(
+                    onSelect: { type in sheet = .create(type: type) },
+                    onManageAccounts: {
+                        sheet = nil
+                        onManageAccounts()
+                    }
+                )
             }
         }
         .confirmationDialog(
@@ -74,32 +84,35 @@ public struct TransactionsView: View {
                 }
             }
             Spacer()
-            Menu {
-                Button {
-                    sheet = .create(type: nil)
+            HStack(spacing: PocketZapSpacing.xs) {
+                Menu {
+                    Button {
+                        onManageAccounts()
+                    } label: {
+                        Label("Manage accounts & assets", systemImage: "creditcard")
+                    }
                 } label: {
-                    Label("New transaction", systemImage: "plus")
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(PocketZapColors.text2)
+                        .frame(width: 38, height: 38)
                 }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
                 Button {
-                    sheet = .account
+                    sheet = .quickAdd
                 } label: {
-                    Label("New account", systemImage: "creditcard")
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(PocketZapTheme.accentGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                Button {
-                    sheet = .asset
-                } label: {
-                    Label("New asset", systemImage: "chart.line.uptrend.xyaxis")
-                }
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(PocketZapTheme.accentGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
+                .accessibilityLabel("Quick add")
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
         }
         .padding(PocketZapSpacing.base)
     }
@@ -263,6 +276,8 @@ public struct TransactionsView: View {
     private func consumeIntent() {
         guard let value = intent.wrappedValue else { return }
         switch value {
+        case .quickAdd:
+            sheet = .quickAdd
         case .newExpense:
             sheet = .create(type: .expense)
         case .newIncome:
@@ -468,6 +483,114 @@ public struct TransactionsView: View {
     }
 }
 
+private struct QuickAddOption: Identifiable {
+    let id = UUID()
+    let type: TxType
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    let tint: Color
+}
+
+private struct QuickAddView: View {
+    let onSelect: (TxType) -> Void
+    let onManageAccounts: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    private let options: [QuickAddOption] = [
+        QuickAddOption(type: .expense, title: "Expense", subtitle: "Money going out", systemImage: "arrow.up", tint: PocketZapColors.expense),
+        QuickAddOption(type: .income, title: "Income", subtitle: "Money coming in", systemImage: "arrow.down", tint: PocketZapColors.income),
+        QuickAddOption(type: .investment, title: "Investment", subtitle: "Buy or add to an asset", systemImage: "chart.line.uptrend.xyaxis", tint: PocketZapColors.zap),
+        QuickAddOption(type: .transfer, title: "Transfer", subtitle: "Move money between accounts", systemImage: "arrow.left.arrow.right", tint: PocketZapColors.accent),
+        QuickAddOption(type: .adjustment, title: "Adjustment", subtitle: "Correct an account balance", systemImage: "slider.horizontal.3", tint: PocketZapColors.text2),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: PocketZapSpacing.sm) {
+                    ForEach(options) { option in
+                        Button {
+                            onSelect(option.type)
+                        } label: {
+                            quickAddRow(
+                                icon: option.systemImage,
+                                tint: option.tint,
+                                title: option.title,
+                                subtitle: option.subtitle
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Divider().overlay(PocketZapColors.borderSoft)
+
+                    Button {
+                        onManageAccounts()
+                    } label: {
+                        quickAddRow(
+                            icon: "creditcard",
+                            tint: PocketZapColors.accent,
+                            title: "Manage accounts & assets",
+                            subtitle: "Edit cash accounts, currencies and holdings"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(PocketZapSpacing.base)
+            }
+            .background(PocketZapColors.bg)
+            .navigationTitle("Add to ledger")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    private func quickAddRow(
+        icon: String,
+        tint: Color,
+        title: String,
+        subtitle: String
+    ) -> some View {
+        HStack(spacing: PocketZapSpacing.md) {
+            PocketZapIconChip(systemImage: icon, tint: tint, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PocketZapColors.muted)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(PocketZapTheme.cardGradient)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
 private struct TransactionDayGroup: Identifiable {
     let day: Date
     let items: [TransactionDTO]
@@ -475,17 +598,15 @@ private struct TransactionDayGroup: Identifiable {
 }
 
 private enum TxSheet: Identifiable {
+    case quickAdd
     case create(type: TxType?)
     case edit(TransactionDTO)
-    case account
-    case asset
 
     var id: String {
         switch self {
+        case .quickAdd: return "quickAdd"
         case .create(let type): return "create-\(type?.title ?? "any")"
         case .edit(let transaction): return "edit-\(transaction.id)"
-        case .account: return "account"
-        case .asset: return "asset"
         }
     }
 }

@@ -36,6 +36,7 @@ data class SettingsUiState(
     val encryptedStorageAvailable: Boolean = true,
     val requireUnlock: Boolean = true,
     val loggedOut: Boolean = false,
+    val dataErased: Boolean = false,
     val backupText: String = "",
     val restoreText: String = "",
     val categories: List<Category> = emptyList(),
@@ -211,6 +212,36 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun consumeLogout() {
         state = state.copy(loggedOut = false)
+    }
+
+    fun eraseAllData() {
+        viewModelScope.launch {
+            try {
+                repository.eraseAllData()
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not erase local data")
+                return@launch
+            }
+            vault.clear()
+            state = state.copy(
+                authInfo = AuthInfo(),
+                coreStatus = CoreStatus(),
+                relays = emptyList(),
+                relayStatuses = emptyList(),
+                quotes = emptyList(),
+                syncStatus = SyncStatus(),
+                categories = emptyList(),
+                generatedNsec = null,
+                storedKeyAvailable = false,
+                remoteSessionAvailable = false,
+                dataErased = true,
+                message = "All local data erased. Guest workspace reset.",
+            )
+        }
+    }
+
+    fun consumeDataErased() {
+        state = state.copy(dataErased = false)
     }
 
     fun addRelay(url: String) {

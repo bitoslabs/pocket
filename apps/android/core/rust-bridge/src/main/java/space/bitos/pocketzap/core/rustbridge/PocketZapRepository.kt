@@ -78,6 +78,10 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         unitCall("auth.logout", JsonObject(emptyMap()))
     }
 
+    suspend fun eraseAllData() {
+        unitCall("data.eraseAll", JsonObject(emptyMap()))
+    }
+
     suspend fun signEvent(
         kind: Int,
         createdAt: Long,

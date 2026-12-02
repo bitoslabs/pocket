@@ -208,6 +208,7 @@ fun SettingsScreen(
     var categorySheetVisible by remember { mutableStateOf(false) }
     var editingCategory by remember { mutableStateOf<Category?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var confirmErase by remember { mutableStateOf(false) }
     var backupNsec by remember { mutableStateOf<String?>(null) }
     var backupRevealed by remember { mutableStateOf(false) }
     var backupToSave by remember { mutableStateOf<String?>(null) }
@@ -266,6 +267,13 @@ fun SettingsScreen(
         }
     }
 
+    LaunchedEffect(state.dataErased) {
+        if (state.dataErased) {
+            viewModel.consumeDataErased()
+            onLoggedOut()
+        }
+    }
+
     LaunchedEffect(state.message) {
         if (state.message != null) {
             delay(2600)
@@ -295,6 +303,7 @@ fun SettingsScreen(
                     onToggleUnlock = viewModel::setRequireUnlock,
                     onRequestBackup = requestBackup,
                     onRequestLogout = { confirmLogout = true },
+                    onRequestErase = { confirmErase = true },
                 )
             },
             relays = {
@@ -361,6 +370,32 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmLogout = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    confirmErase.takeIf { it }?.let {
+        AlertDialog(
+            onDismissRequest = { confirmErase = false },
+            title = { Text("Erase all data?") },
+            text = {
+                Text(
+                    "This permanently deletes every account, transaction, journal entry, budget, " +
+                        "recurring rule, category, cached rate, relay override, and the signing key " +
+                        "on this device. Export a backup first if you want to keep anything. " +
+                        "This cannot be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmErase = false
+                    viewModel.eraseAllData()
+                }) {
+                    Text("Erase everything", color = PzColors.expense)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmErase = false }) { Text("Cancel") }
             },
         )
     }
@@ -1153,6 +1188,7 @@ private fun IdentitySection(
     onToggleUnlock: (Boolean) -> Unit,
     onRequestBackup: () -> Unit,
     onRequestLogout: () -> Unit,
+    onRequestErase: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp)) {
         PzCard {
@@ -1297,6 +1333,25 @@ private fun IdentitySection(
                     onClick = onRequestLogout,
                 )
             }
+        }
+
+        PzCard {
+            PzSectionTitle(
+                title = "Erase all data",
+                eyebrow = "Danger zone",
+                subtitle = "Permanently delete everything",
+            )
+            Text(
+                "Removes every account, transaction, journal entry, budget, recurring rule, " +
+                    "category, cached rate, relay override, and the signing key from this device. " +
+                    "This cannot be undone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.text2,
+            )
+            PzSecondaryButton(
+                text = "Erase all data",
+                onClick = onRequestErase,
+            )
         }
     }
 }

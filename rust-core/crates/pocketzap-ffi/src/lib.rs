@@ -531,6 +531,52 @@ impl PocketZapCore {
         Ok(())
     }
 
+    /// Permanently erase every local record, queued mutation, metadata key,
+    /// cached quote, relay override, and the in-memory signer. The process is
+    /// left in a fresh guest workspace, as if the database had just been created.
+    /// Native apps must also wipe their platform secret vault after this call.
+    pub fn erase_all_data(&self, at_ms: i64) -> Result<(), ContractError> {
+        self.store.clear_all()?;
+
+        {
+            let mut guard = self
+                .signer
+                .write()
+                .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+            *guard = None;
+        }
+        if let Ok(mut pending) = self.pending_nip46.write() {
+            *pending = None;
+        }
+        self.set_active_owner(GUEST_OWNER, false, at_ms)?;
+
+        {
+            let mut guard = self
+                .relays
+                .write()
+                .map_err(|_| ContractError::Internal("relays write lock".into()))?;
+            *guard = DEFAULT_RELAYS
+                .iter()
+                .map(|relay| (*relay).to_string())
+                .collect();
+        }
+        {
+            let mut guard = self
+                .rates
+                .write()
+                .map_err(|_| ContractError::Internal("rates write lock".into()))?;
+            guard.clear();
+        }
+        {
+            let mut guard = self
+                .last_synced_at
+                .write()
+                .map_err(|_| ContractError::Internal("last synced write lock".into()))?;
+            *guard = 0;
+        }
+        Ok(())
+    }
+
     pub fn is_authenticated(&self) -> Result<bool, ContractError> {
         let guard = self
             .signer
@@ -1752,6 +1798,10 @@ impl PocketZapCore {
                 self.logout(at_ms)?;
                 Value::Null
             }
+            "data.eraseAll" => {
+                self.erase_all_data(at_ms)?;
+                Value::Null
+            }
             "auth.signEvent" => self.sign_event(&params)?,
             "auth.encrypt" => {
                 let recipient = require_str(&params, "recipient")?;
@@ -2278,6 +2328,23 @@ mod tests {
         let bad = core.invoke_json(r#"{"method":"nope"}"#);
         let parsed: Value = serde_json::from_str(&bad).unwrap();
         assert_eq!(parsed["ok"], Value::Bool(false));
+    }
+
+    #[test]
+    fn erase_all_data_returns_to_fresh_guest_workspace() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        core.generate_account(20).unwrap();
+        core.upsert_account(account(), 10).unwrap();
+        assert!(core.is_authenticated().unwrap());
+        assert!(!core.list_accounts().unwrap().is_empty());
+
+        core.erase_all_data(30).unwrap();
+
+        assert!(!core.is_authenticated().unwrap());
+        assert_eq!(core.active_owner().unwrap(), GUEST_OWNER);
+        assert!(core.list_accounts().unwrap().is_empty());
+        assert!(core.cached_rates().unwrap().is_empty());
+        assert_eq!(core.last_synced(), 0);
     }
 
     #[test]

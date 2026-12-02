@@ -1156,6 +1156,7 @@ struct DesktopApp {
     new_category_color: String,
     new_category_type: String,
     pending_delete: Option<PendingDelete>,
+    pending_erase: bool,
     id_seq: u64,
     splash_started: Instant,
     show_splash: bool,
@@ -1226,6 +1227,7 @@ impl DesktopApp {
             new_category_color: "#8C8C8C".to_string(),
             new_category_type: "expense".to_string(),
             pending_delete: None,
+            pending_erase: false,
             id_seq: 0,
             splash_started: Instant::now(),
             show_splash: true,
@@ -1344,6 +1346,61 @@ impl DesktopApp {
             self.confirm_pending_delete();
         } else if cancel {
             self.pending_delete = None;
+        }
+    }
+
+    fn erase_modal(&mut self, ctx: &egui::Context) {
+        if !self.pending_erase {
+            return;
+        }
+        let mut confirm = false;
+        let mut cancel = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        egui::Window::new("Erase all data")
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(
+                    "This permanently deletes all local records, sync state, cached rates, \
+                     relay overrides, and the signing key on this device.",
+                );
+                ui.label("This cannot be undone.");
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new("Erase everything")
+                                .fill(Color32::from_rgb(229, 57, 53)),
+                        )
+                        .clicked()
+                    {
+                        confirm = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if confirm {
+            self.pending_erase = false;
+            self.perform_erase();
+        } else if cancel {
+            self.pending_erase = false;
+        }
+    }
+
+    fn perform_erase(&mut self) {
+        match self.core.erase_all_data(now_ms()) {
+            Ok(()) => {
+                self.generated_nsec = None;
+                self.import_secret.clear();
+                self.backup_text.clear();
+                self.restore_text.clear();
+                self.sync_report.clear();
+                self.relay_statuses.clear();
+                self.set_ok("All local data erased; guest mode restored");
+                self.refresh_all();
+            }
+            Err(error) => self.error = error.to_string(),
         }
     }
 
@@ -3977,6 +4034,24 @@ impl DesktopApp {
 
         ui.add_space(8.0);
         ui.group(|ui| {
+            ui.heading("Danger zone");
+            ui.label(
+                "Permanently delete every ledger account, transaction, journal entry, budget, \
+                 recurring rule, category, cached rate, relay override, and the signing key.",
+            );
+            ui.label("This cannot be undone. Export an encrypted backup first if needed.");
+            if ui
+                .add(egui::Button::new(
+                    RichText::new("Erase all data").color(Color32::from_rgb(229, 57, 53)),
+                ))
+                .clicked()
+            {
+                self.pending_erase = true;
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.group(|ui| {
             ui.heading("Relays");
             let relays = self.relays.clone();
             for url in relays {
@@ -4568,6 +4643,7 @@ impl eframe::App for DesktopApp {
         self.side_bar(ctx);
         self.central(ctx);
         self.delete_modal(ctx);
+        self.erase_modal(ctx);
     }
 }
 

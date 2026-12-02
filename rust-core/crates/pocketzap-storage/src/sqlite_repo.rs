@@ -242,6 +242,22 @@ impl StoreRepository for SqliteStoreRepository {
             })
             .optional()?)
     }
+
+    fn clear_all(&self) -> Result<(), StorageError> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| StorageError::Lock("sqlite mutex".into()))?;
+        conn.execute_batch(
+            "DELETE FROM outbox;
+             DELETE FROM entities;
+             DELETE FROM meta;
+             VACUUM;",
+        )?;
+        // Fold and truncate the WAL so erased rows do not linger in the side file.
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -278,5 +294,32 @@ mod tests {
             .unwrap();
         assert_eq!(alice_rows.len(), 1);
         assert_eq!(alice_rows[0].id, "tx_2");
+    }
+
+    #[test]
+    fn clear_all_wipes_records_and_meta() {
+        let repo = SqliteStoreRepository::open_in_memory().unwrap();
+        repo.put_record(StoredRecord {
+            entity: SyncEntity::Transaction,
+            id: "tx_1".into(),
+            owner: "guest".into(),
+            updated_at: 100,
+            payload: json!({"id": "tx_1", "amount": 500}),
+        })
+        .unwrap();
+        repo.put_meta("relays", "[]").unwrap();
+
+        repo.clear_all().unwrap();
+
+        assert!(repo
+            .get_record(SyncEntity::Transaction, "tx_1")
+            .unwrap()
+            .is_none());
+        assert!(repo.get_meta("relays").unwrap().is_none());
+        assert!(repo
+            .list_records(SyncEntity::Transaction, "guest")
+            .unwrap()
+            .is_empty());
+        assert!(repo.list_outbox().unwrap().is_empty());
     }
 }

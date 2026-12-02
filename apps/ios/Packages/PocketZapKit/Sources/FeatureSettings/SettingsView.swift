@@ -83,6 +83,7 @@ public struct SettingsView: View {
     @State private var pendingCategoryDelete: CategoryDTO?
     @State private var accentDraft = ""
     @State private var confirmLogout = false
+    @State private var confirmErase = false
     @State private var confirmGenerate = false
     @State private var backupPayload: IdentityBackupPayload?
     @State private var securityMessage: String?
@@ -209,6 +210,16 @@ public struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes the signing key and nsec from this device. Your local ledger stays here, but without a backup you cannot sign in again.")
+        }
+        .confirmationDialog(
+            "Erase all data?",
+            isPresented: $confirmErase,
+            titleVisibility: .visible
+        ) {
+            Button("Erase everything", role: .destructive) { eraseAllData() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes every account, transaction, journal entry, budget, recurring rule, category, cached rate, relay override, and the signing key on this device. This cannot be undone.")
         }
         .sheet(item: $backupPayload) { payload in
             IdentityBackupSheet(payload: payload) { backupPayload = nil }
@@ -454,6 +465,14 @@ public struct SettingsView: View {
                 }
                 .buttonStyle(.bordered)
             }
+
+            Button(role: .destructive) {
+                confirmErase = true
+            } label: {
+                Label("Erase all data", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -501,6 +520,35 @@ public struct SettingsView: View {
             }
             backupPayload = nil
             generatedNsec = nil
+            isWorking = false
+            onLoggedOut()
+        }
+    }
+
+    private func eraseAllData() {
+        isWorking = true
+        securityMessage = nil
+        Task {
+            let erased = await model.eraseAllData()
+            guard erased else {
+                securityMessage = "Local data could not be erased. \(model.errorMessage ?? "")"
+                    .trimmingCharacters(in: .whitespaces)
+                isWorking = false
+                return
+            }
+            do {
+                try vault.wipeNsec()
+                try vault.wipeRemoteSession()
+            } catch {
+                securityMessage = "The database was erased, but the Keychain item could not be removed: \(error.localizedDescription)"
+                isWorking = false
+                return
+            }
+            backupPayload = nil
+            generatedNsec = nil
+            importText = ""
+            backupText = ""
+            restoreText = ""
             isWorking = false
             onLoggedOut()
         }

@@ -553,6 +553,22 @@ public final class AppModel {
         }
     }
 
+    /// Erase every local record, cached value, relay override, and the signer.
+    /// Callers must also wipe the platform secret vault.
+    @discardableResult
+    public func eraseAllData() async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.eraseAllData()
+            await refreshAuth()
+            await refreshAll()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
     // MARK: - Relays
 
     // MARK: - Encrypted backup

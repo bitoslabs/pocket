@@ -266,6 +266,10 @@ public extension PocketZapCoreClient {
         try await invokeVoid(method: "auth.logout")
     }
 
+    func eraseAllData() async throws {
+        try await invokeVoid(method: "data.eraseAll")
+    }
+
     // Sync --------------------------------------------------------------------
 
     func syncStatus() async throws -> SyncStatusDTO {

@@ -53,4 +53,8 @@ pub trait StoreRepository: Send + Sync {
     // Key-value metadata (e.g. sync_cursor_<pubkey>, theme, currency, relays)
     fn put_meta(&self, key: &str, value: &str) -> Result<(), StorageError>;
     fn get_meta(&self, key: &str) -> Result<Option<String>, StorageError>;
+
+    /// Delete every stored record, outbox entry, and metadata key. Used by the
+    /// native "Erase all data" actions to return to a fresh guest workspace.
+    fn clear_all(&self) -> Result<(), StorageError>;
 }

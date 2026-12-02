@@ -32,6 +32,10 @@ const TOOLS: &[(&str, &str)] = &[
         "auth.logout",
         "Clear the in-memory signer and return to the guest workspace.",
     ),
+    (
+        "data.eraseAll",
+        "Permanently erase all local records, metadata, relays, and cached rates.",
+    ),
     ("relays.list", "List configured Nostr relays."),
     ("relays.add", "Add and persist a relay URL."),
     ("relays.remove", "Remove a relay URL."),

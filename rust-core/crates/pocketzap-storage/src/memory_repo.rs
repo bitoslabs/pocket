@@ -105,4 +105,20 @@ impl StoreRepository for InMemoryStoreRepository {
             .map_err(|_| StorageError::Lock("meta read lock".into()))?;
         Ok(map.get(key).cloned())
     }
+
+    fn clear_all(&self) -> Result<(), StorageError> {
+        self.records
+            .write()
+            .map_err(|_| StorageError::Lock("records write lock".into()))?
+            .clear();
+        self.outbox
+            .write()
+            .map_err(|_| StorageError::Lock("outbox write lock".into()))?
+            .clear();
+        self.meta
+            .write()
+            .map_err(|_| StorageError::Lock("meta write lock".into()))?
+            .clear();
+        Ok(())
+    }
 }

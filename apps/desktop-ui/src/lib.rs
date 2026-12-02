@@ -60,7 +60,15 @@ const RECURRING_FREQUENCIES: [RecurringFrequency; 4] = [
 ];
 
 const CURRENCIES: [&str; 7] = ["SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY"];
-const MOODS: [&str; 6] = ["none", "great", "good", "neutral", "stressed", "reflective"];
+const MOODS: [&str; 7] = [
+    "none",
+    "grateful",
+    "peaceful",
+    "inspired",
+    "energized",
+    "reflective",
+    "tired",
+];
 
 // ---------------------------------------------------------------------------
 // Appearance
@@ -839,6 +847,31 @@ fn parse_mood(raw: &str) -> Option<JournalMood> {
         "stressed" => Some(JournalMood::Stressed),
         "reflective" => Some(JournalMood::Reflective),
         other => Some(JournalMood::Custom(other.to_string())),
+    }
+}
+
+fn journal_title_from_text(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(|line| line.chars().take(60).collect())
+        .unwrap_or_default()
+}
+
+fn mood_label(mood: &JournalMood) -> String {
+    match mood {
+        JournalMood::Great => "Great".to_string(),
+        JournalMood::Good => "Good".to_string(),
+        JournalMood::Neutral => "Neutral".to_string(),
+        JournalMood::Stressed => "Stressed".to_string(),
+        JournalMood::Reflective => "Reflective".to_string(),
+        JournalMood::Custom(value) => {
+            let mut chars = value.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
     }
 }
 
@@ -1986,10 +2019,17 @@ impl DesktopApp {
 
     fn save_journal_form(&mut self) {
         let form = self.journal_form.clone();
-        if form.title.trim().is_empty() && form.text.trim().is_empty() {
-            self.error = "Journal needs a title or text".to_string();
+        let text = form.text.trim().to_string();
+        if text.is_empty() && form.title.trim().is_empty() {
+            self.error = "Journal needs some text".to_string();
             return;
         }
+        let title = journal_title_from_text(&text);
+        let title = if title.is_empty() {
+            form.title.trim().to_string()
+        } else {
+            title
+        };
         let tags: Vec<String> = form
             .tags
             .split(',')
@@ -2008,8 +2048,8 @@ impl DesktopApp {
         let entry = JournalEntry {
             id,
             owner: String::new(),
-            title: form.title.trim().to_string(),
-            text: form.text.clone(),
+            title,
+            text,
             tag,
             tags,
             mood: parse_mood(&form.mood),
@@ -3307,7 +3347,21 @@ impl DesktopApp {
     // -- UI: Journal -------------------------------------------------------
 
     fn tab_journal(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Journal");
+        ui.horizontal(|ui| {
+            ui.heading("Journal");
+            egui::Frame::NONE
+                .fill(pz().accent.gamma_multiply(0.12))
+                .corner_radius(egui::CornerRadius::same(8))
+                .inner_margin(egui::Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Private")
+                            .size(11.0)
+                            .strong()
+                            .color(pz().accent),
+                    );
+                });
+        });
         ui.separator();
         let tags = self.journal_tags.clone();
         let mut search_changed = false;
@@ -3378,7 +3432,7 @@ impl DesktopApp {
                         entry
                             .mood
                             .as_ref()
-                            .map(|mood| format!("{mood:?}"))
+                            .map(mood_label)
                             .unwrap_or_else(|| "—".to_string()),
                     );
                     ui.horizontal(|ui| {
@@ -3421,9 +3475,6 @@ impl DesktopApp {
             .num_columns(2)
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
-                ui.label("Title");
-                ui.text_edit_singleline(&mut form.title);
-                ui.end_row();
                 ui.label("Text");
                 ui.add(
                     egui::TextEdit::multiline(&mut form.text)
@@ -3444,6 +3495,11 @@ impl DesktopApp {
                     });
                 ui.end_row();
             });
+        ui.label(
+            RichText::new("The first line becomes the entry title.")
+                .size(11.0)
+                .color(pz().muted),
+        );
         let mut save = false;
         let mut cancel = false;
         ui.horizontal(|ui| {

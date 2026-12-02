@@ -299,21 +299,21 @@ struct JournalEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    @State private var title = ""
     @State private var text = ""
     @State private var tag = "personal"
     @State private var tagsText = ""
     @State private var mood = ""
     @State private var isSaving = false
 
-    private let moodOptions = ["", "great", "good", "neutral", "stressed", "reflective"]
+    private let moodOptions = [
+        "", "grateful", "peaceful", "inspired", "energized", "reflective", "tired",
+    ]
     private let tagOptions = ["personal", "financial", "goals", "reflection", "idea"]
 
     init(model: AppModel, existing: JournalEntryDTO?) {
         self.model = model
         self.existing = existing
         if let existing {
-            _title = State(initialValue: existing.title)
             _text = State(initialValue: existing.text)
             _tag = State(initialValue: existing.tag)
             _tagsText = State(initialValue: existing.tags.joined(separator: ", "))
@@ -325,9 +325,11 @@ struct JournalEditorView: View {
         NavigationStack {
             Form {
                 Section("Entry") {
-                    TextField("Title", text: $title)
                     TextEditor(text: $text)
                         .frame(minHeight: 140)
+                    Text("The first line becomes the entry title.")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
                 }
                 Section("Organization") {
                     Picker("Primary tag", selection: $tag) {
@@ -376,14 +378,26 @@ struct JournalEditorView: View {
     }
 
     private var isValid: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !(existing?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func title(from text: String) -> String {
+        let firstLine = text
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        return String(firstLine.prefix(60))
     }
 
     private func save() {
         var entry = existing ?? JournalEntryDTO()
-        entry.title = title
-        entry.text = text
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let derivedTitle = title(from: trimmedText)
+        entry.title = derivedTitle.isEmpty
+            ? (existing?.title.isEmpty == false ? existing?.title ?? "" : "Journal entry")
+            : derivedTitle
+        entry.text = trimmedText
         entry.tag = tag
         entry.tags = parsedTags
         entry.mood = mood.isEmpty ? nil : mood

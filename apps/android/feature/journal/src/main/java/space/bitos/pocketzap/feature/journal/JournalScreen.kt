@@ -332,7 +332,6 @@ private fun JournalEditorSheet(
     onDismiss: () -> Unit,
     onSave: (JournalEntry) -> Unit,
 ) {
-    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
     var text by remember(initial?.id) { mutableStateOf(initial?.text ?: "") }
     var tagsText by remember(initial?.id) {
         mutableStateOf(initial?.tags?.joinToString(", ") ?: initial?.tag.orEmpty())
@@ -341,7 +340,7 @@ private fun JournalEditorSheet(
         mutableStateOf(initial?.mood ?: initialMood)
     }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val canSave = title.isNotBlank() || text.isNotBlank()
+    val canSave = text.isNotBlank() || initial?.title?.isNotBlank() == true
 
     fun save() {
         val tags = tagsText.split(",")
@@ -349,12 +348,16 @@ private fun JournalEditorSheet(
             .filter { it.isNotEmpty() }
             .distinct()
         val now = System.currentTimeMillis()
+        val trimmedText = text.trim()
+        val entryTitle = journalTitleFromText(trimmedText)
+            .ifBlank { initial?.title?.trim().orEmpty() }
+            .ifBlank { "Journal entry" }
         onSave(
             JournalEntry(
                 id = initial?.id ?: newRecordId("journal"),
                 owner = initial?.owner ?: "",
-                title = title.trim(),
-                text = text.trim(),
+                title = entryTitle,
+                text = trimmedText,
                 tag = tags.firstOrNull() ?: "personal",
                 tags = tags,
                 mood = mood.takeIf { it.isNotBlank() },
@@ -407,13 +410,17 @@ private fun JournalEditorSheet(
             }
 
             JournalMoodPicker(selected = mood, onSelect = { mood = it })
-            PzField(title, { title = it }, "Title")
             PzField(
                 value = text,
                 onValueChange = { text = it },
                 label = "Text",
                 singleLine = false,
                 minLines = 5,
+            )
+            Text(
+                "The first line becomes the entry title.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
             )
             PzField(
                 value = tagsText,
@@ -429,7 +436,7 @@ private fun JournalEditorSheet(
             }
             if (!canSave) {
                 Text(
-                    "Add a title or some text to save.",
+                    "Add some text to save.",
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
                 )
@@ -451,6 +458,13 @@ private fun JournalEditorSheet(
         }
     }
 }
+
+private fun journalTitleFromText(text: String): String =
+    text.lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() }
+        ?.take(60)
+        .orEmpty()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

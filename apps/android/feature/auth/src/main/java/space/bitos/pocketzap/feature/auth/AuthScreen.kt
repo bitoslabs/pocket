@@ -741,6 +741,7 @@ private fun GeneratedKeyCard(
     onCopy: () -> Unit,
     onContinue: () -> Unit,
 ) {
+    var revealed by rememberSaveable(nsec) { mutableStateOf(false) }
     PzCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader(
             icon = Icons.Filled.Shield,
@@ -760,11 +761,22 @@ private fun GeneratedKeyCard(
                 .padding(12.dp),
         ) {
             Text(
-                nsec,
+                if (revealed) nsec else "••••••••••••••••••••••••",
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = PzColors.text,
             )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { revealed = !revealed }) {
+                Icon(
+                    if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (revealed) "Hide" else "Reveal")
+            }
         }
         PzSecondaryButton(
             text = "Copy nsec",

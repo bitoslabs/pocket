@@ -261,19 +261,19 @@ public struct LoginView: View {
         } message: {
             Text("The new key overwrites the nsec stored on this device. Without a backup of the current key you will lose access to that identity.")
         }
-        .alert("Save your nsec", isPresented: Binding(
+        .sheet(isPresented: Binding(
             get: { generatedNsec != nil },
             set: { if !$0 { generatedNsec = nil } }
         )) {
-            Button("Copy") {
-                if let generatedNsec { copyToClipboard(generatedNsec) }
-            }
-            Button("I saved it") {
+            SecretRevealSheet(
+                title: "Save your nsec",
+                message: "This key is stored in the Keychain and shown only once. Anyone with it controls this identity. Reveal or copy it now and keep it offline.",
+                secret: generatedNsec ?? ""
+            ) {
                 generatedNsec = nil
                 finish()
             }
-        } message: {
-            Text("This key is shown only once and is stored in the Keychain. Anyone with it controls this identity:\n\(generatedNsec ?? "")")
+            .interactiveDismissDisabled()
         }
     }
 

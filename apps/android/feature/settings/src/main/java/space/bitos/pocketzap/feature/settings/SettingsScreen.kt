@@ -211,6 +211,7 @@ fun SettingsScreen(
     var confirmErase by remember { mutableStateOf(false) }
     var backupNsec by remember { mutableStateOf<String?>(null) }
     var backupRevealed by remember { mutableStateOf(false) }
+    var generatedRevealed by remember(state.generatedNsec) { mutableStateOf(false) }
     var backupToSave by remember { mutableStateOf<String?>(null) }
     val page = SettingsPage.entries.firstOrNull { it.key == pageKey }
 
@@ -509,7 +510,23 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = PzColors.zap,
                     )
-                    Text(nsec, style = MaterialTheme.typography.bodyMedium, color = PzColors.text)
+                    Text(
+                        if (generatedRevealed) nsec else "••••••••••••••••••••••••",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = PzColors.text,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { generatedRevealed = !generatedRevealed }) {
+                            Icon(
+                                if (generatedRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (generatedRevealed) "Hide" else "Reveal")
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -518,7 +535,10 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismissGeneratedNsec) { Text("I saved it") }
+                TextButton(onClick = {
+                    generatedRevealed = false
+                    viewModel.dismissGeneratedNsec()
+                }) { Text("I saved it") }
             },
         )
     }

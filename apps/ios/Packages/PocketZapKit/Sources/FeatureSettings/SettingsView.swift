@@ -187,18 +187,17 @@ public struct SettingsView: View {
         .navigationTitle("Settings")
         .task { await model.bootstrap() }
         .onAppear { accentDraft = theme.accentHex }
-        .alert("Save your nsec", isPresented: Binding(
+        .sheet(isPresented: Binding(
             get: { generatedNsec != nil },
             set: { if !$0 { generatedNsec = nil } }
         )) {
-            Button("Copy") {
-                if let generatedNsec { copySecret(generatedNsec) }
-            }
-            Button("I saved it") {
+            SecretRevealSheet(
+                title: "Save your nsec",
+                message: "This secret key is stored in the Keychain and shown only once. Anyone with it controls this identity. Reveal or copy it now and keep it offline.",
+                secret: generatedNsec ?? ""
+            ) {
                 generatedNsec = nil
             }
-        } message: {
-            Text("This secret key is shown once and is stored in the Keychain. \(generatedNsec ?? "")")
         }
         .confirmationDialog(
             "Log out and remove key?",

@@ -1148,6 +1148,7 @@ struct DesktopApp {
     new_relay: String,
     price_currency: String,
     generated_nsec: Option<String>,
+    generated_nsec_revealed: bool,
     sync_report: String,
     backup_text: String,
     restore_text: String,
@@ -1219,6 +1220,7 @@ impl DesktopApp {
             new_relay: String::new(),
             price_currency: "USD".to_string(),
             generated_nsec: None,
+            generated_nsec_revealed: false,
             sync_report: String::new(),
             backup_text: String::new(),
             restore_text: String::new(),
@@ -1392,6 +1394,7 @@ impl DesktopApp {
         match self.core.erase_all_data(now_ms()) {
             Ok(()) => {
                 self.generated_nsec = None;
+                self.generated_nsec_revealed = false;
                 self.import_secret.clear();
                 self.backup_text.clear();
                 self.restore_text.clear();
@@ -3999,6 +4002,7 @@ impl DesktopApp {
                     match result {
                         Ok(info) => {
                             self.generated_nsec = info.nsec.clone();
+                            self.generated_nsec_revealed = false;
                             self.set_ok(format!(
                                 "Generated {}. Store the nsec below now.",
                                 info.npub
@@ -4013,6 +4017,7 @@ impl DesktopApp {
                     match result {
                         Ok(()) => {
                             self.generated_nsec = None;
+                            self.generated_nsec_revealed = false;
                             self.set_ok("Logged out; guest mode restored");
                             self.refresh_all();
                         }
@@ -4025,10 +4030,31 @@ impl DesktopApp {
                     Color32::from_rgb(255, 193, 7),
                     "Store this nsec in your OS secret vault. It will not be shown again.",
                 );
-                ui.monospace(nsec);
-                if ui.button("Hide nsec").clicked() {
-                    self.generated_nsec = None;
-                }
+                ui.monospace(if self.generated_nsec_revealed {
+                    nsec.clone()
+                } else {
+                    "••••••••••••••••••••••••".to_string()
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(if self.generated_nsec_revealed {
+                            "Hide"
+                        } else {
+                            "Reveal"
+                        })
+                        .clicked()
+                    {
+                        self.generated_nsec_revealed = !self.generated_nsec_revealed;
+                    }
+                    if ui.button("Copy nsec").clicked() {
+                        ui.ctx().copy_text(nsec.clone());
+                        self.set_ok("nsec copied to clipboard");
+                    }
+                    if ui.button("Forget nsec").clicked() {
+                        self.generated_nsec = None;
+                        self.generated_nsec_revealed = false;
+                    }
+                });
             }
         });
 

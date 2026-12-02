@@ -20,6 +20,7 @@ import {
   allTimeBalance,
   cashBalance,
   categoryMeta,
+  dayLabel,
   fiatLabel,
   fmtSats,
   fmtFull,
@@ -68,6 +69,9 @@ export class HomePage extends Component {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const todayEntry = entries.find((e) => toMs(e.created_at) >= todayStart.getTime());
+    const latestJournal = [...entries]
+      .filter((e) => toMs(e.created_at) < todayStart.getTime())
+      .sort((a, b2) => toMs(b2.created_at) - toMs(a.created_at))[0];
 
     const progress = budgetService.getAllBudgetProgress();
     const topBudgets = [...progress]
@@ -103,6 +107,7 @@ export class HomePage extends Component {
       this._balanceBlock(balance, totals, accounts, otherBalances),
       this._todayCard(todayEntry),
       topBudgets.length ? this._budgetsCard(topBudgets) : null,
+      latestJournal ? this._journalCard(latestJournal) : null,
       this._recentCard(recent, linkedIds)
     );
     return frag;
@@ -254,6 +259,32 @@ export class HomePage extends Component {
         )
       ),
       topBudgets.map((progress) => this._budgetRow(progress))
+    );
+  }
+
+  _journalCard(entry) {
+    const mood = moodById(entry.mood);
+    const preview = (entry.text || entry.title || '').trim();
+    return div(
+      { class: 'card' },
+      div(
+        { class: 'card-head' },
+        h3(t('dashboard.recentJournal')),
+        button(
+          {
+            class: 'btn btn-ghost',
+            style: 'padding:6px 12px;font-size:12px',
+            'data-action': 'go-journal',
+          },
+          t('dashboard.viewAll')
+        )
+      ),
+      mood ? div({ class: 'jmood' }, span({ class: 'je' }, mood.emoji), mood.label) : null,
+      p(
+        { class: 'jtext', style: 'margin:8px 0 0' },
+        `${preview.slice(0, 180)}${preview.length > 180 ? '…' : ''}`
+      ),
+      small({ class: 'jtime' }, dayLabel(entry.created_at))
     );
   }
 

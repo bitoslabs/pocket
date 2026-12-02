@@ -50,12 +50,21 @@ object AssetSubtypes {
 }
 
 object JournalMoods {
+    const val GRATEFUL = "grateful"
+    const val PEACEFUL = "peaceful"
+    const val INSPIRED = "inspired"
+    const val ENERGIZED = "energized"
+    const val REFLECTIVE = "reflective"
+    const val TIRED = "tired"
+
+    // Retained so older local entries keep rendering after the mood set change.
     const val GREAT = "great"
     const val GOOD = "good"
     const val NEUTRAL = "neutral"
     const val STRESSED = "stressed"
-    const val REFLECTIVE = "reflective"
-    val all = listOf(GREAT, GOOD, NEUTRAL, STRESSED, REFLECTIVE)
+
+    val all = listOf(GRATEFUL, PEACEFUL, INSPIRED, ENERGIZED, REFLECTIVE, TIRED)
+    val legacy = listOf(GREAT, GOOD, NEUTRAL, STRESSED)
 }
 
 object CategoryTypes {
@@ -313,6 +322,27 @@ data class AuthCredentials(
     val pubkey: String = "",
     val npub: String = "",
     val nsec: String? = null,
+)
+
+@Serializable
+data class RemoteSignerConnect(
+    val pubkey: String = "",
+    val npub: String = "",
+    val session: String = "",
+)
+
+@Serializable
+data class NostrConnectStart(
+    val id: String = "",
+    val uri: String = "",
+)
+
+@Serializable
+data class NostrConnectPoll(
+    val status: String = "",
+    val pubkey: String? = null,
+    val npub: String? = null,
+    val session: String? = null,
 )
 
 @Serializable

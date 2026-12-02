@@ -16,6 +16,7 @@ import space.bitos.pocketzap.core.rustbridge.RelayStatus
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.security.SecretVault
+import space.bitos.pocketzap.core.security.UnlockPreferences
 
 data class SettingsUiState(
     val loading: Boolean = true,
@@ -31,7 +32,9 @@ data class SettingsUiState(
     val syncStatus: SyncStatus = SyncStatus(),
     val generatedNsec: String? = null,
     val storedKeyAvailable: Boolean = false,
+    val remoteSessionAvailable: Boolean = false,
     val encryptedStorageAvailable: Boolean = true,
+    val requireUnlock: Boolean = true,
     val loggedOut: Boolean = false,
     val backupText: String = "",
     val restoreText: String = "",
@@ -45,12 +48,15 @@ data class SettingsUiState(
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PocketZapRepository()
     private val vault = SecretVault.create(application)
+    private val unlockPreferences = UnlockPreferences.create(application)
 
     var state by mutableStateOf(
         SettingsUiState(
             coreAvailable = repository.isCoreAvailable,
-            storedKeyAvailable = vault.hasNsec(),
+            storedKeyAvailable = vault.hasNsec() || vault.hasRemoteSession(),
+            remoteSessionAvailable = vault.hasRemoteSession(),
             encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
+            requireUnlock = unlockPreferences.requireUnlock,
         ),
     )
         private set
@@ -79,8 +85,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     quotes = quotes,
                     syncStatus = syncStatus,
                     categories = categories,
-                    storedKeyAvailable = vault.hasNsec(),
+                    storedKeyAvailable = vault.hasNsec() || vault.hasRemoteSession(),
+                    remoteSessionAvailable = vault.hasRemoteSession(),
                     encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
+                    requireUnlock = unlockPreferences.requireUnlock,
                 )
             } catch (t: Throwable) {
                 state = state.copy(
@@ -100,6 +108,29 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         state = state.copy(generatedNsec = null)
     }
 
+    fun setRequireUnlock(enabled: Boolean) {
+        unlockPreferences.requireUnlock = enabled
+        state = state.copy(
+            requireUnlock = enabled,
+            message = if (enabled) {
+                "App unlock is on. Face, fingerprint or device PIN is required at launch."
+            } else {
+                "App unlock is off. PocketZap opens directly while the device is unlocked."
+            },
+            error = null,
+        )
+    }
+
+    fun storedSecret(): String? = vault.readNsec()
+
+    fun showMessage(message: String) {
+        state = state.copy(message = message, error = null)
+    }
+
+    fun setError(message: String) {
+        state = state.copy(error = message)
+    }
+
     fun setPriceCurrency(currency: String) {
         state = state.copy(priceCurrency = currency.uppercase())
     }
@@ -113,6 +144,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             state = state.copy(error = null)
             try {
                 repository.importAccount(secret.trim(), claimGuest = true)
+                vault.clearRemoteSession()
                 vault.saveNsec(secret.trim())
                 val authInfo = repository.authInfo()
                 val coreStatus = repository.coreStatus()
@@ -120,6 +152,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     authInfo = authInfo,
                     coreStatus = coreStatus,
                     storedKeyAvailable = true,
+                    remoteSessionAvailable = false,
                     message = "Identity imported and stored in the Keystore vault",
                 )
             } catch (t: Throwable) {
@@ -138,6 +171,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     state = state.copy(error = "Core did not return a new nsec")
                     return@launch
                 }
+                vault.clearRemoteSession()
                 vault.saveNsec(nsec)
                 val authInfo = repository.authInfo()
                 val coreStatus = repository.coreStatus()
@@ -146,6 +180,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     coreStatus = coreStatus,
                     generatedNsec = nsec,
                     storedKeyAvailable = true,
+                    remoteSessionAvailable = false,
                     message = "New identity generated. Store the nsec before leaving this screen.",
                 )
             } catch (t: Throwable) {
@@ -167,8 +202,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 coreStatus = CoreStatus(),
                 generatedNsec = null,
                 storedKeyAvailable = false,
+                remoteSessionAvailable = false,
                 loggedOut = true,
-                message = "Logged out and removed the local nsec",
+                message = "Logged out. The local signing key and nsec were removed.",
             )
         }
     }
@@ -287,6 +323,43 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 )
             } catch (t: Throwable) {
                 state = state.copy(error = t.message ?: "Could not create category")
+            }
+        }
+    }
+
+    fun saveCategory(
+        existing: Category?,
+        name: String,
+        icon: String,
+        color: String,
+        type: String,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            state = state.copy(error = "Category name is required")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val base = existing ?: Category(
+                    id = newRecordId("custom"),
+                    isCustom = true,
+                )
+                val category = base.copy(
+                    name = trimmed,
+                    icon = icon.ifBlank { "🏷️" },
+                    color = color.ifBlank { "#8C8C8C" },
+                    type = type,
+                    isCustom = true,
+                )
+                repository.upsertCategory(category)
+                state = state.copy(
+                    categories = repository.categories(),
+                    newCategoryName = "",
+                    message = if (existing == null) "Category created" else "Category updated",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not save category")
             }
         }
     }

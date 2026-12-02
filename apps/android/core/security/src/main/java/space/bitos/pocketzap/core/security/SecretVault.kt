@@ -29,14 +29,33 @@ class SecretVault private constructor(
 
     fun hasNsec(): Boolean = !readNsec().isNullOrBlank()
 
+    fun saveRemoteSession(session: String) {
+        prefs?.edit()?.putString(KEY_NIP46, session)?.apply()
+    }
+
+    fun readRemoteSession(): String? = prefs?.getString(KEY_NIP46, null)
+
+    fun hasRemoteSession(): Boolean = !readRemoteSession().isNullOrBlank()
+
+    fun clearRemoteSession() {
+        prefs?.edit()?.remove(KEY_NIP46)?.commit()
+    }
+
+    fun clearNsec() {
+        memorySecret = null
+        prefs?.edit()?.remove(KEY_NSEC)?.commit()
+    }
+
     fun clear() {
         memorySecret = null
-        prefs?.edit()?.remove(KEY_NSEC)?.apply()
+        // Logout must be durable: commit the removal instead of scheduling it.
+        prefs?.edit()?.remove(KEY_NSEC)?.remove(KEY_NIP46)?.commit()
     }
 
     companion object {
         private const val PREFS_FILE = "pocketzap_secure_vault"
         private const val KEY_NSEC = "nostr_nsec"
+        private const val KEY_NIP46 = "nip46_session"
 
         fun create(context: Context): SecretVault {
             val appContext = context.applicationContext

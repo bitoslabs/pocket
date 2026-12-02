@@ -479,6 +479,66 @@ public final class AppModel {
         }
     }
 
+    public func connectRemoteSigner(input: String) async -> RemoteSignerConnectDTO? {
+        guard requireCore() else { return nil }
+        do {
+            let result = try await client.connectRemoteSigner(input: input)
+            await refreshAuth()
+            await refreshAll()
+            return result
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func startNostrConnect() async -> NostrConnectStartDTO? {
+        guard requireCore() else { return nil }
+        do {
+            return try await client.startNostrConnect()
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func pollNostrConnect(id: String) async -> NostrConnectPollDTO? {
+        guard requireCore() else { return nil }
+        do {
+            let result = try await client.pollNostrConnect(id: id)
+            if result.status == "connected" {
+                await refreshAuth()
+                await refreshAll()
+            }
+            return result
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func cancelNostrConnect(id: String) async {
+        guard requireCore() else { return }
+        do {
+            try await client.cancelNostrConnect(id: id)
+        } catch {
+            handle(error)
+        }
+    }
+
+    public func restoreRemoteSigner(session: String) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.restoreRemoteSigner(session: session)
+            await refreshAuth()
+            await refreshAll()
+            return authenticated
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
     @discardableResult
     public func logout() async -> Bool {
         guard requireCore() else { return false }

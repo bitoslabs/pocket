@@ -13,11 +13,16 @@ class AppSessionViewModel : ViewModel() {
     var ready by mutableStateOf(false)
         private set
 
+    /** Bumped on logout so a fresh AuthViewModel re-reads the cleared vault. */
+    var authEpoch by mutableStateOf(0)
+        private set
+
     fun markReady() {
         ready = true
     }
 
     fun reset() {
         ready = false
+        authEpoch += 1
     }
 }

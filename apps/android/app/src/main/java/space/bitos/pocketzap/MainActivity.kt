@@ -50,6 +50,9 @@ private fun PocketZapGate(session: AppSessionViewModel = viewModel()) {
     if (session.ready) {
         PocketZapRoot(onLoggedOut = session::reset)
     } else {
-        AuthScreen(onDone = session::markReady)
+        AuthScreen(
+            onDone = session::markReady,
+            viewModelKey = "auth-${session.authEpoch}",
+        )
     }
 }

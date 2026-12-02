@@ -13,6 +13,7 @@ import space.bitos.pocketzap.core.rustbridge.CategorySpending
 import space.bitos.pocketzap.core.rustbridge.CategoryTrend
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
+import space.bitos.pocketzap.core.rustbridge.JournalEntry
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.Transaction
@@ -24,6 +25,7 @@ data class DashboardUiState(
     val snapshot: DashboardSnapshot? = null,
     val assets: List<InvestmentAsset> = emptyList(),
     val recentTransactions: List<Transaction> = emptyList(),
+    val recentJournal: JournalEntry? = null,
     val budgetAlerts: List<BudgetProgress> = emptyList(),
     val budgets: List<Budget> = emptyList(),
     val spending: List<CategorySpending> = emptyList(),
@@ -59,6 +61,7 @@ class DashboardViewModel : ViewModel() {
                 val snapshot = repository.dashboardSnapshot(startMs, endMs)
                 val assets = repository.assets()
                 val recent = repository.transactions(limit = 6)
+                val recentJournal = repository.journal(limit = 1).firstOrNull()
                 val alerts = repository.budgetAlerts()
                 val budgets = repository.budgets()
                 val spending = repository.spendingByCategory(30)
@@ -73,6 +76,7 @@ class DashboardViewModel : ViewModel() {
                     snapshot = snapshot,
                     assets = assets,
                     recentTransactions = recent,
+                    recentJournal = recentJournal,
                     budgetAlerts = alerts,
                     budgets = budgets,
                     spending = spending,

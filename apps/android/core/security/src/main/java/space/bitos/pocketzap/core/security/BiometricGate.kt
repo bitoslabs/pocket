@@ -40,10 +40,15 @@ class BiometricGate private constructor(
         subtitle: String,
         onSuccess: () -> Unit,
         onFailure: (String) -> Unit = {},
+        allowFallback: Boolean = true,
     ) {
         val host = activity
         if (host == null || availability() != Availability.READY) {
-            onSuccess()
+            if (allowFallback) {
+                onSuccess()
+            } else {
+                onFailure("Device authentication is unavailable. Use your secret key instead.")
+            }
             return
         }
         val executor = ContextCompat.getMainExecutor(host)
@@ -79,9 +84,11 @@ class BiometricGate private constructor(
         try {
             prompt.authenticate(info)
         } catch (t: Throwable) {
-            // Devices with partial biometric implementations fall back to the
-            // unauthenticated path rather than trapping the user.
-            onSuccess()
+            if (allowFallback) {
+                onSuccess()
+            } else {
+                onFailure("Device authentication could not start. Use your secret key instead.")
+            }
         }
     }
 

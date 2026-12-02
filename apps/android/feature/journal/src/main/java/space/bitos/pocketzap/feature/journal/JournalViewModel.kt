@@ -12,6 +12,7 @@ import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 data class JournalUiState(
     val loading: Boolean = true,
     val coreAvailable: Boolean = true,
+    val authenticated: Boolean = false,
     val error: String? = null,
     val message: String? = null,
     val entries: List<JournalEntry> = emptyList(),
@@ -36,10 +37,14 @@ class JournalViewModel : ViewModel() {
             try {
                 val entries = repository.journal()
                 val tags = repository.journalTags()
+                val authenticated = runCatching {
+                    repository.authInfo().authenticated
+                }.getOrDefault(false)
                 state = state.copy(
                     loading = false,
                     error = null,
                     coreAvailable = repository.isCoreAvailable,
+                    authenticated = authenticated,
                     entries = entries,
                     tags = tags,
                 )

@@ -26,6 +26,17 @@ public protocol SecretKeyVault: Sendable {
     func loadNsec() throws -> String?
     func wipeNsec() throws
     var hasStoredNsec: Bool { get }
+
+    func saveRemoteSession(_ session: String) throws
+    func loadRemoteSession() throws -> String?
+    func wipeRemoteSession() throws
+    var hasStoredRemoteSession: Bool { get }
+}
+
+public extension SecretKeyVault {
+    var hasStoredRemoteSession: Bool {
+        (try? loadRemoteSession())?.isEmpty == false
+    }
 }
 
 // MARK: - Keychain implementation
@@ -40,7 +51,9 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
         self.account = account
     }
 
-    private var baseQuery: [String: Any] {
+    private var remoteAccount: String { "\(account).nip46" }
+
+    private func baseQuery(for account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
@@ -53,10 +66,35 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
     }
 
     public func saveNsec(_ nsec: String) throws {
-        guard let data = nsec.data(using: .utf8) else { throw SecretVaultError.invalidData }
-        SecItemDelete(baseQuery as CFDictionary)
+        try save(nsec, account: account)
+    }
 
-        var attributes = baseQuery
+    public func loadNsec() throws -> String? {
+        try load(account: account)
+    }
+
+    public func wipeNsec() throws {
+        try wipe(account: account)
+    }
+
+    public func saveRemoteSession(_ session: String) throws {
+        try save(session, account: remoteAccount)
+    }
+
+    public func loadRemoteSession() throws -> String? {
+        try load(account: remoteAccount)
+    }
+
+    public func wipeRemoteSession() throws {
+        try wipe(account: remoteAccount)
+    }
+
+    private func save(_ value: String, account: String) throws {
+        guard let data = value.data(using: .utf8) else { throw SecretVaultError.invalidData }
+        let query = baseQuery(for: account)
+        SecItemDelete(query as CFDictionary)
+
+        var attributes = query
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         attributes[kSecAttrSynchronizable as String] = kCFBooleanFalse
@@ -65,8 +103,8 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
         guard status == errSecSuccess else { throw SecretVaultError.keychain(status) }
     }
 
-    public func loadNsec() throws -> String? {
-        var query = baseQuery
+    private func load(account: String) throws -> String? {
+        var query = baseQuery(for: account)
         query[kSecReturnData as String] = kCFBooleanTrue
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -80,8 +118,8 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
         return secret
     }
 
-    public func wipeNsec() throws {
-        let status = SecItemDelete(baseQuery as CFDictionary)
+    private func wipe(account: String) throws {
+        let status = SecItemDelete(baseQuery(for: account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw SecretVaultError.keychain(status)
         }
@@ -93,6 +131,7 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
 public final class InMemorySecretKeyVault: SecretKeyVault, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: String?
+    private var storedRemote: String?
 
     public init(nsec: String? = nil) {
         self.stored = nsec
@@ -121,6 +160,24 @@ public final class InMemorySecretKeyVault: SecretKeyVault, @unchecked Sendable {
         stored = nil
         lock.unlock()
     }
+
+    public func saveRemoteSession(_ session: String) throws {
+        lock.lock()
+        storedRemote = session
+        lock.unlock()
+    }
+
+    public func loadRemoteSession() throws -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedRemote
+    }
+
+    public func wipeRemoteSession() throws {
+        lock.lock()
+        storedRemote = nil
+        lock.unlock()
+    }
 }
 
 // MARK: - Biometrics
@@ -132,7 +189,22 @@ public struct BiometricGate: Sendable {
     public var isAvailable: Bool {
         let context = LAContext()
         var error: NSError?
-        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+    }
+
+    /// User-facing label that reflects biometrics when enrolled, otherwise the
+    /// device passcode fallback.
+    public var unlockLabel: String {
+        let context = LAContext()
+        var error: NSError?
+        let available = context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+        guard available else { return "Unlock unavailable" }
+        switch context.biometryType {
+        case .faceID: return "Unlock with Face ID"
+        case .touchID: return "Unlock with Touch ID"
+        case .opticID: return "Unlock with Optic ID"
+        default: return "Unlock with device passcode"
+        }
     }
 
     public var biometryLabel: String {
@@ -151,12 +223,12 @@ public struct BiometricGate: Sendable {
         let context = LAContext()
         context.localizedFallbackTitle = "Use passcode"
         var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return false
         }
         do {
             return try await context.evaluatePolicy(
-                .deviceOwnerAuthenticationWithBiometrics,
+                .deviceOwnerAuthentication,
                 localizedReason: reason
             )
         } catch {

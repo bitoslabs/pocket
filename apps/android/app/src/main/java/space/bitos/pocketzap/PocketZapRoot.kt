@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -80,6 +81,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     var quickAddType by remember { mutableStateOf<String?>(null) }
     var budgetQuickAdd by remember { mutableStateOf(false) }
     var journalQuickAdd by remember { mutableStateOf(false) }
+    var journalInitialMood by remember { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
 
     LaunchedEffect(currentRoute) {
@@ -111,7 +113,10 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                     }
                     when (target) {
                         "budgets" -> budgetQuickAdd = true
-                        "journal" -> journalQuickAdd = true
+                        "journal" -> {
+                            journalInitialMood = ""
+                            journalQuickAdd = true
+                        }
                         else -> quickAdd = true
                     }
                     selectedTab = target
@@ -134,12 +139,13 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
         NavHost(
             navController = navController,
             startDestination = "dashboard",
-            modifier = Modifier.padding(padding),
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding),
         ) {
             composable("dashboard") {
                 DashboardScreen(
                     onNavigate = { route ->
-                        if (route == "journal") journalQuickAdd = true
                         navController.navigate(route) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
@@ -153,6 +159,18 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         quickAdd = true
                         selectedTab = "ledger"
                         navController.navigate("ledger") {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onNewJournal = { mood ->
+                        journalInitialMood = mood
+                        journalQuickAdd = true
+                        selectedTab = "journal"
+                        navController.navigate("journal") {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
                             }
@@ -175,7 +193,11 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
             composable("journal") {
                 JournalScreen(
                     openCreate = journalQuickAdd,
-                    onConsumed = { journalQuickAdd = false },
+                    initialMood = journalInitialMood,
+                    onConsumed = {
+                        journalQuickAdd = false
+                        journalInitialMood = ""
+                    },
                 )
             }
             composable("budgets") {
@@ -270,7 +292,7 @@ private fun BottomBarItem(
         targetValue = if (!selected && pressed) PzColors.surface2 else Color.Transparent,
         label = "bottomBarItemPressFill",
     )
-    val tint = if (selected) PzColors.accent else PzColors.muted
+    val tint = if (selected) PzColors.accent else PzColors.text2
 
     Column(
         modifier = modifier
@@ -282,16 +304,26 @@ private fun BottomBarItem(
                 indication = LocalIndication.current,
                 onClick = onClick,
             )
-            .padding(vertical = 7.dp),
+            .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(
-            imageVector = destination.icon,
-            contentDescription = destination.label,
-            tint = tint,
-            modifier = Modifier.size(20.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(width = 44.dp, height = 30.dp)
+                .clip(CircleShape)
+                .background(
+                    if (selected) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = destination.label,
+                tint = tint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
         Text(
             text = destination.label,
             style = MaterialTheme.typography.labelSmall,

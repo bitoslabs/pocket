@@ -59,13 +59,11 @@ public struct JournalView: View {
 
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: PocketZapSpacing.sm) {
                 Text("Journal")
                     .font(.largeTitle.bold())
                     .foregroundStyle(PocketZapColors.text)
-                Text("Private notes, encrypted when synced")
-                    .font(.caption)
-                    .foregroundStyle(PocketZapColors.muted)
+                privacyPill
             }
             Spacer()
             Button {
@@ -81,6 +79,20 @@ public struct JournalView: View {
             .buttonStyle(.plain)
         }
         .padding(PocketZapSpacing.base)
+    }
+
+    private var privacyPill: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "eye.slash")
+                .font(.system(size: 10, weight: .bold))
+            Text(model.authenticated ? "Private" : "Local")
+                .font(.caption2.bold())
+        }
+        .foregroundStyle(PocketZapColors.accent)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(PocketZapColors.accent.opacity(0.12))
+        .clipShape(Capsule())
     }
 
     @ViewBuilder

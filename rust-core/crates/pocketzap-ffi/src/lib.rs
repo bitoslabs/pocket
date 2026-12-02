@@ -21,8 +21,9 @@ use pocketzap_domain::{
 };
 use pocketzap_nostr::{
     build_signed_sync_event, decrypt_sync_envelope, fetch_btc_rate, now_ms, now_secs,
-    parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme, NostrSigner, PriceError,
-    PriceQuote, RelayPool, RelayStatus, DEFAULT_RELAYS,
+    parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme, EventSigner, NostrSigner,
+    NostrConnectPending, PriceError, PriceQuote, RelayPool, RelayStatus, RemoteSigner,
+    SignerBackend, DEFAULT_RELAYS,
 };
 use pocketzap_storage::{
     InMemoryStoreRepository, SqliteStoreRepository, StorageError, StoreRepository, StoredRecord,
@@ -190,13 +191,22 @@ pub struct JournalFilter {
     pub limit: Option<usize>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConnect {
+    pub pubkey: String,
+    pub npub: String,
+    pub session: String,
+}
+
 /// Root shared engine handle instantiated once per native app process.
 pub struct PocketZapCore {
     store: Arc<dyn StoreRepository>,
     sync: SyncEngine,
     owner: RwLock<OwnerScope>,
     relays: RwLock<Vec<String>>,
-    signer: RwLock<Option<NostrSigner>>,
+    signer: RwLock<Option<SignerBackend>>,
+    pending_nip46: RwLock<Option<(String, NostrConnectPending)>>,
     rates: RwLock<BTreeMap<String, PriceQuote>>,
     last_synced_at: RwLock<i64>,
 }
@@ -238,6 +248,7 @@ impl PocketZapCore {
             owner: RwLock::new(OwnerScope::Guest),
             relays: RwLock::new(relays),
             signer: RwLock::new(None),
+            pending_nip46: RwLock::new(None),
             rates: RwLock::new(rates),
             last_synced_at: RwLock::new(last_synced_at),
         })
@@ -331,6 +342,9 @@ impl PocketZapCore {
     // ---- Auth / crypto -----------------------------------------------------
 
     pub fn generate_account(&self, at_ms: i64) -> Result<AccountInfo, ContractError> {
+        if let Ok(mut pending) = self.pending_nip46.write() {
+            *pending = None;
+        }
         let signer = NostrSigner::generate();
         let info = signer.generated_account_info();
         let owner = info.pubkey.clone();
@@ -339,7 +353,7 @@ impl PocketZapCore {
                 .signer
                 .write()
                 .map_err(|_| ContractError::Internal("signer write lock".into()))?;
-            *guard = Some(signer);
+            *guard = Some(SignerBackend::Local(signer));
         }
         self.set_active_owner(&owner, false, at_ms)?;
         Ok(info)
@@ -351,6 +365,9 @@ impl PocketZapCore {
         claim_guest: bool,
         at_ms: i64,
     ) -> Result<AccountInfo, ContractError> {
+        if let Ok(mut pending) = self.pending_nip46.write() {
+            *pending = None;
+        }
         let signer = NostrSigner::from_secret(secret)?;
         let info = signer.account_info();
         let owner = info.pubkey.clone();
@@ -359,10 +376,144 @@ impl PocketZapCore {
                 .signer
                 .write()
                 .map_err(|_| ContractError::Internal("signer write lock".into()))?;
-            *guard = Some(signer);
+            *guard = Some(SignerBackend::Local(signer));
         }
         self.set_active_owner(&owner, claim_guest, at_ms)?;
         Ok(info)
+    }
+
+    /// Connect a NIP-46 remote signer from a `bunker://` URL or NIP-05 address.
+    /// The returned session contains only a disposable client key and signer
+    /// metadata; native apps persist it in Keychain/Keystore.
+    pub fn connect_remote_signer(
+        &self,
+        input: &str,
+        claim_guest: bool,
+        at_ms: i64,
+    ) -> Result<RemoteConnect, ContractError> {
+        let remote = RemoteSigner::connect_bunker(input)?;
+        let info = remote.account_info();
+        let session = remote.session_json()?;
+        let owner = info.pubkey.clone();
+        if let Ok(mut pending) = self.pending_nip46.write() {
+            *pending = None;
+        }
+        {
+            let mut guard = self
+                .signer
+                .write()
+                .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+            *guard = Some(SignerBackend::Remote(remote));
+        }
+        self.set_active_owner(&owner, claim_guest, at_ms)?;
+        Ok(RemoteConnect {
+            pubkey: info.pubkey,
+            npub: info.npub,
+            session,
+        })
+    }
+
+    /// Restore a previously connected NIP-46 session without a network round
+    /// trip. Signing requests still require the signer app to be online.
+    pub fn restore_remote_signer(
+        &self,
+        session: &str,
+        claim_guest: bool,
+        at_ms: i64,
+    ) -> Result<AccountInfo, ContractError> {
+        let remote = RemoteSigner::from_session_json(session)?;
+        let info = remote.account_info();
+        let owner = info.pubkey.clone();
+        if let Ok(mut pending) = self.pending_nip46.write() {
+            *pending = None;
+        }
+        {
+            let mut guard = self
+                .signer
+                .write()
+                .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+            *guard = Some(SignerBackend::Remote(remote));
+        }
+        self.set_active_owner(&owner, claim_guest, at_ms)?;
+        Ok(info)
+    }
+
+    pub fn start_nostr_connect(&self) -> Result<Value, ContractError> {
+        let relays = self.relays()?;
+        let (pending, uri) = NostrConnectPending::start(relays)?;
+        let id = format!("qr-{}", now_ms());
+        let mut guard = self
+            .pending_nip46
+            .write()
+            .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
+        *guard = Some((id.clone(), pending));
+        Ok(json!({ "id": id, "uri": uri }))
+    }
+
+    pub fn poll_nostr_connect(&self, id: &str, at_ms: i64) -> Result<Value, ContractError> {
+        let (pending_id, pending) = {
+            let mut guard = self
+                .pending_nip46
+                .write()
+                .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
+            match guard.take() {
+                Some((stored_id, pending)) => (stored_id, pending),
+                None => {
+                    return Ok(json!({ "status": "missing" }));
+                }
+            }
+        };
+        if pending_id != id {
+            let mut guard = self
+                .pending_nip46
+                .write()
+                .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
+            *guard = Some((pending_id, pending));
+            return Ok(json!({ "status": "missing" }));
+        }
+        if pending.is_expired() {
+            return Ok(json!({ "status": "expired" }));
+        }
+        match pending.poll_once()? {
+            Some(remote) => {
+                let info = remote.account_info();
+                let session = remote.session_json()?;
+                let owner = info.pubkey.clone();
+                {
+                    let mut guard = self
+                        .signer
+                        .write()
+                        .map_err(|_| ContractError::Internal("signer write lock".into()))?;
+                    *guard = Some(SignerBackend::Remote(remote));
+                }
+                self.set_active_owner(&owner, true, at_ms)?;
+                Ok(json!({
+                    "status": "connected",
+                    "pubkey": info.pubkey,
+                    "npub": info.npub,
+                    "session": session,
+                }))
+            }
+            None => {
+                let mut guard = self
+                    .pending_nip46
+                    .write()
+                    .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
+                *guard = Some((pending_id, pending));
+                Ok(json!({ "status": "pending" }))
+            }
+        }
+    }
+
+    pub fn cancel_nostr_connect(&self, id: &str) -> Result<(), ContractError> {
+        let mut guard = self
+            .pending_nip46
+            .write()
+            .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
+        if guard.as_ref().map(|(stored_id, _)| stored_id == id).unwrap_or(false) {
+            *guard = None;
+        }
+        Ok(())
     }
 
     pub fn logout(&self, at_ms: i64) -> Result<(), ContractError> {
@@ -372,6 +523,9 @@ impl PocketZapCore {
                 .write()
                 .map_err(|_| ContractError::Internal("signer write lock".into()))?;
             *guard = None;
+        }
+        if let Ok(mut pending) = self.pending_nip46.write() {
+            *pending = None;
         }
         self.set_active_owner(GUEST_OWNER, false, at_ms)?;
         Ok(())
@@ -1567,6 +1721,32 @@ impl PocketZapCore {
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
                 serde_json::to_value(self.import_account(secret, claim, at_ms)?)?
+            }
+            "auth.nip46.connect" => {
+                let input = require_str(&params, "input")?;
+                let claim = params
+                    .get("claimGuest")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                serde_json::to_value(self.connect_remote_signer(input, claim, at_ms)?)?
+            }
+            "auth.nip46.restore" => {
+                let session = require_str(&params, "session")?;
+                let claim = params
+                    .get("claimGuest")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                serde_json::to_value(self.restore_remote_signer(session, claim, at_ms)?)?
+            }
+            "auth.nip46.start" => self.start_nostr_connect()?,
+            "auth.nip46.poll" => {
+                let id = require_str(&params, "id")?;
+                self.poll_nostr_connect(id, at_ms)?
+            }
+            "auth.nip46.cancel" => {
+                let id = require_str(&params, "id")?;
+                self.cancel_nostr_connect(id)?;
+                Value::Null
             }
             "auth.logout" => {
                 self.logout(at_ms)?;

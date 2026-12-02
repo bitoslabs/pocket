@@ -592,6 +592,24 @@ public struct RecurringStatsDTO: Codable, Sendable, Hashable {
 
 // MARK: - Auth, sync, price, relays
 
+public struct RemoteSignerConnectDTO: Codable, Sendable, Hashable {
+    public var pubkey: String?
+    public var npub: String?
+    public var session: String?
+}
+
+public struct NostrConnectStartDTO: Codable, Sendable, Hashable {
+    public var id: String?
+    public var uri: String?
+}
+
+public struct NostrConnectPollDTO: Codable, Sendable, Hashable {
+    public var status: String?
+    public var pubkey: String?
+    public var npub: String?
+    public var session: String?
+}
+
 public struct AuthInfoDTO: Codable, Sendable, Hashable {
     public var owner: String?
     public var authenticated: Bool?

@@ -46,6 +46,34 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         return callWrite("auth.import", params, AuthCredentials.serializer())
     }
 
+    suspend fun connectRemoteSigner(input: String, claimGuest: Boolean = true): RemoteSignerConnect {
+        val params = buildJsonObject {
+            put("input", input)
+            put("claimGuest", claimGuest)
+        }
+        return callWrite("auth.nip46.connect", params, RemoteSignerConnect.serializer())
+    }
+
+    suspend fun startNostrConnect(): NostrConnectStart =
+        callWrite("auth.nip46.start", JsonObject(emptyMap()), NostrConnectStart.serializer())
+
+    suspend fun pollNostrConnect(id: String): NostrConnectPoll {
+        val params = buildJsonObject { put("id", id) }
+        return callWrite("auth.nip46.poll", params, NostrConnectPoll.serializer())
+    }
+
+    suspend fun cancelNostrConnect(id: String) {
+        unitCall("auth.nip46.cancel", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun restoreRemoteSigner(session: String, claimGuest: Boolean = true): AuthCredentials {
+        val params = buildJsonObject {
+            put("session", session)
+            put("claimGuest", claimGuest)
+        }
+        return callWrite("auth.nip46.restore", params, AuthCredentials.serializer())
+    }
+
     suspend fun logout() {
         unitCall("auth.logout", JsonObject(emptyMap()))
     }

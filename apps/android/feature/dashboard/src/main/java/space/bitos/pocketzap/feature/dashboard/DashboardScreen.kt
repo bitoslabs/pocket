@@ -1,5 +1,6 @@
 package space.bitos.pocketzap.feature.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -8,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,7 +68,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +82,8 @@ import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.CategorySpending
 import space.bitos.pocketzap.core.rustbridge.CategoryTrend
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
+import space.bitos.pocketzap.core.rustbridge.JournalEntry
+import space.bitos.pocketzap.core.rustbridge.JournalMoods
 import space.bitos.pocketzap.core.rustbridge.PeriodTotals
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
@@ -101,6 +110,9 @@ import space.bitos.pocketzap.core.ui.budgetHealthLabel
 import space.bitos.pocketzap.core.ui.formatAmount
 import space.bitos.pocketzap.core.ui.formatDate
 import space.bitos.pocketzap.core.ui.formatDateTime
+import space.bitos.pocketzap.core.ui.formatJournalDate
+import space.bitos.pocketzap.core.ui.journalMoodEmoji
+import space.bitos.pocketzap.core.ui.journalMoodLabel
 import space.bitos.pocketzap.core.ui.txTypeColor
 import space.bitos.pocketzap.core.ui.txTypeLabel
 import java.text.SimpleDateFormat
@@ -112,6 +124,7 @@ import java.util.Locale
 fun DashboardScreen(
     onNavigate: (String) -> Unit = {},
     onNewTransaction: (String) -> Unit = {},
+    onNewJournal: (String) -> Unit = {},
     viewModel: DashboardViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -139,7 +152,7 @@ fun DashboardScreen(
             bottom = if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xxl.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(
-            if (compact) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp,
+            if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.base.dp,
         ),
     ) {
         item {
@@ -179,6 +192,14 @@ fun DashboardScreen(
             item { BalanceHero(snapshot) }
 
             item { QuickActions(onNavigate, onNewTransaction) }
+
+            item {
+                JournalCheckInCard(
+                    recent = state.recentJournal,
+                    onMood = onNewJournal,
+                    onOpenJournal = { onNavigate("journal") },
+                )
+            }
 
             item { WeeklySpendingCard(state.trend) }
 
@@ -323,75 +344,87 @@ private fun DashboardHeader(
             }
         }
 
-        IconButton(onClick = onOpenAlerts) {
-            BadgedBox(
-                badge = {
-                    if (alertCount > 0) {
-                        Badge(
-                            containerColor = PzColors.expense,
-                            contentColor = Color.White,
-                        ) {
-                            Text("$alertCount")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
+        ) {
+            IconButton(onClick = onOpenAlerts) {
+                BadgedBox(
+                    badge = {
+                        if (alertCount > 0) {
+                            Badge(
+                                containerColor = PzColors.expense,
+                                contentColor = Color.White,
+                            ) {
+                                Text("$alertCount")
+                            }
                         }
-                    }
-                },
-            ) {
-                Icon(
-                    Icons.Filled.Notifications,
-                    contentDescription = "Notifications",
-                    tint = PzColors.text2,
-                )
+                    },
+                ) {
+                    Icon(
+                        Icons.Filled.Notifications,
+                        contentDescription = "Notifications",
+                        tint = PzColors.text2,
+                    )
+                }
             }
-        }
 
-        Box {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(PzColors.accent.copy(alpha = 0.14f))
-                    .border(1.dp, PzColors.accent.copy(alpha = 0.35f), CircleShape)
-                    .clickable { menuOpen = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = PzColors.accent,
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text("Alerts") },
-                    onClick = {
-                        menuOpen = false
-                        onOpenAlerts()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Refresh") },
-                    onClick = {
-                        menuOpen = false
-                        onRefresh()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (dark) "Light mode" else "Dark mode") },
-                    onClick = {
-                        menuOpen = false
-                        themeController?.setMode(
-                            if (dark) PzThemeMode.Light else PzThemeMode.Dark,
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(PzColors.accent.copy(alpha = 0.14f))
+                            .border(1.dp, PzColors.accent.copy(alpha = 0.35f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.accent,
                         )
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Settings") },
-                    onClick = {
-                        menuOpen = false
-                        onNavigate("settings")
-                    },
-                )
+                    }
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Alerts") },
+                        onClick = {
+                            menuOpen = false
+                            onOpenAlerts()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Refresh") },
+                        onClick = {
+                            menuOpen = false
+                            onRefresh()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (dark) "Light mode" else "Dark mode") },
+                        onClick = {
+                            menuOpen = false
+                            themeController?.setMode(
+                                if (dark) PzThemeMode.Light else PzThemeMode.Dark,
+                            )
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = {
+                            menuOpen = false
+                            onNavigate("settings")
+                        },
+                    )
+                }
             }
         }
     }
@@ -612,6 +645,15 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
         }
 
         val net = snapshot.periodTotals.netCashFlow
+        val netLabel = buildString {
+            append(if (net >= 0) "+" else "-")
+            append(formatAmount(kotlin.math.abs(net), primaryUnit))
+            if (primaryUnit != null) {
+                append(' ')
+                append(primaryUnit)
+            }
+            append(" this month")
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -623,7 +665,7 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
                 modifier = Modifier.size(13.dp),
             )
             Text(
-                text = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net))} this month",
+                text = netLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.82f),
             )
@@ -700,13 +742,125 @@ private fun QuickActions(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JournalCheckInCard(
+    recent: JournalEntry?,
+    onMood: (String) -> Unit,
+    onOpenJournal: () -> Unit,
+) {
+    PzCard {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            Text(
+                "How was today?",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "Pick a mood to start a private journal entry.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+                textAlign = TextAlign.Center,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    PocketZapSpacing.sm.dp,
+                    Alignment.CenterHorizontally,
+                ),
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            ) {
+                JournalMoods.all.forEach { mood ->
+                    val label = journalMoodLabel(mood)
+                    Surface(
+                        onClick = { onMood(mood) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics { contentDescription = "New journal: $label" },
+                        shape = RoundedCornerShape(14.dp),
+                        color = PzColors.surface2,
+                        border = BorderStroke(1.dp, PzColors.borderSoft),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                journalMoodEmoji(mood),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (recent != null) {
+            PzDivider()
+            Text(
+                "LAST ENTRY",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.9.sp,
+                color = PzColors.accent,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    recent.mood?.let(::journalMoodEmoji) ?: "📝",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        recent.title.ifBlank { "Untitled entry" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        formatJournalDate(recent.createdAt) +
+                            (recent.mood?.let { " · ${journalMoodLabel(it)}" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                    Text(
+                        recent.text.ifBlank { recent.title },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.text2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            TextButton(
+                onClick = onOpenJournal,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text("Read in journal →", color = PzColors.accent)
+            }
+        }
+    }
+}
+
 @Composable
 private fun PeriodTotalsCard(totals: PeriodTotals) {
     PzCard {
         PzSectionTitle(
             title = "Cash flow",
             eyebrow = "This month",
-            subtitle = "Operating totals from the Rust ledger",
+            subtitle = "Income, spending and investing at a glance",
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -842,6 +996,7 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         ) {
             PzSectionTitle(
                 title = "Spending this month",
@@ -854,6 +1009,7 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
                 style = MaterialTheme.typography.labelSmall,
                 color = trendTint,
                 modifier = Modifier
+                    .padding(top = PocketZapSpacing.lg.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(trendTint.copy(alpha = 0.14f))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -869,7 +1025,7 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 bars.forEach { bar ->
@@ -881,8 +1037,8 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.58f)
-                                .height((84.0 * fraction).coerceAtLeast(4.0).dp)
+                                .fillMaxWidth(0.66f)
+                                .height((84.0 * fraction).coerceAtLeast(6.0).dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(PzGradients.accent),
                         )
@@ -899,13 +1055,14 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val count = trend?.transactionCount ?: 0
                 Text(
                     "Daily avg ${formatAmount(trend?.dailyAverage ?: 0.0)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
                 )
                 Text(
-                    "${trend?.transactionCount ?: 0} expenses",
+                    "$count ${if (count == 1) "expense" else "expenses"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
                 )

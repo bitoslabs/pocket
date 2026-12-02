@@ -31,6 +31,11 @@ uses the current time. All timestamps in records are Unix milliseconds except
 | `auth.info` | — | `{owner, authenticated, pubkey?, npub?}` |
 | `auth.generate` | — | `{pubkey, npub, nsec}` (show `nsec` once, store in Keychain/Keystore) |
 | `auth.import` | `{secret, claimGuest?}` | `{pubkey, npub}` |
+| `auth.nip46.connect` | `{input, claimGuest?}` | `{pubkey, npub, session}` (store `session` in Keychain/Keystore) |
+| `auth.nip46.restore` | `{session, claimGuest?}` | `{owner, authenticated, pubkey, npub}` |
+| `auth.nip46.start` | — | `{id, uri}` (`nostrconnect://` QR payload) |
+| `auth.nip46.poll` | `{id}` | `{status:"pending"\|"connected"\|"expired"\|"missing", pubkey?, npub?, session?}` |
+| `auth.nip46.cancel` | `{id}` | `null` |
 | `auth.logout` | — | `null` |
 | `auth.signEvent` | `{kind, createdAt, tags, content}` | signed Nostr event |
 | `auth.encrypt` / `auth.decrypt` | `{recipient, plaintext, scheme:"nip04"\|"nip44"}` / `{sender, ciphertext, scheme}` | ciphertext / plaintext |
@@ -114,10 +119,21 @@ uses the current time. All timestamps in records are Unix milliseconds except
   "createdAt":0, "updatedAt":0 }
 ```
 
+## NIP-46 remote signer
+
+`auth.nip46.connect` accepts a `bunker://` URL or a NIP-05 address
+(`name@domain`). It connects an ephemeral client key to the signer and returns a
+`session` JSON document. The session contains the disposable client key, signer
+pubkey, relays, and the user's public key — **never the user's nsec**. Persist
+that document in the platform secure vault and call `auth.nip46.restore` on
+launch. Signing and NIP-04/NIP-44 encryption are delegated to the remote signer
+through kind `24133` events.
+
 ## Security boundary
 
 The `nsec` returned by `auth.generate` and accepted by `auth.import` is **never**
 written to SQLite. Native apps must persist it in the platform secure vault
 (Apple Keychain, Android Keystore, Windows Credential Manager/DPAPI,
 Freedesktop Secret Service) and call `auth.import` on launch. The signer lives
-in process memory only.
+in process memory only. NIP-46 client sessions are likewise stored in the
+secure vault and never in SQLite.

@@ -1,27 +1,33 @@
 package space.bitos.pocketzap.feature.journal
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,9 +47,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.JournalEntry
@@ -53,23 +61,26 @@ import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
-import space.bitos.pocketzap.core.ui.PzDropdown
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.formatJournalDate
+import space.bitos.pocketzap.core.ui.journalMoodEmoji
+import space.bitos.pocketzap.core.ui.journalMoodLabel
 
 @Composable
 fun JournalScreen(
     openCreate: Boolean = false,
+    initialMood: String = "",
     onConsumed: () -> Unit = {},
     viewModel: JournalViewModel = viewModel(),
 ) {
     val state = viewModel.state
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<JournalEntry?>(null) }
+    var pendingMood by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<JournalEntry?>(null) }
     val visible = viewModel.visibleEntries()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -84,6 +95,7 @@ fun JournalScreen(
     LaunchedEffect(openCreate) {
         if (openCreate) {
             editing = null
+            pendingMood = initialMood
             showEditor = true
             onConsumed()
         }
@@ -108,21 +120,42 @@ fun JournalScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                    ) {
                         Text(
                             "Journal",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = PzColors.text,
                         )
-                        Text(
-                            "Private entries, local first and encrypted on sync.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PzColors.muted,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PzColors.accent.copy(alpha = 0.12f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.VisibilityOff,
+                                contentDescription = null,
+                                tint = PzColors.accent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                if (state.authenticated) "Private" else "Local",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PzColors.accent,
+                            )
+                        }
                     }
                     TextButton(onClick = {
                         editing = null
+                        pendingMood = ""
                         showEditor = true
                     }) {
                         Text("New entry", color = PzColors.accent)
@@ -189,6 +222,7 @@ fun JournalScreen(
                         entry = entry,
                         onEdit = {
                             editing = entry
+                            pendingMood = ""
                             showEditor = true
                         },
                         onDelete = { pendingDelete = entry },
@@ -201,14 +235,17 @@ fun JournalScreen(
     if (showEditor) {
         JournalEditorSheet(
             initial = editing,
+            initialMood = if (editing == null) pendingMood else "",
             onDismiss = {
                 showEditor = false
                 editing = null
+                pendingMood = ""
             },
             onSave = { entry ->
                 viewModel.saveEntry(entry)
                 showEditor = false
                 editing = null
+                pendingMood = ""
             },
         )
     }
@@ -259,7 +296,7 @@ private fun JournalEntryCard(
             }
             entry.mood?.let { mood ->
                 Text(
-                    "${moodEmoji(mood)} ${mood.replaceFirstChar { it.uppercase() }}",
+                    "${journalMoodEmoji(mood)} ${journalMoodLabel(mood)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = PzColors.zap,
                 )
@@ -291,6 +328,7 @@ private fun JournalEntryCard(
 @Composable
 private fun JournalEditorSheet(
     initial: JournalEntry?,
+    initialMood: String,
     onDismiss: () -> Unit,
     onSave: (JournalEntry) -> Unit,
 ) {
@@ -299,7 +337,9 @@ private fun JournalEditorSheet(
     var tagsText by remember(initial?.id) {
         mutableStateOf(initial?.tags?.joinToString(", ") ?: initial?.tag.orEmpty())
     }
-    var mood by remember(initial?.id) { mutableStateOf(initial?.mood ?: "") }
+    var mood by remember(initial?.id, initialMood) {
+        mutableStateOf(initial?.mood ?: initialMood)
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val canSave = title.isNotBlank() || text.isNotBlank()
 
@@ -366,6 +406,7 @@ private fun JournalEditorSheet(
                 }
             }
 
+            JournalMoodPicker(selected = mood, onSelect = { mood = it })
             PzField(title, { title = it }, "Title")
             PzField(
                 value = text,
@@ -378,15 +419,6 @@ private fun JournalEditorSheet(
                 value = tagsText,
                 onValueChange = { tagsText = it },
                 label = "Tags (comma separated)",
-            )
-            PzDropdown(
-                label = "Mood",
-                options = listOf("" to "No mood") +
-                    JournalMoods.all.map {
-                        it to "${moodEmoji(it)} ${it.replaceFirstChar { c -> c.uppercase() }}"
-                    },
-                selectedId = mood,
-                onSelect = { mood = it },
             )
             if (initial != null) {
                 Text(
@@ -420,11 +452,50 @@ private fun JournalEditorSheet(
     }
 }
 
-private fun moodEmoji(mood: String): String = when (mood) {
-    JournalMoods.GREAT -> "😄"
-    JournalMoods.GOOD -> "🙂"
-    JournalMoods.NEUTRAL -> "😐"
-    JournalMoods.STRESSED -> "😣"
-    JournalMoods.REFLECTIVE -> "🤔"
-    else -> "📝"
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JournalMoodPicker(selected: String, onSelect: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+        Text(
+            "MOOD",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.9.sp,
+            color = PzColors.accent,
+        )
+        Text(
+            "How are you feeling? Tap the same emoji again to clear it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = PzColors.muted,
+        )
+        val moods = if (selected.isNotBlank() && selected !in JournalMoods.all) {
+            JournalMoods.all + selected
+        } else {
+            JournalMoods.all
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            moods.forEach { mood ->
+                FilterChip(
+                    selected = selected == mood,
+                    onClick = { onSelect(if (selected == mood) "" else mood) },
+                    label = {
+                        Text(
+                            "${journalMoodEmoji(mood)} ${journalMoodLabel(mood)}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = PzColors.surface2,
+                        labelColor = PzColors.text2,
+                        selectedContainerColor = PzColors.accent.copy(alpha = 0.18f),
+                        selectedLabelColor = PzColors.accent,
+                    ),
+                )
+            }
+        }
+    }
 }

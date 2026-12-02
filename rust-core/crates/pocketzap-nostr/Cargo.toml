@@ -16,3 +16,4 @@ nostr.workspace = true
 tungstenite.workspace = true
 rustls.workspace = true
 ureq.workspace = true
+url.workspace = true

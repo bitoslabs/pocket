@@ -4,6 +4,57 @@ import CoreUI
 import RustBridge
 import AppSecurity
 
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+private enum CategoryFilter: String, CaseIterable, Identifiable {
+    case all, expense, income, both
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "All"
+        case .expense: return "Expense"
+        case .income: return "Income"
+        case .both: return "Both"
+        }
+    }
+}
+
+private struct CategoryEditorDraft: Identifiable {
+    let id: String
+    var name: String
+    var icon: String
+    var color: String
+    var type: CategoryType
+    let original: CategoryDTO?
+
+    init(category: CategoryDTO? = nil) {
+        id = category?.id ?? UUID().uuidString
+        name = category?.name ?? ""
+        icon = category?.icon ?? "📌"
+        color = category?.color ?? "#8C8C8C"
+        type = CategoryType(rawValue: category?.type ?? "") ?? .expense
+        original = category
+    }
+}
+
+private let categoryIcons = [
+    "🍔", "☕", "🛒", "🚗", "⛽", "🏠", "💡", "📱", "🎮", "🎬",
+    "🎵", "✈️", "🏥", "💊", "📚", "🎓", "👕", "💄", "🐶", "🎁",
+    "💼", "💰", "📈", "💻", "❤️", "🌱", "🔧", "📌", "⚡", "🏦",
+]
+
+private let categoryColors = [
+    "#FF6B6B", "#F97316", "#F59E0B", "#EAB308", "#22C55E", "#10B981",
+    "#14B8A6", "#06B6D4", "#3B82F6", "#6366F1", "#8B5CF6", "#A855F7",
+    "#EC4899", "#F43F5E", "#8C8C8C",
+]
+
 public struct SettingsView: View {
     @EnvironmentObject private var theme: PocketZapThemeStore
     @Environment(\.pocketZapCompact) private var compact
@@ -12,7 +63,9 @@ public struct SettingsView: View {
     private let vault: any SecretKeyVault
     private let biometricGate: BiometricGate
     private let onLock: () -> Void
+    private let onLoggedOut: () -> Void
 
+    @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
     @State private var importText = ""
     @State private var showingImport = false
     @State private var generatedNsec: String?
@@ -24,23 +77,28 @@ public struct SettingsView: View {
     @State private var isWorking = false
     @State private var backupText = ""
     @State private var restoreText = ""
-    @State private var newCategoryName = ""
-    @State private var newCategoryIcon = "🏷️"
-    @State private var newCategoryColor = "#8C8C8C"
-    @State private var newCategoryType = CategoryType.expense
+    @State private var categoriesQuery = ""
+    @State private var categoryFilter: CategoryFilter = .all
+    @State private var categoryDraft: CategoryEditorDraft?
     @State private var pendingCategoryDelete: CategoryDTO?
     @State private var accentDraft = ""
+    @State private var confirmLogout = false
+    @State private var confirmGenerate = false
+    @State private var backupPayload: IdentityBackupPayload?
+    @State private var securityMessage: String?
 
     public init(
         model: AppModel,
         vault: any SecretKeyVault,
         biometricGate: BiometricGate = BiometricGate(),
-        onLock: @escaping () -> Void = {}
+        onLock: @escaping () -> Void = {},
+        onLoggedOut: @escaping () -> Void = {}
     ) {
         self.model = model
         self.vault = vault
         self.biometricGate = biometricGate
         self.onLock = onLock
+        self.onLoggedOut = onLoggedOut
     }
 
     public var body: some View {
@@ -132,11 +190,38 @@ public struct SettingsView: View {
             get: { generatedNsec != nil },
             set: { if !$0 { generatedNsec = nil } }
         )) {
+            Button("Copy") {
+                if let generatedNsec { copySecret(generatedNsec) }
+            }
             Button("I saved it") {
                 generatedNsec = nil
             }
         } message: {
             Text("This secret key is shown once and is stored in the Keychain. \(generatedNsec ?? "")")
+        }
+        .confirmationDialog(
+            "Log out and remove key?",
+            isPresented: $confirmLogout,
+            titleVisibility: .visible
+        ) {
+            Button("Back up key first") { requestBackup() }
+            Button("Remove key", role: .destructive) { logout() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the signing key and nsec from this device. Your local ledger stays here, but without a backup you cannot sign in again.")
+        }
+        .sheet(item: $backupPayload) { payload in
+            IdentityBackupSheet(payload: payload) { backupPayload = nil }
+        }
+        .confirmationDialog(
+            "Replace stored key?",
+            isPresented: $confirmGenerate,
+            titleVisibility: .visible
+        ) {
+            Button("Generate new key", role: .destructive) { generateAccount() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new key overwrites the nsec stored on this device. Without a backup of the current key you will lose access to that identity.")
         }
         .confirmationDialog(
             "Delete category?",
@@ -322,6 +407,12 @@ public struct SettingsView: View {
                     TextField("nsec1…", text: $importText)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(.body, design: .monospaced))
+                        .autocorrectionDisabled()
+                    if vault.hasStoredNsec || vault.hasStoredRemoteSession {
+                        Text("This replaces the key stored on this device. Back up the current key first.")
+                            .font(.caption2)
+                            .foregroundStyle(PocketZapColors.zap)
+                    }
                     HStack {
                         Button("Import") {
                             importAccount()
@@ -343,18 +434,25 @@ public struct SettingsView: View {
                     .buttonStyle(.bordered)
 
                     Button("Generate account") {
-                        generateAccount()
+                        if vault.hasStoredNsec || vault.hasStoredRemoteSession {
+                            confirmGenerate = true
+                        } else {
+                            generateAccount()
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(isWorking)
-
-                    if model.authenticated {
-                        Button("Log out", role: .destructive) {
-                            logout()
-                        }
-                        .buttonStyle(.bordered)
-                    }
                 }
+            }
+
+            if model.authenticated || vault.hasStoredNsec || vault.hasStoredRemoteSession {
+                Button(role: .destructive) {
+                    confirmLogout = true
+                } label: {
+                    Label("Log out and remove key", systemImage: "rectangle.portrait.and.arrow.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
         }
     }
@@ -365,9 +463,11 @@ public struct SettingsView: View {
         Task {
             let didSignIn = await model.signIn(secret: secret)
             if didSignIn {
+                try? vault.wipeRemoteSession()
                 try? vault.saveNsec(secret)
                 importText = ""
                 showingImport = false
+                securityMessage = nil
             }
             isWorking = false
         }
@@ -377,8 +477,10 @@ public struct SettingsView: View {
         isWorking = true
         Task {
             if let info = await model.createAccount(), let nsec = info.nsec {
+                try? vault.wipeRemoteSession()
                 try? vault.saveNsec(nsec)
                 generatedNsec = nsec
+                securityMessage = nil
             }
             isWorking = false
         }
@@ -386,32 +488,139 @@ public struct SettingsView: View {
 
     private func logout() {
         isWorking = true
+        securityMessage = nil
         Task {
             _ = await model.logout()
-            try? vault.wipeNsec()
+            do {
+                try vault.wipeNsec()
+                try vault.wipeRemoteSession()
+            } catch {
+                securityMessage = "The signer was cleared, but the Keychain item could not be removed: \(error.localizedDescription)"
+                isWorking = false
+                return
+            }
+            backupPayload = nil
+            generatedNsec = nil
+            isWorking = false
+            onLoggedOut()
+        }
+    }
+
+    private func requestBackup() {
+        guard vault.hasStoredNsec else {
+            securityMessage = "No stored key found on this device."
+            return
+        }
+        guard biometricGate.isAvailable else {
+            securityMessage = "Set a device passcode to back up your key."
+            return
+        }
+        isWorking = true
+        securityMessage = nil
+        Task {
+            let allowed = await biometricGate.authenticate(
+                reason: "Authenticate to back up your PocketZap secret key"
+            )
+            guard allowed else {
+                securityMessage = "Authentication failed. The key was not revealed."
+                isWorking = false
+                return
+            }
+            do {
+                if let nsec = try vault.loadNsec(), !nsec.isEmpty {
+                    backupPayload = IdentityBackupPayload(nsec: nsec, npub: model.npub ?? model.owner)
+                } else {
+                    securityMessage = "No stored key found on this device."
+                }
+            } catch {
+                securityMessage = error.localizedDescription
+            }
             isWorking = false
         }
+    }
+
+    private func copySecret(_ value: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = value
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        #endif
     }
 
     // MARK: - Security
 
     private var securityCard: some View {
         SettingsCard(title: "Security") {
-            HStack {
-                Label(biometricGate.isAvailable ? biometricGate.biometryLabel : "Biometrics unavailable", systemImage: biometricGate.isAvailable ? "faceid" : "lock.slash")
-                    .foregroundStyle(PocketZapColors.text2)
-                Spacer()
-                PocketZapBadge(vault.hasStoredNsec ? "Key stored" : "No key", tint: vault.hasStoredNsec ? PocketZapColors.income : PocketZapColors.muted)
+            Toggle(isOn: $requireUnlock) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Require unlock")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(requireUnlock
+                         ? "Face ID, Touch ID or device passcode is required at launch."
+                         : "PocketZap opens directly while the device is unlocked.")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
             }
-            Text("The signing key lives in the Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, service `space.bitos.pocketzap`) and is gated by Face ID / Touch ID before use.")
+            .tint(theme.accent)
+            .disabled(!vault.hasStoredNsec && !vault.hasStoredRemoteSession)
+
+            HStack {
+                Label(
+                    biometricGate.isAvailable ? "Device authentication ready" : "Device authentication unavailable",
+                    systemImage: biometricGate.isAvailable ? "faceid" : "lock.slash"
+                )
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.text2)
+                Spacer()
+                PocketZapBadge(
+                    vault.hasStoredRemoteSession ? "Remote signer" : (vault.hasStoredNsec ? "Key stored" : "No key"),
+                    tint: (vault.hasStoredNsec || vault.hasStoredRemoteSession) ? PocketZapColors.income : PocketZapColors.muted
+                )
+            }
+
+            Text(vault.hasStoredRemoteSession
+                 ? "This identity is managed by a NIP-46 remote signer. PocketZap never has the nsec; it only receives signatures. Back up the key inside your signer app."
+                 : "Your nsec is stored in the iOS Keychain and never leaves this device. PocketZap checks Face ID, Touch ID or your passcode before loading the signing key.")
                 .font(.caption)
                 .foregroundStyle(PocketZapColors.muted)
+
             Button {
-                onLock()
+                requestBackup()
             } label: {
-                Label("Lock now", systemImage: "lock")
+                Label("Back up secret key", systemImage: "key.viewfinder")
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+            .disabled(!vault.hasStoredNsec || vault.hasStoredRemoteSession || !biometricGate.isAvailable || isWorking)
+
+            if !vault.hasStoredNsec && !vault.hasStoredRemoteSession {
+                Text("Import or generate a key to enable app unlock and key backup.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
+            } else if !biometricGate.isAvailable {
+                Text("Set a device passcode to enable key backup.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.zap)
+            }
+
+            if requireUnlock {
+                Button {
+                    onLock()
+                } label: {
+                    Label("Lock now", systemImage: "lock")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            if let securityMessage {
+                Text(securityMessage)
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.expense)
+            }
         }
     }
 
@@ -627,73 +836,211 @@ public struct SettingsView: View {
 
     private var categoriesCard: some View {
         SettingsCard(title: "Categories") {
-            Text("Built-in categories are read-only. Custom categories sync with your account.")
-                .font(.caption)
-                .foregroundStyle(PocketZapColors.muted)
-            ForEach(model.categories.sorted { $0.name < $1.name }) { category in
-                HStack(spacing: PocketZapSpacing.sm) {
-                    Text(category.icon)
-                    Text(category.name)
-                        .foregroundStyle(PocketZapColors.text)
-                    Text(category.type.uppercased())
-                        .font(.caption2)
-                        .foregroundStyle(PocketZapColors.muted)
-                    Spacer()
-                    if category.isCustom {
-                        Button(role: .destructive) {
-                            pendingCategoryDelete = category
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.borderless)
-                    } else {
-                        Text("built-in")
-                            .font(.caption2)
+            HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
+                Text("Built-in categories are read-only. Custom categories sync with your account.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+                Spacer(minLength: 8)
+                Button {
+                    categoryDraft = CategoryEditorDraft()
+                } label: {
+                    Label("Add", systemImage: "plus")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!model.authenticated)
+            }
+
+            HStack(spacing: PocketZapSpacing.sm) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+                TextField("Search categories", text: $categoriesQuery)
+                    .textFieldStyle(.plain)
+                    .font(.subheadline)
+                if !categoriesQuery.isEmpty {
+                    Button {
+                        categoriesQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(PocketZapColors.muted)
                     }
+                    .buttonStyle(.plain)
                 }
             }
-            Divider()
-            HStack(spacing: PocketZapSpacing.sm) {
-                TextField("🏷️", text: $newCategoryIcon)
-                    .frame(width: 44)
-                TextField("Name", text: $newCategoryName)
-                Picker("Type", selection: $newCategoryType) {
-                    ForEach(CategoryType.allCases) { type in
-                        Text(type.title).tag(type)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(PocketZapColors.surface2)
+            .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous)
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+            )
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PocketZapSpacing.sm) {
+                    ForEach(CategoryFilter.allCases) { filter in
+                        Button {
+                            categoryFilter = filter
+                        } label: {
+                            Text(filter.title)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
+                                .foregroundStyle(
+                                    categoryFilter == filter ? Color.white : PocketZapColors.text2
+                                )
+                                .background(
+                                    categoryFilter == filter ? theme.accent : PocketZapColors.surface2
+                                )
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        categoryFilter == filter
+                                            ? Color.clear
+                                            : PocketZapColors.borderSoft,
+                                        lineWidth: 1
+                                    )
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                .labelsHidden()
-                .frame(width: 110)
-                TextField("#8C8C8C", text: $newCategoryColor)
-                    .frame(width: 96)
-                Button("Add") {
-                    let trimmed = newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let entry = CategoryDTO(
-                        name: trimmed,
-                        icon: newCategoryIcon,
-                        color: newCategoryColor,
-                        type: newCategoryType.rawValue,
-                        isCustom: true
-                    )
-                    Task {
-                        if await model.saveCategory(entry) {
-                            newCategoryName = ""
+            }
+
+            let usage = categoryUsage
+            let visible = filteredCategories
+            if visible.isEmpty {
+                VStack(spacing: 4) {
+                    Text("No categories match")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text("Try another word or filter.")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+            } else {
+                ForEach([CategoryFilter.expense, .income, .both]) { group in
+                    let items = visible.filter { $0.type == group.rawValue }
+                    if !items.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(group.title.uppercased())
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(PocketZapColors.muted)
+                                Spacer()
+                                Text("\(items.count)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(PocketZapColors.text2)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(PocketZapColors.surface2)
+                                    .clipShape(Capsule())
+                            }
+                            .padding(.horizontal, 4)
+                            .padding(.top, 4)
+
+                            VStack(spacing: 0) {
+                                ForEach(items) { category in
+                                    categoryRow(category, uses: usage[category.id] ?? 0)
+                                    if category.id != items.last?.id {
+                                        rowDivider
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                .buttonStyle(.bordered)
-                .disabled(
-                    newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        || !model.authenticated
-                )
             }
+
             if !model.authenticated {
                 Text("Sign in to create custom categories.")
                     .font(.caption)
                     .foregroundStyle(PocketZapColors.muted)
             }
         }
+        .sheet(item: $categoryDraft) { draft in
+            CategoryEditorSheet(model: model, draft: draft) {
+                categoryDraft = nil
+            }
+        }
+    }
+
+    private var categoryUsage: [String: Int] {
+        Dictionary(grouping: model.transactions, by: { $0.category ?? "" })
+            .mapValues(\.count)
+    }
+
+    private var filteredCategories: [CategoryDTO] {
+        let query = categoriesQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return model.categories
+            .filter { categoryFilter == .all || $0.type == categoryFilter.rawValue }
+            .filter { query.isEmpty || $0.name.lowercased().contains(query) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    @ViewBuilder
+    private func categoryRow(_ category: CategoryDTO, uses: Int) -> some View {
+        let iconView = Text(category.icon)
+            .font(.system(size: 19))
+            .frame(width: 38, height: 38)
+            .background((Color(hex: category.color) ?? PocketZapColors.muted).opacity(0.14))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        let copyView = VStack(alignment: .leading, spacing: 2) {
+            Text(category.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PocketZapColors.text)
+            Text(categoryMeta(category, uses: uses))
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
+                .lineLimit(1)
+        }
+
+        HStack(spacing: 8) {
+            if category.isCustom {
+                Button {
+                    categoryDraft = CategoryEditorDraft(category: category)
+                } label: {
+                    HStack(spacing: 12) {
+                        iconView
+                        copyView
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button(role: .destructive) {
+                    pendingCategoryDelete = category
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+            } else {
+                HStack(spacing: 12) {
+                    iconView
+                    copyView
+                    Spacer(minLength: 8)
+                    Text("Built-in")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+            }
+        }
+        .padding(.vertical, 7)
+    }
+
+    private func categoryMeta(_ category: CategoryDTO, uses: Int) -> String {
+        let type = CategoryType(rawValue: category.type)?.title ?? category.type.capitalized
+        let usage = uses == 1 ? "1 transaction" : "\(uses) transactions"
+        return category.isCustom
+            ? "\(type) · Custom · \(usage)"
+            : "\(type) · \(usage)"
     }
 
     // MARK: - Encrypted backup
@@ -1003,6 +1350,198 @@ public struct SettingsView: View {
     }
 }
 
+private struct CategoryEditorSheet: View {
+    let model: AppModel
+    let draft: CategoryEditorDraft
+    let onClose: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var icon: String
+    @State private var color: String
+    @State private var type: CategoryType
+    @State private var isSaving = false
+
+    init(model: AppModel, draft: CategoryEditorDraft, onClose: @escaping () -> Void) {
+        self.model = model
+        self.draft = draft
+        self.onClose = onClose
+        _name = State(initialValue: draft.name)
+        _icon = State(initialValue: draft.icon)
+        _color = State(initialValue: draft.color)
+        _type = State(initialValue: draft.type)
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && model.authenticated
+            && !isSaving
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Text(icon)
+                            .font(.system(size: 24))
+                            .frame(width: 46, height: 46)
+                            .background(
+                                (Color(hex: color) ?? PocketZapColors.muted).opacity(0.14)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name.isEmpty ? "Category name" : name)
+                                .font(.headline)
+                                .foregroundStyle(PocketZapColors.text)
+                            Text("\(type.title) · Preview")
+                                .font(.caption)
+                                .foregroundStyle(PocketZapColors.muted)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Name") {
+                    TextField("e.g. Coffee", text: $name)
+                }
+
+                Section("Type") {
+                    Picker("Type", selection: $type) {
+                        ForEach(CategoryType.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Icon") {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 40), spacing: 8)],
+                        spacing: 8
+                    ) {
+                        ForEach(categoryIcons, id: \.self) { emoji in
+                            Button {
+                                icon = emoji
+                            } label: {
+                                Text(emoji)
+                                    .font(.system(size: 20))
+                                    .frame(maxWidth: .infinity, minHeight: 40)
+                                    .background(
+                                        icon == emoji
+                                            ? PocketZapColors.accent.opacity(0.16)
+                                            : PocketZapColors.surface2
+                                    )
+                                    .clipShape(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .strokeBorder(
+                                                icon == emoji
+                                                    ? PocketZapColors.accent
+                                                    : PocketZapColors.borderSoft,
+                                                lineWidth: 1
+                                            )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Section("Color") {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 36), spacing: 12)],
+                        spacing: 12
+                    ) {
+                        ForEach(categoryColors, id: \.self) { hex in
+                            Button {
+                                color = hex
+                            } label: {
+                                Circle()
+                                    .fill(Color(hex: hex) ?? PocketZapColors.muted)
+                                    .frame(width: 30, height: 30)
+                                    .overlay(
+                                        Circle().strokeBorder(
+                                            Color.primary,
+                                            lineWidth: color == hex ? 2 : 0
+                                        )
+                                    )
+                                    .overlay(
+                                        Image(systemName: "checkmark")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(.white)
+                                            .opacity(color == hex ? 1 : 0)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if !model.authenticated {
+                    Section {
+                        Text("Sign in to create custom categories.")
+                            .font(.caption)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                }
+            }
+            .navigationTitle(draft.original == nil ? "New category" : "Edit category")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving…" : "Save") { save() }
+                        .disabled(!canSave)
+                }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let entry: CategoryDTO
+        if let original = draft.original {
+            entry = CategoryDTO(
+                id: original.id,
+                owner: original.owner,
+                name: trimmed,
+                icon: icon,
+                color: color,
+                type: type.rawValue,
+                isCustom: true,
+                createdAt: original.createdAt,
+                updatedAt: original.updatedAt
+            )
+        } else {
+            entry = CategoryDTO(
+                name: trimmed,
+                icon: icon,
+                color: color,
+                type: type.rawValue,
+                isCustom: true
+            )
+        }
+        isSaving = true
+        Task {
+            let saved = await model.saveCategory(entry)
+            isSaving = false
+            if saved {
+                onClose()
+                dismiss()
+            }
+        }
+    }
+}
+
 private struct SettingsCard<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
@@ -1022,5 +1561,104 @@ private struct SettingsCard<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .pocketZapCard(padding: compact ? 14 : 18)
+    }
+}
+
+
+private struct IdentityBackupPayload: Identifiable {
+    let id = UUID()
+    let nsec: String
+    let npub: String
+}
+
+private struct IdentityBackupSheet: View {
+    let payload: IdentityBackupPayload
+    let onDone: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var revealed = false
+
+    private var document: String {
+        """
+        {
+          "app": "PocketZap",
+          "type": "nostr-identity-backup",
+          "npub": "\(payload.npub)",
+          "nsec": "\(payload.nsec)"
+        }
+        """
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PocketZapSpacing.base) {
+                    Text("Anyone with this key controls your identity. Store the backup offline and never share it.")
+                        .font(.subheadline)
+                        .foregroundStyle(PocketZapColors.zap)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Secret key")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.muted)
+                        Text(revealed ? payload.nsec : "••••••••••••••••••••••••")
+                            .font(.system(.body, design: .monospaced))
+                            .foregroundStyle(PocketZapColors.text)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(PocketZapColors.surface2)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        Button {
+                            revealed.toggle()
+                        } label: {
+                            Label(revealed ? "Hide" : "Reveal", systemImage: revealed ? "eye.slash" : "eye")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            copyToClipboard(payload.nsec)
+                        } label: {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
+
+                        ShareLink(item: document) {
+                            Label("Share backup", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    Text("The shared backup is a JSON document containing your npub and nsec. Delete it from messaging apps and cloud storage when you are done.")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                .padding(PocketZapSpacing.base)
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .background(PocketZapColors.bg)
+            .navigationTitle("Secret key backup")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        dismiss()
+                        onDone()
+                    }
+                }
+            }
+        }
+    }
+
+    private func copyToClipboard(_ value: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = value
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        #endif
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -169,7 +170,10 @@ fun PzStatTile(
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
         PzIconChip(icon = icon, tint = tint, size = 32)
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
@@ -205,6 +209,7 @@ fun PzQuickAction(
             .background(tint.copy(alpha = 0.12f))
             .border(1.dp, tint.copy(alpha = 0.30f), shape)
             .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(
                 vertical = if (LocalPocketZapCompact.current) 10.dp else 12.dp,
                 horizontal = PocketZapSpacing.sm.dp,
@@ -242,6 +247,7 @@ fun PzSectionTitle(
                 letterSpacing = 0.9.sp,
                 color = PzColors.accent,
             )
+            Spacer(Modifier.height(3.dp))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -256,6 +262,7 @@ fun PzSectionTitle(
                     color = PzColors.text,
                 )
                 if (subtitle != null) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
@@ -409,6 +416,7 @@ fun PzField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     enabled: Boolean = true,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -420,6 +428,7 @@ fun PzField(
         enabled = enabled,
         keyboardOptions = keyboardOptions,
         visualTransformation = visualTransformation,
+        trailingIcon = trailingIcon,
         textStyle = MaterialTheme.typography.bodyMedium,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = PzColors.text,

@@ -101,10 +101,13 @@ class ModalManager {
      * @param {string|Node|Array<Node>} options.content - Modal body content
      * @param {Array} [options.actions] - Footer action buttons
      * @param {Function} [options.onClose] - Close callback
+     * @param {string} [options.variant] - Extra modal style hook (`modal--<variant>`)
      */
-    open({ title, content, actions = [], onClose = null }) {
+    open({ title, content, actions = [], onClose = null, variant = '' }) {
         // Save current focus
         this._previousFocus = document.activeElement;
+
+        this._modal.className = variant ? `modal modal--${variant}` : 'modal';
 
         // Set title
         this._titleEl.textContent = title;

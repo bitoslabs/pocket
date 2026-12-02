@@ -3,10 +3,14 @@
 //! WebSocket relay pool, and the BTC ⇄ fiat price service.
 
 pub mod crypto;
+pub mod nip46;
 pub mod price;
 pub mod relay;
 
-pub use crypto::{now_ms, now_secs, AccountInfo, CryptoError, EncryptionScheme, NostrSigner};
+pub use crypto::{
+    now_ms, now_secs, AccountInfo, CryptoError, EncryptionScheme, EventSigner, NostrSigner,
+};
+pub use nip46::{NostrConnectPending, RemoteSigner, RemoteSignerSession};
 pub use price::{fetch_btc_rate, fetch_btc_usd, fetch_usd_fx, PriceError, PriceQuote};
 pub use relay::{RelayError, RelayPool, RelayPublishResult, RelayStatus};
 
@@ -68,11 +72,117 @@ pub fn build_app_data_event(
     }
 }
 
+/// Signer backend used by the shared engine. Local keys sign in-process; the
+/// NIP-46 backend delegates every operation to the user's remote signer.
+pub enum SignerBackend {
+    Local(NostrSigner),
+    Remote(RemoteSigner),
+}
+
+impl SignerBackend {
+    pub fn account_info(&self) -> AccountInfo {
+        match self {
+            Self::Local(signer) => signer.account_info(),
+            Self::Remote(signer) => signer.account_info(),
+        }
+    }
+
+    pub fn remote_session(&self) -> Option<RemoteSignerSession> {
+        match self {
+            Self::Local(_) => None,
+            Self::Remote(signer) => Some(signer.session()),
+        }
+    }
+
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::Remote(_))
+    }
+}
+
+impl EventSigner for SignerBackend {
+    fn public_key_hex(&self) -> String {
+        match self {
+            Self::Local(signer) => signer.public_key_hex(),
+            Self::Remote(signer) => signer.public_key_hex(),
+        }
+    }
+
+    fn npub(&self) -> String {
+        match self {
+            Self::Local(signer) => signer.npub(),
+            Self::Remote(signer) => signer.npub(),
+        }
+    }
+
+    fn sign_event(
+        &self,
+        kind: u16,
+        created_at: i64,
+        tags: Vec<Vec<String>>,
+        content: String,
+    ) -> Result<nostr::event::Event, CryptoError> {
+        match self {
+            Self::Local(signer) => signer.sign_event(kind, created_at, tags, content),
+            Self::Remote(signer) => signer.sign_event(kind, created_at, tags, content),
+        }
+    }
+
+    fn encrypt(
+        &self,
+        recipient_hex: &str,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        match self {
+            Self::Local(signer) => signer.encrypt(recipient_hex, plaintext, scheme),
+            Self::Remote(signer) => signer.encrypt(recipient_hex, plaintext, scheme),
+        }
+    }
+
+    fn decrypt(
+        &self,
+        sender_hex: &str,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        match self {
+            Self::Local(signer) => signer.decrypt(sender_hex, ciphertext, scheme),
+            Self::Remote(signer) => signer.decrypt(sender_hex, ciphertext, scheme),
+        }
+    }
+
+    fn encrypt_to_self(
+        &self,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        match self {
+            Self::Local(signer) => signer.encrypt_to_self(plaintext, scheme),
+            Self::Remote(signer) => signer.encrypt_to_self(plaintext, scheme),
+        }
+    }
+
+    fn decrypt_from_self(
+        &self,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        match self {
+            Self::Local(signer) => signer.decrypt_from_self(ciphertext, scheme),
+            Self::Remote(signer) => signer.decrypt_from_self(ciphertext, scheme),
+        }
+    }
+
+    fn account_info(&self) -> AccountInfo {
+        SignerBackend::account_info(self)
+    }
+}
+
 /// Build, encrypt-to-self, and sign the canonical NIP-78 replaceable event for
 /// an outbox entry. Returns the signed event JSON ready for `["EVENT", ...]`.
-pub fn build_signed_sync_event(
+pub fn build_signed_sync_event<S: EventSigner + ?Sized>(
     entry: &OutboxEntry,
-    signer: &NostrSigner,
+    signer: &S,
     now_secs: i64,
 ) -> Result<String, CryptoError> {
     let envelope = build_sync_envelope(entry);
@@ -89,8 +199,8 @@ pub fn build_signed_sync_event(
 }
 
 /// Decrypt a remote NIP-78 event's content into a `SyncEnvelope`.
-pub fn decrypt_sync_envelope(
-    signer: &NostrSigner,
+pub fn decrypt_sync_envelope<S: EventSigner + ?Sized>(
+    signer: &S,
     content: &str,
     scheme: EncryptionScheme,
 ) -> Result<SyncEnvelope, CryptoError> {

@@ -53,6 +53,82 @@ pub enum EncryptionScheme {
     Nip44,
 }
 
+
+/// Common signing/encryption interface implemented by local keys and NIP-46
+/// remote signers. Keeping this in one trait lets sync, journal, and backup
+/// code use either backend without duplicating logic.
+pub trait EventSigner {
+    fn public_key_hex(&self) -> String;
+    fn npub(&self) -> String;
+    fn sign_event(
+        &self,
+        kind: u16,
+        created_at: i64,
+        tags: Vec<Vec<String>>,
+        content: String,
+    ) -> Result<Event, CryptoError>;
+    fn encrypt(
+        &self,
+        recipient_hex: &str,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError>;
+    fn decrypt(
+        &self,
+        sender_hex: &str,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError>;
+    fn encrypt_to_self(
+        &self,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        self.encrypt(&self.public_key_hex(), plaintext, scheme)
+    }
+    fn decrypt_from_self(
+        &self,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        self.decrypt(&self.public_key_hex(), ciphertext, scheme)
+    }
+    fn account_info(&self) -> AccountInfo;
+
+    fn sign_event_json(&self, template: &serde_json::Value) -> Result<String, CryptoError> {
+        let kind = template
+            .get("kind")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(30078) as u16;
+        let created_at = template
+            .get("created_at")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or_else(now_secs);
+        let content = template
+            .get("content")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let tags = template
+            .get("tags")
+            .and_then(serde_json::Value::as_array)
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|row| row.as_array())
+                    .map(|row| {
+                        row.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect::<Vec<String>>()
+                    })
+                    .filter(|row| !row.is_empty())
+                    .collect::<Vec<Vec<String>>>()
+            })
+            .unwrap_or_default();
+        let event = self.sign_event(kind, created_at, tags, content)?;
+        Ok(event.as_json())
+    }
+}
+
 /// In-process Nostr identity. Never written to SQLite; callers persist the
 /// secret in Keychain / Keystore / Credential Manager / Secret Service.
 pub struct NostrSigner {
@@ -224,6 +300,65 @@ impl NostrSigner {
 
         let event = self.sign_event(kind, created_at, tags, content)?;
         Ok(event.as_json())
+    }
+}
+
+
+impl EventSigner for NostrSigner {
+    fn public_key_hex(&self) -> String {
+        NostrSigner::public_key_hex(self)
+    }
+
+    fn npub(&self) -> String {
+        NostrSigner::npub(self)
+    }
+
+    fn sign_event(
+        &self,
+        kind: u16,
+        created_at: i64,
+        tags: Vec<Vec<String>>,
+        content: String,
+    ) -> Result<Event, CryptoError> {
+        NostrSigner::sign_event(self, kind, created_at, tags, content)
+    }
+
+    fn encrypt(
+        &self,
+        recipient_hex: &str,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        NostrSigner::encrypt(self, recipient_hex, plaintext, scheme)
+    }
+
+    fn decrypt(
+        &self,
+        sender_hex: &str,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        NostrSigner::decrypt(self, sender_hex, ciphertext, scheme)
+    }
+
+    fn encrypt_to_self(
+        &self,
+        plaintext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        NostrSigner::encrypt_to_self(self, plaintext, scheme)
+    }
+
+    fn decrypt_from_self(
+        &self,
+        ciphertext: &str,
+        scheme: EncryptionScheme,
+    ) -> Result<String, CryptoError> {
+        NostrSigner::decrypt_from_self(self, ciphertext, scheme)
+    }
+
+    fn account_info(&self) -> AccountInfo {
+        NostrSigner::account_info(self)
     }
 }
 

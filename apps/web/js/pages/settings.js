@@ -62,11 +62,29 @@ function shortLn(address = '') {
   return address.length > 26 ? address.slice(0, 14) + '…' + address.slice(-8) : address;
 }
 
+const CATEGORY_ICONS = [
+  '🍔', '☕', '🛒', '🚗', '⛽', '🏠', '💡', '📱', '🎮', '🎬',
+  '🎵', '✈️', '🏥', '💊', '📚', '🎓', '👕', '💄', '🐶', '🎁',
+  '💼', '💰', '📈', '💻', '❤️', '🌱', '🔧', '📌', '⚡', '🏦',
+];
+
+const CATEGORY_COLORS = [
+  '#FF6B6B', '#F97316', '#F59E0B', '#EAB308', '#22C55E', '#10B981',
+  '#14B8A6', '#06B6D4', '#3B82F6', '#6366F1', '#8B5CF6', '#A855F7',
+  '#EC4899', '#F43F5E', '#8C8C8C',
+];
+
 export class ProfilePage extends Component {
   constructor(options) {
     super(options);
     /** Active drill-down sub-page: null | 'categories' | 'accounts' | 'assets'. */
     this._sub = null;
+    this._catFilter = 'all';
+    this._catQuery = '';
+  }
+
+  afterRender() {
+    if (this._sub === 'categories') this._applyCategoryFilter();
   }
 
   mounted() {
@@ -440,7 +458,7 @@ export class ProfilePage extends Component {
     return '';
   }
 
-  _subHeader(title, addAction, addLabel) {
+  _subHeader(title, addAction, addLabel, subtitle = '') {
     return div(
       { class: 'sub-head' },
       button(
@@ -452,9 +470,21 @@ export class ProfilePage extends Component {
         },
         this._ic('chevL')
       ),
-      h2({ class: 'sub-title' }, title),
+      div(
+        { class: 'sub-head-copy' },
+        h2({ class: 'sub-title' }, title),
+        subtitle ? p({ class: 'sub-subtitle' }, subtitle) : null
+      ),
       addAction
-        ? button({ class: 'btn btn-primary btn-sm', 'data-action': addAction }, addLabel)
+        ? button(
+            {
+              type: 'button',
+              class: 'btn btn-primary btn-sm sub-add',
+              'data-action': addAction,
+            },
+            span({ class: 'ic', innerHTML: Icons.plus }),
+            addLabel
+          )
         : null
     );
   }
@@ -470,16 +500,98 @@ export class ProfilePage extends Component {
 
   _subCategories() {
     const cats = categoryService.getCategories();
+    const custom = cats.filter((cat) => cat.isCustom).length;
+    const usage = {};
+    (store.get('transactions') || []).forEach((tx) => {
+      if (tx.category) usage[tx.category] = (usage[tx.category] || 0) + 1;
+    });
+
+    const byName = (a2, b2) => a2.name.localeCompare(b2.name);
+    const group = (type, label) => {
+      const items = cats.filter((cat) => cat.type === type).sort(byName);
+      if (!items.length) return null;
+      return div(
+        { class: 'cat-group', 'data-cat-group': type },
+        div(
+          { class: 'cat-group-head' },
+          span(label),
+          span({ class: 'cat-group-count' }, `${items.length}`)
+        ),
+        div(
+          { class: 'card cat-list' },
+          items.map((cat) => this._categoryRow(cat, usage[cat.id] || 0))
+        )
+      );
+    };
+
+    const filters = [
+      ['all', t('profile.allTypes')],
+      ['expense', t('tx.expense')],
+      ['income', t('tx.income')],
+      ['both', t('profile.categoryBoth')],
+    ];
+
     const frag = document.createDocumentFragment();
     van.add(
       frag,
-      this._subHeader(t('profile.categories'), 'add-category', t('profile.addCategory')),
-      div(
-        { class: 'card', style: 'padding:6px 16px' },
-        cats.length
-          ? cats.map((cat) => this._categoryRow(cat))
-          : this._subEmpty('tag', t('profile.noCategories'), t('profile.noCategoriesSub'))
-      )
+      this._subHeader(
+        t('profile.categories'),
+        'add-category',
+        t('profile.addCategory'),
+        t('profile.categorySummary', { n: cats.length, custom })
+      ),
+      cats.length
+        ? div(
+            { class: 'cat-tools' },
+            label(
+              { class: 'cat-search' },
+              span({ class: 'ic', innerHTML: Icons.search }),
+              input({
+                type: 'search',
+                id: 'catSearch',
+                placeholder: t('profile.searchCategories'),
+                autocomplete: 'off',
+                value: this._catQuery,
+              }),
+              button({
+                type: 'button',
+                class: 'cat-search-clear',
+                'data-action': 'clear-cat-search',
+                'aria-label': t('header.clearSearch'),
+                innerHTML: Icons.x,
+                style: this._catQuery ? '' : 'display:none',
+              })
+            ),
+            div(
+              { class: 'chips cat-filter', role: 'tablist' },
+              filters.map(([value, label]) =>
+                button(
+                  {
+                    type: 'button',
+                    class: `chip ${this._catFilter === value ? 'on' : ''}`.trim(),
+                    'data-action': 'cat-filter',
+                    'data-filter': value,
+                    role: 'tab',
+                    'aria-selected': String(this._catFilter === value),
+                  },
+                  label
+                )
+              )
+            )
+          )
+        : null,
+      cats.length
+        ? [
+            group('expense', t('tx.expense')),
+            group('income', t('tx.income')),
+            group('both', t('profile.categoryBoth')),
+            div(
+              { class: 'cat-no-results', role: 'status' },
+              p(t('profile.noCategoryResults')),
+              span(t('profile.noCategoryResultsSub'))
+            ),
+          ]
+        : this._subEmpty('tag', t('profile.noCategories'), t('profile.noCategoriesSub'))
     );
     return frag;
   }
@@ -837,7 +949,7 @@ export class ProfilePage extends Component {
     );
   }
 
-  _categoryRow(cat) {
+  _categoryRow(cat, uses = 0) {
     const typeLabel =
       cat.type === 'income'
         ? t('tx.income')
@@ -845,46 +957,250 @@ export class ProfilePage extends Component {
         ? t('profile.categoryBoth')
         : t('tx.expense');
     const meta = categoryMeta(cat.id);
+    const metaBits = [typeLabel];
+    if (cat.isCustom) metaBits.push(t('profile.customBadge'));
+    if (uses > 0) {
+      metaBits.push(
+        t(uses === 1 ? 'profile.categoryUsage' : 'profile.categoryUsagePlural', { n: uses })
+      );
+    }
+
+    const icon = span({
+      class: 'cat-emoji',
+      style: `background:${meta.color}1F;color:${meta.color}`,
+      innerHTML: categoryIconHtml(meta),
+    });
+    const copy = span(
+      { class: 'cat-row-copy' },
+      b({ class: 'cat-row-name' }, cat.name),
+      span({ class: 'cat-row-meta' }, metaBits.join(' · '))
+    );
+    const main = cat.isCustom
+      ? button(
+          {
+            type: 'button',
+            class: 'cat-row-main',
+            'data-action': 'edit-category',
+            'data-id': cat.id,
+          },
+          icon,
+          copy,
+          span({ class: 'cat-row-chev', innerHTML: Icons.chevR })
+        )
+      : div({ class: 'cat-row-main cat-row-main-static' }, icon, copy);
+
     return div(
-      { class: 'set-row', style: 'cursor:default' },
-      span(
-        { class: 'set-ic', style: `background:${meta.color}1F` },
-        span({ class: 'ic', style: `color:${meta.color}`, innerHTML: categoryIconHtml(meta) })
-      ),
-      span({ style: 'flex:1' }, b(cat.name), span(typeLabel)),
+      {
+        class: 'cat-row',
+        'data-cat-type': cat.type,
+        'data-name': cat.name.toLowerCase(),
+      },
+      main,
       cat.isCustom
-        ? this._rowActions('category', cat.id)
-        : span({ class: 'badge badge-neutral' }, t('profile.defaultBadge'))
+        ? button(
+            {
+              type: 'button',
+              class: 'btn-icon btn-ghost cat-row-del',
+              'data-action': 'delete-category',
+              'data-id': cat.id,
+              'aria-label': t('profile.deleteCategory'),
+            },
+            this._ic('trash')
+          )
+        : span({ class: 'badge badge-neutral cat-row-badge' }, t('profile.defaultBadge'))
     );
   }
 
-  _openCategoryForm(cat = null) {
-    const nameEl = input({ type: 'text', id: 'catName', maxlength: '40', value: cat?.name || '' });
-    const typeEl = select(
-      { id: 'catType', class: 'input' },
-      option({ value: 'expense', selected: (cat?.type || 'expense') === 'expense' }, t('tx.expense')),
-      option({ value: 'income', selected: cat?.type === 'income' }, t('tx.income')),
-      option({ value: 'both', selected: cat?.type === 'both' }, t('profile.categoryBoth'))
-    );
-    const iconEl = input({
-      type: 'text',
-      id: 'catIcon',
-      maxlength: '2',
-      placeholder: '📌',
-      value: cat?.icon || '',
+  _applyCategoryFilter() {
+    if (this._sub !== 'categories') return;
+    const query = (this._catQuery || '').trim().toLowerCase();
+    const filter = this._catFilter || 'all';
+    let visible = 0;
+    let total = 0;
+
+    this.$$('.cat-group').forEach((groupEl) => {
+      const type = groupEl.dataset.catGroup;
+      const matchesType = filter === 'all' || type === filter;
+      let groupVisible = 0;
+      groupEl.querySelectorAll('.cat-row').forEach((row) => {
+        total++;
+        const matchesQuery = !query || (row.dataset.name || '').includes(query);
+        const show = matchesType && matchesQuery;
+        row.hidden = !show;
+        if (show) groupVisible++;
+      });
+      groupEl.hidden = groupVisible === 0;
+      visible += groupVisible;
     });
-    const colorEl = input({ type: 'color', id: 'catColor', value: cat?.color || '#8C8C8C' });
+
+    const empty = this.$('.cat-no-results');
+    if (empty) empty.hidden = visible !== 0 || total === 0;
+    const clear = this.$('.cat-search-clear');
+    if (clear) clear.style.display = this._catQuery ? '' : 'none';
+  }
+
+  _openCategoryForm(cat = null) {
+    let type = cat?.type || 'expense';
+    let icon = cat?.icon || '📌';
+    let color = cat?.color || '#8C8C8C';
+
+    const iconChoices = CATEGORY_ICONS.includes(icon) ? CATEGORY_ICONS : [icon, ...CATEGORY_ICONS];
+    const colorChoices = CATEGORY_COLORS.some((c) => c.toLowerCase() === color.toLowerCase())
+      ? CATEGORY_COLORS
+      : [color, ...CATEGORY_COLORS];
+
+    const previewIcon = span({ class: 'cat-emoji cat-preview-emoji' });
+    const previewName = b({ class: 'cat-preview-name' });
+    const previewMeta = span({ class: 'cat-preview-meta' });
+    const preview = div(
+      { class: 'cat-preview' },
+      previewIcon,
+      div({ class: 'cat-preview-copy' }, previewName, previewMeta)
+    );
+
+    const nameEl = input({
+      type: 'text',
+      id: 'catName',
+      class: 'input',
+      maxlength: '40',
+      placeholder: t('profile.categoryNamePlaceholder'),
+      autocomplete: 'off',
+      value: cat?.name || '',
+    });
+
+    const typeEl = div(
+      { class: 'seg seg-3 cat-type', role: 'radiogroup', 'aria-label': t('profile.categoryType') },
+      [
+        ['expense', t('tx.expense')],
+        ['income', t('tx.income')],
+        ['both', t('profile.categoryBoth')],
+      ].map(([value, label]) =>
+        button(
+          {
+            type: 'button',
+            class: type === value ? 'on' : '',
+            'data-cat-type': value,
+            role: 'radio',
+            'aria-checked': String(type === value),
+          },
+          label
+        )
+      )
+    );
+
+    const iconEl = div(
+      { class: 'icon-grid', role: 'radiogroup', 'aria-label': t('profile.categoryIcon') },
+      iconChoices.map((emoji) =>
+        button(
+          {
+            type: 'button',
+            class: `icon-opt ${emoji === icon ? 'on' : ''}`.trim(),
+            'data-cat-icon': emoji,
+            role: 'radio',
+            'aria-checked': String(emoji === icon),
+          },
+          emoji
+        )
+      )
+    );
+
+    const colorEl = div(
+      {
+        class: 'swatches cat-color-grid',
+        role: 'radiogroup',
+        'aria-label': t('profile.categoryColor'),
+      },
+      colorChoices.map((hex) =>
+        button(
+          {
+            type: 'button',
+            class: `swatch ${hex.toLowerCase() === color.toLowerCase() ? 'on' : ''}`.trim(),
+            'data-cat-color': hex,
+            style: `background:${hex}`,
+            title: hex,
+            'aria-label': hex,
+            role: 'radio',
+            'aria-checked': String(hex.toLowerCase() === color.toLowerCase()),
+          }
+        )
+      )
+    );
+
+    const syncPreview = () => {
+      const typeLabel =
+        type === 'income'
+          ? t('tx.income')
+          : type === 'both'
+          ? t('profile.categoryBoth')
+          : t('tx.expense');
+      previewIcon.textContent = icon;
+      previewIcon.style.background = `${color}1F`;
+      previewIcon.style.color = color;
+      previewName.textContent = nameEl.value.trim() || t('profile.categoryName');
+      previewMeta.textContent = `${typeLabel} · ${t('profile.categoryPreview')}`;
+    };
+
+    nameEl.addEventListener('input', syncPreview);
+    typeEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat-type]');
+      if (!btn) return;
+      type = btn.dataset.catType;
+      typeEl.querySelectorAll('[data-cat-type]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+      syncPreview();
+    });
+    iconEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat-icon]');
+      if (!btn) return;
+      icon = btn.dataset.catIcon;
+      iconEl.querySelectorAll('[data-cat-icon]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+      syncPreview();
+    });
+    colorEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat-color]');
+      if (!btn) return;
+      color = btn.dataset.catColor;
+      colorEl.querySelectorAll('[data-cat-color]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+      syncPreview();
+    });
+    syncPreview();
 
     const content = div(
+      { class: 'cat-form' },
+      preview,
       label({ class: 'fld' }, t('profile.categoryName'), nameEl),
-      label({ class: 'fld' }, t('profile.categoryType'), typeEl),
-      label({ class: 'fld' }, t('profile.categoryIcon'), iconEl),
-      label({ class: 'fld' }, t('profile.categoryColor'), colorEl)
+      div(
+        { class: 'cat-field' },
+        span({ class: 'cat-field-label' }, t('profile.categoryType')),
+        typeEl
+      ),
+      div(
+        { class: 'cat-field' },
+        span({ class: 'cat-field-label' }, t('profile.categoryIcon')),
+        iconEl
+      ),
+      div(
+        { class: 'cat-field' },
+        span({ class: 'cat-field-label' }, t('profile.categoryColor')),
+        colorEl
+      )
     );
 
     modal.open({
       title: cat ? t('profile.editCategory') : t('profile.newCategory'),
       content,
+      variant: 'form',
       actions: [
         { label: t('common.cancel'), variant: 'btn-ghost', handler: () => {} },
         {
@@ -895,14 +1211,10 @@ export class ProfilePage extends Component {
             const name = nameEl.value.trim();
             if (!name) {
               toast(t('profile.categoryName'), 'error');
+              nameEl.focus();
               return false;
             }
-            const payload = {
-              name,
-              type: typeEl.value,
-              icon: iconEl.value || '📌',
-              color: colorEl.value,
-            };
+            const payload = { name, type, icon, color };
             try {
               if (cat) {
                 await categoryService.updateCategory(cat.id, payload);
@@ -919,6 +1231,11 @@ export class ProfilePage extends Component {
           },
         },
       ],
+    });
+
+    requestAnimationFrame(() => {
+      nameEl.focus();
+      if (cat) nameEl.select();
     });
   }
 
@@ -947,6 +1264,7 @@ export class ProfilePage extends Component {
     modal.open({
       title: account ? t('profile.editAccount') : t('profile.newAccount'),
       content,
+      variant: 'form',
       actions: [
         { label: t('common.cancel'), variant: 'btn-ghost', handler: () => {} },
         {
@@ -1005,6 +1323,7 @@ export class ProfilePage extends Component {
     modal.open({
       title: asset ? t('profile.editAsset') : t('profile.newAsset'),
       content,
+      variant: 'form',
       actions: [
         { label: t('common.cancel'), variant: 'btn-ghost', handler: () => {} },
         {
@@ -1120,6 +1439,22 @@ export class ProfilePage extends Component {
       } else if (action === 'sub-back') {
         this._sub = null;
         this.render();
+      } else if (action === 'cat-filter') {
+        this._catFilter = el.dataset.filter || 'all';
+        this.$$('.cat-filter [data-filter]').forEach((chip) => {
+          const on = chip.dataset.filter === this._catFilter;
+          chip.classList.toggle('on', on);
+          chip.setAttribute('aria-selected', String(on));
+        });
+        this._applyCategoryFilter();
+      } else if (action === 'clear-cat-search') {
+        this._catQuery = '';
+        const search = this.$('#catSearch');
+        if (search) {
+          search.value = '';
+          search.focus();
+        }
+        this._applyCategoryFilter();
       } else if (action === 'add-category') {
         this._openCategoryForm();
       } else if (action === 'edit-category') {
@@ -1221,11 +1556,16 @@ export class ProfilePage extends Component {
       }
     });
 
-    // Live accent preview from the native colour picker (no full re-render)
+    // Live accent preview and category search (no full re-render)
     this.addEventListener(this.container, 'input', (e) => {
-      if (!e.target || e.target.id !== 'accentPicker') return;
-      setAccent(e.target.value);
-      this._syncAppearance();
+      if (!e.target) return;
+      if (e.target.id === 'accentPicker') {
+        setAccent(e.target.value);
+        this._syncAppearance();
+      } else if (e.target.id === 'catSearch') {
+        this._catQuery = e.target.value;
+        this._applyCategoryFilter();
+      }
     });
 
     // Currency + manual rate (commit on change)

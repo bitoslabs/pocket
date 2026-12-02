@@ -1,6 +1,9 @@
 package space.bitos.pocketzap.feature.budgets
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,8 +36,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -47,10 +49,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.Budget
@@ -74,6 +80,7 @@ import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzProgressBar
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.PzSectionTitle
+import space.bitos.pocketzap.core.ui.PzShapes
 import space.bitos.pocketzap.core.ui.budgetHealthColor
 import space.bitos.pocketzap.core.ui.budgetHealthLabel
 import space.bitos.pocketzap.core.ui.formatAmount
@@ -174,27 +181,31 @@ fun BudgetsScreen(
                 item { PzBanner(message = message, isError = true) }
             }
             item {
-                TabRow(
-                    selectedTabIndex = tab,
-                    containerColor = PzColors.surface,
-                    contentColor = PzColors.accent,
-                ) {
-                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Budgets") })
-                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Recurring") })
-                }
+                BudgetTabSwitch(
+                    selectedTab = tab,
+                    onSelect = { tab = it },
+                )
             }
 
             if (state.loading) {
                 item { PzLoading() }
             } else if (tab == 0) {
+                if (state.budgets.isNotEmpty()) {
+                    item { BudgetOverview(state.progress) }
+                }
                 item { BudgetAlerts(state.alerts, viewModel::budgetName) }
                 if (state.budgets.isEmpty()) {
                     item {
                         PzCard {
                             PzEmpty(
                                 icon = Icons.Filled.Edit,
-                                title = "No budgets",
-                                subtitle = "Create a budget to unlock progress alerts.",
+                                title = "No budgets yet",
+                                subtitle = "Set a spending limit for a category and get an alert before you overspend.",
+                                actionLabel = "Create budget",
+                                onAction = {
+                                    editingBudget = null
+                                    showBudgetEditor = true
+                                },
                             )
                         }
                     }
@@ -269,6 +280,11 @@ fun BudgetsScreen(
                                 icon = Icons.Filled.PlayArrow,
                                 title = "No recurring rules",
                                 subtitle = "Add rent, salary or other repeating entries.",
+                                actionLabel = "Add rule",
+                                onAction = {
+                                    editingRecurring = null
+                                    showRecurringEditor = true
+                                },
                             )
                         } else {
                             state.recurring.forEach { rule ->
@@ -372,6 +388,121 @@ fun BudgetsScreen(
             dismissButton = {
                 TextButton(onClick = { pendingRecurringDelete = null }) { Text("Cancel") }
             },
+        )
+    }
+}
+
+@Composable
+private fun BudgetTabSwitch(selectedTab: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        BudgetTab(
+            label = "Budgets",
+            selected = selectedTab == 0,
+            modifier = Modifier.weight(1f),
+        ) { onSelect(0) }
+        BudgetTab(
+            label = "Recurring",
+            selected = selectedTab == 1,
+            modifier = Modifier.weight(1f),
+        ) { onSelect(1) }
+    }
+}
+
+@Composable
+private fun BudgetTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = PzShapes.control
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) PzColors.accent.copy(alpha = 0.16f) else PzColors.surface)
+            .border(
+                width = 1.dp,
+                color = if (selected) PzColors.accent.copy(alpha = 0.55f) else PzColors.borderSoft,
+                shape = shape,
+            )
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) PzColors.accent else PzColors.text2,
+        )
+    }
+}
+
+@Composable
+private fun BudgetOverview(progress: List<BudgetProgress>) {
+    if (progress.isEmpty()) return
+    val budgeted = progress.sumOf { it.limit }
+    val spent = progress.sumOf { it.spent }
+    val remaining = (budgeted - spent).coerceAtLeast(0.0)
+    val used = if (budgeted > 0.0) (spent / budgeted).coerceIn(0.0, 1.0) else 0.0
+    val tint = when {
+        used >= 1.0 -> PzColors.expense
+        used >= 0.8 -> PzColors.zap
+        else -> PzColors.income
+    }
+    PzCard {
+        PzSectionTitle(
+            title = "Overview",
+            subtitle = "Across ${progress.size} budget${if (progress.size == 1) "" else "s"}",
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            OverviewMetric("Budgeted", formatAmount(budgeted), PzColors.accent, Modifier.weight(1f))
+            OverviewMetric("Spent", formatAmount(spent), PzColors.expense, Modifier.weight(1f))
+            OverviewMetric("Remaining", formatAmount(remaining), tint, Modifier.weight(1f))
+        }
+        PzProgressBar(progress = used.toFloat(), color = tint)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "${(used * 100).toInt()}% used",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+            Text(
+                "of ${formatAmount(budgeted)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.text2,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewMetric(label: String, value: String, tint: Color, modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            letterSpacing = 0.7.sp,
+            color = PzColors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

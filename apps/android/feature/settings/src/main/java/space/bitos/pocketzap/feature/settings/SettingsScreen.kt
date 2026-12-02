@@ -1,6 +1,13 @@
 package space.bitos.pocketzap.feature.settings
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,47 +17,65 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.SpaceDashboard
-import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,15 +90,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
+import space.bitos.pocketzap.core.rustbridge.Category
+import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.security.BiometricGate
+import space.bitos.pocketzap.core.ui.LocalPocketZapPalette
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
 import space.bitos.pocketzap.core.ui.PzAccentPreset
 import space.bitos.pocketzap.core.ui.PzAccents
@@ -93,20 +125,70 @@ import space.bitos.pocketzap.core.ui.PzThemeMode
 import space.bitos.pocketzap.core.ui.formatAmount
 import space.bitos.pocketzap.core.ui.formatDateTime
 
+private val categoryIconChoices = listOf(
+    "🍔", "☕", "🛒", "🚗", "⛽", "🏠", "💡", "📱", "🎮", "🎬",
+    "🎵", "✈️", "🏥", "💊", "📚", "🎓", "👕", "💄", "🐶", "🎁",
+    "💼", "💰", "📈", "💻", "❤️", "🌱", "🔧", "📌", "⚡", "🏦",
+)
+
+private val categoryColorChoices = listOf(
+    "#FF6B6B", "#F97316", "#F59E0B", "#EAB308", "#22C55E", "#10B981",
+    "#14B8A6", "#06B6D4", "#3B82F6", "#6366F1", "#8B5CF6", "#A855F7",
+    "#EC4899", "#F43F5E", "#8C8C8C",
+)
+
+private val categoryFilters = listOf(
+    "all" to "All",
+    "expense" to "Expense",
+    "income" to "Income",
+    "both" to "Both",
+)
+
+private fun categoryColor(hex: String): Color =
+    runCatching { Color(android.graphics.Color.parseColor(hex)) }
+        .getOrDefault(Color(0xFF8C8C8C))
+
 private enum class SettingsPage(
     val key: String,
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
+    val lightTint: Long,
+    val darkTint: Long,
 ) {
-    Appearance("appearance", "Appearance", "Theme, accent, font and density", Icons.Filled.Palette),
-    Identity("identity", "Identity & security", "Account, keys and sign-in", Icons.Filled.Person),
-    Relays("relays", "Relays", "Nostr connections and health", Icons.Filled.Wifi),
-    Price("price", "BTC price", "Quotes and fiat conversion", Icons.Filled.AttachMoney),
-    Sync("sync", "Sync", "Nostr sync state and recovery", Icons.Filled.Sync),
-    Categories("categories", "Categories", "Income and expense labels", Icons.Filled.Category),
-    Backup("backup", "Encrypted backup", "Export and restore your data", Icons.Filled.Backup),
+    Appearance(
+        "appearance", "Appearance", "Theme, accent, font and density",
+        Icons.Filled.Palette, 0xFFAF52DEL, 0xFFBF5AF2L,
+    ),
+    Identity(
+        "identity", "Identity & security", "Account, keys and sign-in",
+        Icons.Filled.Person, 0xFF34C759L, 0xFF30D158L,
+    ),
+    Relays(
+        "relays", "Relays", "Nostr connections and health",
+        Icons.Filled.Wifi, 0xFF007AFFL, 0xFF0A84FFL,
+    ),
+    Price(
+        "price", "BTC price", "Quotes and fiat conversion",
+        Icons.Filled.AttachMoney, 0xFFFF9500L, 0xFFFF9F0AL,
+    ),
+    Sync(
+        "sync", "Sync", "Nostr sync state and recovery",
+        Icons.Filled.Sync, 0xFF30B0C7L, 0xFF40C8E0L,
+    ),
+    Categories(
+        "categories", "Categories", "Income and expense labels",
+        Icons.Filled.Category, 0xFFFF2D55L, 0xFFFF375FL,
+    ),
+    Backup(
+        "backup", "Encrypted backup", "Export and restore your data",
+        Icons.Filled.Backup, 0xFF5856D6L, 0xFF5E5CE6L,
+    ),
 }
+
+@Composable
+private fun SettingsPage.iconTint(): Color =
+    Color(if (LocalPocketZapPalette.current.dark) darkTint else lightTint)
 
 @Composable
 fun SettingsScreen(
@@ -114,13 +196,66 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val state = viewModel.state
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val gate = remember(context) { BiometricGate.from(context) }
     var pageKey by rememberSaveable { mutableStateOf<String?>(null) }
     var nsecInput by remember { mutableStateOf("") }
     var relayInput by remember { mutableStateOf("") }
     var confirmCategoryId by remember { mutableStateOf<String?>(null) }
+    var categoryQuery by rememberSaveable { mutableStateOf("") }
+    var categoryFilter by rememberSaveable { mutableStateOf("all") }
+    var categorySheetVisible by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<Category?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var backupNsec by remember { mutableStateOf<String?>(null) }
+    var backupRevealed by remember { mutableStateOf(false) }
+    var backupToSave by remember { mutableStateOf<String?>(null) }
     val page = SettingsPage.entries.firstOrNull { it.key == pageKey }
+
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val nsec = backupToSave
+        if (uri != null && !nsec.isNullOrBlank()) {
+            runCatching {
+                val document = JSONObject()
+                    .put("type", "nostr-identity-backup")
+                    .put("app", "PocketZap")
+                    .put("npub", viewModel.state.authInfo.npub.orEmpty())
+                    .put("nsec", nsec)
+                    .toString(2)
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(document)
+                } ?: error("Could not open the selected file")
+            }.onSuccess {
+                backupNsec = null
+                backupRevealed = false
+                viewModel.showMessage("Secret key backup saved")
+            }.onFailure { error ->
+                viewModel.setError(error.message ?: "Could not save the backup file")
+            }
+        }
+        backupToSave = null
+    }
+
+    val requestBackup: () -> Unit = {
+        gate.authenticate(
+            title = "Back up secret key",
+            subtitle = "Authenticate to reveal your nsec",
+            allowFallback = false,
+            onSuccess = {
+                val nsec = viewModel.storedSecret()
+                if (nsec.isNullOrBlank()) {
+                    viewModel.setError("No stored nsec found on this device")
+                } else {
+                    backupNsec = nsec
+                    backupRevealed = false
+                }
+            },
+            onFailure = viewModel::setError,
+        )
+    }
 
     BackHandler(enabled = page != null) { pageKey = null }
 
@@ -156,6 +291,9 @@ fun SettingsScreen(
                     clipboard = clipboard,
                     nsecInput = nsecInput,
                     onNsecInput = { nsecInput = it },
+                    requireUnlock = state.requireUnlock,
+                    onToggleUnlock = viewModel::setRequireUnlock,
+                    onRequestBackup = requestBackup,
                     onRequestLogout = { confirmLogout = true },
                 )
             },
@@ -172,7 +310,18 @@ fun SettingsScreen(
             categories = {
                 CategoriesSection(
                     state = state,
-                    viewModel = viewModel,
+                    query = categoryQuery,
+                    onQueryChange = { categoryQuery = it },
+                    filter = categoryFilter,
+                    onFilterChange = { categoryFilter = it },
+                    onAdd = {
+                        editingCategory = null
+                        categorySheetVisible = true
+                    },
+                    onEdit = {
+                        editingCategory = it
+                        categorySheetVisible = true
+                    },
                     onDelete = { confirmCategoryId = it },
                 )
             },
@@ -183,22 +332,113 @@ fun SettingsScreen(
     confirmLogout.takeIf { it }?.let {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
-            title = { Text("Log out?") },
+            title = { Text("Log out and remove key?") },
             text = {
-                Text(
-                    "Your local ledger stays on this device. You can sign in again with your nsec.",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+                    Text(
+                        "This removes the signing key and nsec from this device. Your local " +
+                            "ledger stays here, but without a backup you cannot sign in again.",
+                    )
+                    if (!state.remoteSessionAvailable) {
+                        TextButton(
+                            onClick = {
+                                confirmLogout = false
+                                requestBackup()
+                            },
+                        ) {
+                            Text("Back up key first", color = PzColors.accent)
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLogout = false
                     viewModel.logout()
                 }) {
-                    Text("Log out", color = PzColors.expense)
+                    Text("Remove key", color = PzColors.expense)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmLogout = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    backupNsec?.let { nsec ->
+        AlertDialog(
+            onDismissRequest = {
+                backupNsec = null
+                backupRevealed = false
+            },
+            title = { Text("Back up secret key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+                    Text(
+                        "Anyone with this key controls your identity. Store the backup offline " +
+                            "and never share it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.zap,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PzColors.surface2)
+                            .padding(12.dp),
+                    ) {
+                        Text(
+                            if (backupRevealed) nsec else "••••••••••••••••••••••••",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = PzColors.text,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { backupRevealed = !backupRevealed }) {
+                            Icon(
+                                if (backupRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (backupRevealed) "Hide" else "Reveal")
+                        }
+                        TextButton(onClick = {
+                            copySensitiveSecret(context, nsec)
+                            viewModel.showMessage("Secret key copied. Clear your clipboard when done.")
+                        }) {
+                            Text("Copy")
+                        }
+                        TextButton(onClick = {
+                            backupToSave = nsec
+                            backupLauncher.launch("pocketzap-identity-backup.json")
+                        }) {
+                            Text("Save file")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    backupNsec = null
+                    backupRevealed = false
+                }) { Text("Done") }
+            },
+        )
+    }
+
+    if (categorySheetVisible) {
+        CategoryEditorSheet(
+            initial = editingCategory,
+            onDismiss = {
+                categorySheetVisible = false
+                editingCategory = null
+            },
+            onSave = { name, icon, color, type ->
+                viewModel.saveCategory(editingCategory, name, icon, color, type)
+                categorySheetVisible = false
+                editingCategory = null
             },
         )
     }
@@ -285,6 +525,8 @@ private fun SettingsHome(
         }
 
         item {
+            val identityTint = SettingsPage.Identity.iconTint()
+            val signedIn = state.authInfo.authenticated
             PzCard {
                 Row(
                     modifier = Modifier
@@ -297,15 +539,19 @@ private fun SettingsHome(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(PzColors.accent.copy(alpha = 0.14f))
-                            .border(1.dp, PzColors.accent.copy(alpha = 0.35f), CircleShape),
+                            .background(if (signedIn) identityTint else PzColors.surface2)
+                            .border(
+                                1.dp,
+                                if (signedIn) Color.Transparent else PzColors.border,
+                                CircleShape,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             initial,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = PzColors.accent,
+                            color = if (signedIn) Color.White else PzColors.muted,
                         )
                     }
                     Spacer(Modifier.width(12.dp))
@@ -363,6 +609,7 @@ private fun SettingsHome(
             SettingsGroup("Preferences") {
                 SettingsRow(
                     icon = SettingsPage.Appearance.icon,
+                    iconTint = SettingsPage.Appearance.iconTint(),
                     title = SettingsPage.Appearance.title,
                     subtitle = themeState?.let { "Theme: ${it.mode.label} · ${it.accentHex}" }
                         ?: "Theme, accent, font and density",
@@ -371,6 +618,7 @@ private fun SettingsHome(
                 PzDivider()
                 SettingsRow(
                     icon = SettingsPage.Identity.icon,
+                    iconTint = SettingsPage.Identity.iconTint(),
                     title = SettingsPage.Identity.title,
                     subtitle = if (state.authInfo.authenticated) {
                         "Signed in · key ${if (state.storedKeyAvailable) "stored" else "not stored"}"
@@ -386,6 +634,7 @@ private fun SettingsHome(
             SettingsGroup("Network") {
                 SettingsRow(
                     icon = SettingsPage.Relays.icon,
+                    iconTint = SettingsPage.Relays.iconTint(),
                     title = SettingsPage.Relays.title,
                     subtitle = "${state.relays.size} relay${if (state.relays.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Relays) },
@@ -393,6 +642,7 @@ private fun SettingsHome(
                 PzDivider()
                 SettingsRow(
                     icon = SettingsPage.Price.icon,
+                    iconTint = SettingsPage.Price.iconTint(),
                     title = SettingsPage.Price.title,
                     subtitle = "${state.priceCurrency} · ${state.quotes.size} cached quote${if (state.quotes.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Price) },
@@ -400,6 +650,7 @@ private fun SettingsHome(
                 PzDivider()
                 SettingsRow(
                     icon = SettingsPage.Sync.icon,
+                    iconTint = SettingsPage.Sync.iconTint(),
                     title = SettingsPage.Sync.title,
                     subtitle = when {
                         state.syncStatus.pending > 0 -> "${state.syncStatus.pending} pending"
@@ -415,6 +666,7 @@ private fun SettingsHome(
             SettingsGroup("Data") {
                 SettingsRow(
                     icon = SettingsPage.Categories.icon,
+                    iconTint = SettingsPage.Categories.iconTint(),
                     title = SettingsPage.Categories.title,
                     subtitle = "${state.categories.size} labels",
                     onClick = { onOpen(SettingsPage.Categories) },
@@ -422,6 +674,7 @@ private fun SettingsHome(
                 PzDivider()
                 SettingsRow(
                     icon = SettingsPage.Backup.icon,
+                    iconTint = SettingsPage.Backup.iconTint(),
                     title = SettingsPage.Backup.title,
                     subtitle = "NIP-04 encrypted export and restore",
                     onClick = { onOpen(SettingsPage.Backup) },
@@ -539,6 +792,7 @@ private fun SettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    iconTint: Color,
     onClick: () -> Unit,
 ) {
     Row(
@@ -552,10 +806,10 @@ private fun SettingsRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(PzColors.accent.copy(alpha = 0.12f)),
+                .background(iconTint),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = PzColors.accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -895,59 +1149,167 @@ private fun IdentitySection(
     clipboard: ClipboardManager,
     nsecInput: String,
     onNsecInput: (String) -> Unit,
+    requireUnlock: Boolean,
+    onToggleUnlock: (Boolean) -> Unit,
+    onRequestBackup: () -> Unit,
     onRequestLogout: () -> Unit,
 ) {
-    PzCard {
-        PzSectionTitle(
-            title = "Identity",
-            eyebrow = "Account",
-            subtitle = "Nostr keys and sign-in state",
-        )
-        IdentityKeyRow("Owner", state.authInfo.owner, clipboard)
-        PzKeyValueRow(
-            "Authenticated",
-            if (state.authInfo.authenticated) "Yes" else "No (guest)",
-            valueColor = if (state.authInfo.authenticated) PzColors.income else PzColors.zap,
-        )
-        state.authInfo.npub?.let { IdentityKeyRow("npub", it, clipboard) }
-        state.authInfo.pubkey?.let { IdentityKeyRow("pubkey", it, clipboard) }
-        PzKeyValueRow(
-            "Stored nsec",
-            if (state.storedKeyAvailable) "Stored securely" else "Not stored",
-        )
-        Text(
-            "Public keys are shortened for readability. Tap the copy icon to copy the full value.",
-            style = MaterialTheme.typography.labelSmall,
-            color = PzColors.muted,
-        )
-
-        if (!state.authInfo.authenticated) {
-            PzField(
-                value = nsecInput,
-                onValueChange = onNsecInput,
-                label = "Import nsec",
-                visualTransformation = PasswordVisualTransformation(),
+    Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp)) {
+        PzCard {
+            PzSectionTitle(
+                title = "Identity",
+                eyebrow = "Account",
+                subtitle = "Nostr keys and sign-in state",
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
-                PzPrimaryButton(
-                    text = "Import",
-                    onClick = {
-                        viewModel.importNsec(nsecInput)
-                        onNsecInput("")
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = nsecInput.isNotBlank(),
+            PzKeyValueRow(
+                "Status",
+                if (state.authInfo.authenticated) "Signed in" else "Guest workspace",
+                valueColor = if (state.authInfo.authenticated) PzColors.income else PzColors.zap,
+            )
+            IdentityKeyRow("Owner", state.authInfo.owner, clipboard)
+            state.authInfo.npub?.let { IdentityKeyRow("npub", it, clipboard) }
+            state.authInfo.pubkey?.let { IdentityKeyRow("pubkey", it, clipboard) }
+            PzKeyValueRow(
+                "Key storage",
+                when {
+                    state.remoteSessionAvailable -> "Remote signer (NIP-46)"
+                    state.storedKeyAvailable -> "Encrypted Android Keystore"
+                    else -> "Not stored"
+                },
+                valueColor = if (state.storedKeyAvailable) PzColors.income else PzColors.muted,
+            )
+            Text(
+                "Public identifiers are shortened. Tap the copy icon to copy the full value.",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+
+            if (!state.authInfo.authenticated) {
+                PzField(
+                    value = nsecInput,
+                    onValueChange = onNsecInput,
+                    label = "Import nsec",
+                    visualTransformation = PasswordVisualTransformation(),
                 )
-                PzSecondaryButton(
-                    text = "Generate",
-                    onClick = viewModel::generateAccount,
-                    modifier = Modifier.weight(1f),
+                Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+                    PzPrimaryButton(
+                        text = "Import",
+                        onClick = {
+                            viewModel.importNsec(nsecInput)
+                            onNsecInput("")
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = nsecInput.isNotBlank(),
+                    )
+                    PzSecondaryButton(
+                        text = "Generate",
+                        onClick = viewModel::generateAccount,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        PzCard {
+            PzSectionTitle(
+                title = "App security",
+                eyebrow = "Protection",
+                subtitle = "Unlock and secret-key recovery",
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Key,
+                    contentDescription = null,
+                    tint = PzColors.accent,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Require unlock",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        if (requireUnlock) {
+                            "Face, fingerprint or device PIN is required at launch."
+                        } else {
+                            "PocketZap opens directly while the device is unlocked."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                }
+                Switch(
+                    checked = requireUnlock,
+                    onCheckedChange = onToggleUnlock,
+                    enabled = state.storedKeyAvailable,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = PzColors.accent,
+                    ),
                 )
             }
-        } else {
-            PzSecondaryButton(text = "Log out", onClick = onRequestLogout)
+            if (!state.storedKeyAvailable) {
+                Text(
+                    "Import or generate a key to enable app unlock.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+            }
+            PzSecondaryButton(
+                text = "Back up secret key",
+                onClick = onRequestBackup,
+                enabled = state.storedKeyAvailable && !state.remoteSessionAvailable,
+            )
+            Text(
+                if (state.remoteSessionAvailable) {
+                    "This key is managed by your remote signer. Back it up inside the signer app; " +
+                        "PocketZap never has the nsec."
+                } else {
+                    "The backup contains your nsec. Anyone with it controls this identity, so keep " +
+                        "it offline and never share it."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+        }
+
+        if (state.authInfo.authenticated || state.storedKeyAvailable) {
+            PzCard {
+                PzSectionTitle(
+                    title = "Sign out",
+                    eyebrow = "This device",
+                    subtitle = "Remove the signing key",
+                )
+                Text(
+                    "Logging out removes the nsec and signing key from this device. Your local " +
+                        "ledger remains, but you need your backup to sign in again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.text2,
+                )
+                PzSecondaryButton(
+                    text = "Log out and remove key",
+                    onClick = onRequestLogout,
+                )
+            }
         }
     }
+}
+
+private fun copySensitiveSecret(context: Context, value: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    val clip = ClipData.newPlainText("PocketZap nsec", value)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+    }
+    clipboard.setPrimaryClip(clip)
 }
 
 @Composable
@@ -1141,76 +1503,399 @@ private fun SyncSection(state: SettingsUiState, viewModel: SettingsViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoriesSection(
     state: SettingsUiState,
-    viewModel: SettingsViewModel,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    filter: String,
+    onFilterChange: (String) -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (Category) -> Unit,
     onDelete: (String) -> Unit,
 ) {
+    val normalizedQuery = query.trim().lowercase()
+    val visible = state.categories
+        .filter { filter == "all" || it.type == filter }
+        .filter { normalizedQuery.isEmpty() || it.name.lowercase().contains(normalizedQuery) }
+        .sortedBy { it.name.lowercase() }
+    val groups = listOf("expense", "income", "both").mapNotNull { type ->
+        val items = visible.filter { it.type == type }
+        if (items.isEmpty()) null else type to items
+    }
+
     PzCard {
         PzSectionTitle(
             title = "Categories",
             eyebrow = "Labels",
             subtitle = "Built-ins are read-only; custom labels sync",
-            actionLabel = "Refresh",
-            onAction = viewModel::refreshCategories,
+            actionLabel = "Add",
+            onAction = onAdd,
         )
-        state.categories.sortedBy { it.name }.forEach { category ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(category.icon)
+        PzField(
+            value = query,
+            onValueChange = onQueryChange,
+            label = "Search categories",
+            trailingIcon = {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = PzColors.muted,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            categoryFilters.forEach { (value, label) ->
+                FilterChip(
+                    selected = filter == value,
+                    onClick = { onFilterChange(value) },
+                    label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = PzColors.surface2,
+                        labelColor = PzColors.text2,
+                        selectedContainerColor = PzColors.accent.copy(alpha = 0.18f),
+                        selectedLabelColor = PzColors.accent,
+                    ),
+                )
+            }
+        }
+
+        if (visible.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = PocketZapSpacing.lg.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    category.name,
-                    modifier = Modifier.weight(1f),
+                    "No categories match",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = PzColors.text,
                 )
                 Text(
-                    category.type.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
+                    "Try another word or filter.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = PzColors.muted,
                 )
+            }
+        }
+
+        groups.forEach { (type, items) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = PocketZapSpacing.xs.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    type.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${items.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text2,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(PzColors.surface2)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+            items.forEach { category ->
+                CategoryRow(
+                    category = category,
+                    onEdit = { onEdit(category) },
+                    onDelete = { onDelete(category.id) },
+                )
+                if (category.id != items.last().id) PzDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryRow(
+    category: Category,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val tint = categoryColor(category.color)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .then(
+                if (category.isCustom) Modifier.clickable(onClick = onEdit) else Modifier,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(category.icon.ifBlank { "🏷️" }, fontSize = 19.sp)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                category.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
                 if (category.isCustom) {
-                    IconButton(onClick = { onDelete(category.id) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete category")
-                    }
+                    "${category.type.replaceFirstChar { it.uppercase() }} · Custom"
                 } else {
+                    category.type.replaceFirstChar { it.uppercase() }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (category.isCustom) {
+            IconButton(onClick = onEdit) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = "Edit category",
+                    tint = PzColors.text2,
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Delete category",
+                    tint = PzColors.expense,
+                )
+            }
+        } else {
+            Text(
+                "Built-in",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryEditorSheet(
+    initial: Category?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, icon: String, color: String, type: String) -> Unit,
+) {
+    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var icon by remember(initial?.id) {
+        mutableStateOf(initial?.icon?.ifBlank { "📌" } ?: "📌")
+    }
+    var color by remember(initial?.id) {
+        mutableStateOf(initial?.color?.ifBlank { "#8C8C8C" } ?: "#8C8C8C")
+    }
+    var type by remember(initial?.id) { mutableStateOf(initial?.type ?: "expense") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val tint = categoryColor(color)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = PzColors.surface,
+        contentColor = PzColors.text,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = PzColors.border) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "built-in",
-                        style = MaterialTheme.typography.labelSmall,
+                        if (initial == null) "New category" else "Edit category",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Name it, pick an icon and color.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = PzColors.text2)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(PzColors.surface2)
+                    .border(1.dp, PzColors.borderSoft, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(icon, fontSize = 22.sp)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        name.ifBlank { "Category name" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${type.replaceFirstChar { it.uppercase() }} · Preview",
+                        style = MaterialTheme.typography.bodySmall,
                         color = PzColors.muted,
                     )
                 }
             }
-            PzDivider()
-        }
-        PzField(
-            value = state.newCategoryIcon,
-            onValueChange = viewModel::setNewCategoryIcon,
-            label = "Icon",
-        )
-        PzField(
-            value = state.newCategoryName,
-            onValueChange = viewModel::setNewCategoryName,
-            label = "Category name",
-        )
-        PzField(
-            value = state.newCategoryColor,
-            onValueChange = viewModel::setNewCategoryColor,
-            label = "Color",
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
-            listOf("expense", "income", "both").forEach { option ->
-                PzSecondaryButton(
-                    text = if (state.newCategoryType == option) "• $option" else option,
-                    onClick = { viewModel.setNewCategoryType(option) },
-                    modifier = Modifier.weight(1f),
-                )
+
+            PzField(name, { name = it }, "Category name")
+
+            Text(
+                "TYPE",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.muted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+                categoryFilters.drop(1).forEach { (value, label) ->
+                    FilterChip(
+                        selected = type == value,
+                        onClick = { type = value },
+                        label = { Text(label, style = MaterialTheme.typography.labelLarge) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = PzColors.surface2,
+                            labelColor = PzColors.text2,
+                            selectedContainerColor = PzColors.accent.copy(alpha = 0.18f),
+                            selectedLabelColor = PzColors.accent,
+                        ),
+                    )
+                }
             }
+
+            Text(
+                "ICON",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.muted,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                categoryIconChoices.forEach { emoji ->
+                    val selected = icon == emoji
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (selected) PzColors.accent.copy(alpha = 0.16f)
+                                else PzColors.surface2,
+                            )
+                            .border(
+                                1.dp,
+                                if (selected) PzColors.accent else PzColors.borderSoft,
+                                RoundedCornerShape(12.dp),
+                            )
+                            .clickable { icon = emoji },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(emoji, fontSize = 19.sp)
+                    }
+                }
+            }
+
+            Text(
+                "COLOR",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.muted,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                categoryColorChoices.forEach { hex ->
+                    val selected = color.equals(hex, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(categoryColor(hex))
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) PzColors.text else PzColors.borderSoft,
+                                shape = CircleShape,
+                            )
+                            .clickable { color = hex },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.size(4.dp))
+            PzPrimaryButton(
+                text = if (initial == null) "Add category" else "Save changes",
+                onClick = { onSave(name, icon, color, type) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = name.isNotBlank(),
+            )
         }
-        PzPrimaryButton(
-            text = "Add category",
-            onClick = viewModel::addCategory,
-            enabled = state.newCategoryName.isNotBlank(),
-        )
     }
 }
 

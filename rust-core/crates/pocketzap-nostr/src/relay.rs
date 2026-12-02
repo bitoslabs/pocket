@@ -7,6 +7,8 @@
 //! OpenSSL dependency.
 
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -156,6 +158,80 @@ impl RelayPool {
         out
     }
 
+
+    /// Open a live subscription on every relay, publish `event` after the
+    /// subscription is active, then collect events arriving within `timeout`.
+    /// This is required for NIP-46 kind `24133` replies, which are ephemeral on
+    /// many relays and therefore cannot be fetched from storage later.
+    pub fn publish_and_listen(
+        &self,
+        event: &Value,
+        filter: &Value,
+        timeout: Duration,
+    ) -> Vec<Value> {
+        if self.relays.is_empty() {
+            return Vec::new();
+        }
+        let payload = json!(["EVENT", event]).to_string();
+        let filter = filter.clone();
+        let found = Arc::new(AtomicBool::new(false));
+        let batches: Vec<Vec<Value>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = self
+                .relays
+                .iter()
+                .enumerate()
+                .map(|(index, url)| {
+                    let payload = payload.clone();
+                    let filter = filter.clone();
+                    let sub_id = format!("pz46_{}_{}", now_ms(), index);
+                    let found = found.clone();
+                    scope.spawn(move || {
+                        publish_and_listen_to_relay(
+                            url,
+                            &payload,
+                            &filter,
+                            &sub_id,
+                            timeout,
+                            &found,
+                        )
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        });
+        dedupe_events(batches)
+    }
+
+    /// Listen for live events without publishing anything. Like
+    /// [`Self::publish_and_listen`], this keeps the subscription open after
+    /// `EOSE` so ephemeral NIP-46 responses are observed.
+    pub fn listen_for_events(&self, filter: &Value, timeout: Duration) -> Vec<Value> {
+        if self.relays.is_empty() {
+            return Vec::new();
+        }
+        let filter = filter.clone();
+        let batches: Vec<Vec<Value>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = self
+                .relays
+                .iter()
+                .enumerate()
+                .map(|(index, url)| {
+                    let filter = filter.clone();
+                    let sub_id = format!("pz46_{}_{}", now_ms(), index);
+                    scope.spawn(move || listen_to_relay(url, &filter, &sub_id, timeout))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap_or_default())
+                .collect()
+        });
+        dedupe_events(batches)
+    }
+
     /// Probe every relay by opening a WebSocket and closing it.
     pub fn probe(&self) -> Vec<RelayStatus> {
         if self.relays.is_empty() {
@@ -200,6 +276,111 @@ impl RelayPool {
                 .collect()
         })
     }
+}
+
+fn dedupe_events(batches: Vec<Vec<Value>>) -> Vec<Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for batch in batches {
+        for event in batch {
+            let id = event
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if !id.is_empty() && seen.insert(id) {
+                out.push(event);
+            }
+        }
+    }
+    out
+}
+
+fn publish_and_listen_to_relay(
+    url: &str,
+    payload: &str,
+    filter: &Value,
+    sub_id: &str,
+    timeout: Duration,
+    found: &AtomicBool,
+) -> Vec<Value> {
+    // Use a short read slice so one slow relay cannot delay a reply already
+    // received from another relay. The outer deadline is still the full
+    // connect/sign timeout.
+    let read_slice = Duration::from_secs(2).min(timeout);
+    let Ok((mut ws, _)) = connect_ws(url, read_slice) else {
+        return Vec::new();
+    };
+    let request = json!(["REQ", sub_id, filter]).to_string();
+    if ws.send(Message::Text(request)).is_err() {
+        return Vec::new();
+    }
+    if ws.send(Message::Text(payload.to_string())).is_err() {
+        return Vec::new();
+    }
+    let deadline = Instant::now() + timeout;
+    let mut out = Vec::new();
+    while Instant::now() < deadline && !found.load(Ordering::Relaxed) {
+        match ws.read() {
+            Ok(message) => {
+                let Ok(text) = message.to_text() else { continue };
+                let Ok(arr) = serde_json::from_str::<Vec<Value>>(text) else { continue };
+                match arr.first().and_then(Value::as_str) {
+                    Some("EVENT") => {
+                        if let Some(event) = arr.get(2) {
+                            out.push(event.clone());
+                            found.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                    Some("CLOSED") | Some("NOTICE") => break,
+                    _ => {}
+                }
+            }
+            Err(_) => continue,
+        }
+    }
+    let _ = ws.send(Message::Text(json!(["CLOSE", sub_id]).to_string()));
+    let _ = ws.close(None);
+    out
+}
+
+fn listen_to_relay(
+    url: &str,
+    filter: &Value,
+    sub_id: &str,
+    timeout: Duration,
+) -> Vec<Value> {
+    let Ok((mut ws, _)) = connect_ws(url, timeout) else {
+        return Vec::new();
+    };
+    let request = json!(["REQ", sub_id, filter]).to_string();
+    if ws.send(Message::Text(request)).is_err() {
+        return Vec::new();
+    }
+    let deadline = Instant::now() + timeout;
+    let mut out = Vec::new();
+    while Instant::now() < deadline {
+        match ws.read() {
+            Ok(message) => {
+                let Ok(text) = message.to_text() else { continue };
+                let Ok(arr) = serde_json::from_str::<Vec<Value>>(text) else { continue };
+                match arr.first().and_then(Value::as_str) {
+                    Some("EVENT") => {
+                        if let Some(event) = arr.get(2) {
+                            out.push(event.clone());
+                        }
+                    }
+                    Some("CLOSED") | Some("NOTICE") => break,
+                    _ => {}
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = ws.send(Message::Text(json!(["CLOSE", sub_id]).to_string()));
+    let _ = ws.close(None);
+    out
 }
 
 fn connect_ws(

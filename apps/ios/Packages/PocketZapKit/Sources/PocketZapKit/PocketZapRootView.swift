@@ -30,6 +30,7 @@ public struct PocketZapRootView: View {
     @State private var selectedTab: AppTab = .dashboard
     @State private var pendingIntent: PocketZapIntent?
     @StateObject private var theme = PocketZapThemeStore()
+    @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
 
     public init(
         model: AppModel,
@@ -51,11 +52,17 @@ public struct PocketZapRootView: View {
                         biometricGate: biometricGate,
                         onUnlock: { isLocked = false },
                         onUseSecret: {
-                            isLocked = false
-                            showLogin = true
+                            Task {
+                                _ = await model.logout()
+                                isLocked = false
+                                showLogin = true
+                            }
                         },
                         onGuest: {
-                            isLocked = false
+                            Task {
+                                _ = await model.logout()
+                                isLocked = false
+                            }
                         }
                     )
                 } else {
@@ -162,9 +169,13 @@ public struct PocketZapRootView: View {
             .tag(AppTab.budgets)
 
             NavigationStack {
-                SettingsView(model: model, vault: vault, biometricGate: biometricGate) {
-                    isLocked = true
-                }
+                SettingsView(
+                    model: model,
+                    vault: vault,
+                    biometricGate: biometricGate,
+                    onLock: { lockApp() },
+                    onLoggedOut: { showLogin = true }
+                )
                 .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
             }
             .tabItem { Label("Settings", systemImage: "gearshape") }
@@ -186,10 +197,12 @@ public struct PocketZapRootView: View {
             }
             if model.authenticated {
                 Label(model.npub?.prefix(18).description ?? model.owner, systemImage: "person.crop.circle.badge.checkmark")
-                Button {
-                    isLocked = true
-                } label: {
-                    Label("Lock", systemImage: "lock")
+                if requireUnlock {
+                    Button {
+                        lockApp()
+                    } label: {
+                        Label("Lock", systemImage: "lock")
+                    }
                 }
             }
             Button {
@@ -208,27 +221,43 @@ public struct PocketZapRootView: View {
         }
     }
 
+    private func lockApp() {
+        isLocked = true
+        // Remove the signer from process memory while the UI is locked. Unlock
+        // imports the Keychain secret again after authentication.
+        Task { _ = await model.logout() }
+    }
+
     private func runUnlockFlow() async {
         await model.bootstrap()
         guard !didRunUnlock else { return }
         didRunUnlock = true
 
-        guard let nsec = try? vault.loadNsec(), !nsec.isEmpty else {
+        let nsec = (try? vault.loadNsec()) ?? nil
+        let remoteSession = (try? vault.loadRemoteSession()) ?? nil
+        guard (!(nsec ?? "").isEmpty) || (!(remoteSession ?? "").isEmpty) else {
             if !model.authenticated {
                 showLogin = true
             }
             return
         }
 
-        if biometricGate.isAvailable {
-            let allowed = await biometricGate.authenticate()
-            if allowed {
-                _ = await model.signIn(secret: nsec)
+        if requireUnlock {
+            // Show the lock screen first. Authentication is explicit, which keeps
+            // the signing key out of the Rust signer until the user unlocks.
+            isLocked = true
+        } else if let nsec, !nsec.isEmpty {
+            let signedIn = await model.signIn(secret: nsec)
+            if !signedIn {
+                showLogin = true
             } else {
-                isLocked = true
+                try? vault.wipeRemoteSession()
             }
-        } else {
-            _ = await model.signIn(secret: nsec)
+        } else if let remoteSession, !remoteSession.isEmpty {
+            let restored = await model.restoreRemoteSigner(session: remoteSession)
+            if !restored {
+                showLogin = true
+            }
         }
     }
 }

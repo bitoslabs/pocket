@@ -230,6 +230,38 @@ public extension PocketZapCoreClient {
         )
     }
 
+    func connectRemoteSigner(input: String, claimGuest: Bool = true) async throws -> RemoteSignerConnectDTO {
+        try await invokeDecoded(
+            RemoteSignerConnectDTO.self,
+            method: "auth.nip46.connect",
+            params: ["input": input, "claimGuest": claimGuest]
+        )
+    }
+
+    func startNostrConnect() async throws -> NostrConnectStartDTO {
+        try await invokeDecoded(NostrConnectStartDTO.self, method: "auth.nip46.start")
+    }
+
+    func pollNostrConnect(id: String) async throws -> NostrConnectPollDTO {
+        try await invokeDecoded(
+            NostrConnectPollDTO.self,
+            method: "auth.nip46.poll",
+            params: ["id": id]
+        )
+    }
+
+    func cancelNostrConnect(id: String) async throws {
+        try await invokeVoid(method: "auth.nip46.cancel", params: ["id": id])
+    }
+
+    func restoreRemoteSigner(session: String, claimGuest: Bool = true) async throws -> AuthInfoDTO {
+        try await invokeDecoded(
+            AuthInfoDTO.self,
+            method: "auth.nip46.restore",
+            params: ["session": session, "claimGuest": claimGuest]
+        )
+    }
+
     func logout() async throws {
         try await invokeVoid(method: "auth.logout")
     }

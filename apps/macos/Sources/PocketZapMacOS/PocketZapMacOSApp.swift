@@ -19,6 +19,8 @@ struct PocketZapMacOSApp: App {
     @State private var showLogin = false
     @State private var isBooting = true
     @State private var didBootstrap = false
+    @State private var detailTopInset: CGFloat = 0
+    @State private var sidebarBoundary: CGFloat = 0
     @StateObject private var theme = PocketZapThemeStore()
 
     init() {
@@ -33,7 +35,7 @@ struct PocketZapMacOSApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("PocketZap") {
+        Window("PocketZap", id: "main") {
             ZStack {
                 Group {
                     if isLocked {
@@ -62,6 +64,14 @@ struct PocketZapMacOSApp: App {
                 }
             }
             .frame(minWidth: 960, minHeight: 640)
+            .coordinateSpace(name: "window")
+            .background(
+                WindowChromeBorders(
+                    sidebarX: sidebarBoundary,
+                    titlebarHeight: detailTopInset,
+                    isVisible: !isBooting && !isLocked
+                )
+            )
             .preferredColorScheme(theme.colorScheme)
             .tint(theme.accent)
             .fontDesign(theme.fontDesign)
@@ -86,6 +96,30 @@ struct PocketZapMacOSApp: App {
             .onChange(of: theme.mode) { _, mode in
                 applyWindowAppearance(mode)
             }
+            .onPreferenceChange(DetailTopInsetKey.self) { detailTopInset = $0 }
+            .onPreferenceChange(SidebarBoundaryKey.self) { sidebarBoundary = $0 }
+        }
+        .defaultSize(width: 1100, height: 720)
+        .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { selection = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            CommandMenu("Account") {
+                Button("Sign In…") { showLogin = true }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                if session.model.authenticated {
+                    Button("Lock") { isLocked = true }
+                        .keyboardShortcut("l", modifiers: [.command, .shift])
+                }
+                Divider()
+                Button("Refresh") {
+                    Task { await session.model.refreshAll() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
+            }
         }
     }
 
@@ -95,16 +129,28 @@ struct PocketZapMacOSApp: App {
                 Label(section.title, systemImage: section.icon)
                     .tag(section)
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 230)
-            .safeAreaInset(edge: .bottom) {
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 accountFooter
             }
         } detail: {
             NavigationStack {
                 detailView(for: selection ?? .dashboard)
-                    .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) { accountMenu }
+                    }
             }
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .preference(key: DetailTopInsetKey.self, value: proxy.safeAreaInsets.top)
+                        .preference(key: SidebarBoundaryKey.self, value: proxy.frame(in: .named("window")).minX)
+                }
+            )
         }
+        .navigationSplitViewStyle(.balanced)
+        .toolbarBackground(.visible, for: .windowToolbar)
     }
 
     @ViewBuilder
@@ -138,21 +184,24 @@ struct PocketZapMacOSApp: App {
     }
 
     private var accountFooter: some View {
-        HStack(spacing: 8) {
-            Image(systemName: session.model.authenticated ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle")
-                .foregroundStyle(PocketZapColors.accent)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(session.model.authenticated ? "Signed in" : "Guest")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.text)
-                Text(shortIdentity)
-                    .font(.caption2)
-                    .foregroundStyle(PocketZapColors.muted)
-                    .lineLimit(1)
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Image(systemName: session.model.authenticated ? "person.crop.circle.fill.badge.checkmark" : "person.crop.circle")
+                    .foregroundStyle(PocketZapColors.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(session.model.authenticated ? "Signed in" : "Guest")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(shortIdentity)
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
             }
-            Spacer()
+            .padding(8)
         }
-        .padding(8)
     }
 
     private var accountMenu: some View {
@@ -177,6 +226,7 @@ struct PocketZapMacOSApp: App {
         } label: {
             Image(systemName: "person.crop.circle")
         }
+        .help(session.model.authenticated ? "Account" : "Sign in")
     }
 
     private var shortIdentity: String {
@@ -216,6 +266,143 @@ struct PocketZapMacOSApp: App {
     }
 }
 
+private struct WindowChromeBorders: NSViewRepresentable {
+    var sidebarX: CGFloat
+    var titlebarHeight: CGFloat
+    var isVisible: Bool
+
+    func makeNSView(context: Context) -> ChromeBordersNSView {
+        let view = ChromeBordersNSView()
+        view.update(sidebarX: sidebarX, titlebarHeight: titlebarHeight, isVisible: isVisible)
+        return view
+    }
+
+    func updateNSView(_ nsView: ChromeBordersNSView, context: Context) {
+        nsView.update(sidebarX: sidebarX, titlebarHeight: titlebarHeight, isVisible: isVisible)
+    }
+}
+
+private final class ChromeBordersNSView: NSView {
+    private var sidebarX: CGFloat = 0
+    private var titlebarHeight: CGFloat = 0
+    private var bordersVisible = false
+
+    private var titlebarSidebarLine: SeparatorLineNSView?
+    private var contentSidebarLine: SeparatorLineNSView?
+
+    func update(sidebarX: CGFloat, titlebarHeight: CGFloat, isVisible: Bool) {
+        guard self.sidebarX != sidebarX ||
+              self.titlebarHeight != titlebarHeight ||
+              self.bordersVisible != isVisible else { return }
+        self.sidebarX = sidebarX
+        self.titlebarHeight = titlebarHeight
+        self.bordersVisible = isVisible
+        updateLines()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        attachIfNeeded()
+        updateLines()
+    }
+
+    override func layout() {
+        super.layout()
+        attachIfNeeded()
+        updateLines()
+    }
+
+    private func attachIfNeeded() {
+        guard let theme = window?.contentView?.superview else { return }
+
+        if titlebarSidebarLine == nil,
+           let titlebarContainer = theme.subviews.first(where: {
+               String(describing: type(of: $0)).contains("TitlebarContainer")
+           }) {
+            let line = SeparatorLineNSView()
+            line.autoresizingMask = [.height]
+            titlebarContainer.addSubview(line, positioned: .above, relativeTo: nil)
+            titlebarSidebarLine = line
+        }
+
+        if contentSidebarLine == nil {
+            let line = SeparatorLineNSView()
+            line.autoresizingMask = [.height]
+            theme.addSubview(line, positioned: .above, relativeTo: nil)
+            contentSidebarLine = line
+        }
+    }
+
+    private func updateLines() {
+        let hasSidebar = bordersVisible && sidebarX > 1
+        let lineX = max(0, floor(sidebarX) - 1)
+
+        if let titlebarLine = titlebarSidebarLine, let container = titlebarLine.superview {
+            titlebarLine.isHidden = !hasSidebar
+            if hasSidebar {
+                titlebarLine.frame = NSRect(
+                    x: lineX,
+                    y: 0,
+                    width: 1,
+                    height: container.bounds.height
+                )
+                titlebarLine.needsDisplay = true
+            }
+        }
+
+        if let contentLine = contentSidebarLine, let theme = contentLine.superview {
+            contentLine.isHidden = !hasSidebar
+            if hasSidebar {
+                let topInset = titlebarSidebarLine?.superview?.bounds.height ?? titlebarHeight
+                let contentHeight = max(0, theme.bounds.height - topInset)
+                contentLine.frame = NSRect(
+                    x: lineX,
+                    y: 0,
+                    width: 1,
+                    height: contentHeight
+                )
+                contentLine.needsDisplay = true
+            }
+        }
+    }
+}
+
+private final class SeparatorLineNSView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.separatorColor.cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+private struct SidebarBoundaryKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+private struct DetailTopInsetKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private enum SidebarSection: String, CaseIterable, Identifiable {
     case dashboard, transactions, journal, budgets, settings
     var id: String { rawValue }
@@ -238,3 +425,5 @@ private enum SidebarSection: String, CaseIterable, Identifiable {
         }
     }
 }
+
+

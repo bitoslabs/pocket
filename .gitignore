@@ -23,6 +23,8 @@ logs
 .env.*
 !.env.example
 
+.build/
+
 docs/source
 .kilo/
 deploy/*

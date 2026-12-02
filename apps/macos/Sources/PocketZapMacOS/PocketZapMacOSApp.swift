@@ -150,7 +150,7 @@ struct PocketZapMacOSApp: App {
             )
         }
         .navigationSplitViewStyle(.balanced)
-        .toolbarBackground(.visible, for: .windowToolbar)
+        .toolbarBackground(.hidden, for: .windowToolbar)
     }
 
     @ViewBuilder
@@ -287,6 +287,8 @@ private final class ChromeBordersNSView: NSView {
     private var titlebarHeight: CGFloat = 0
     private var bordersVisible = false
 
+    private var titlebarBackground: NonInteractiveVisualEffectView?
+    private var titlebarBottomLine: SeparatorLineNSView?
     private var titlebarSidebarLine: SeparatorLineNSView?
     private var contentSidebarLine: SeparatorLineNSView?
 
@@ -302,12 +304,14 @@ private final class ChromeBordersNSView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        window?.titlebarSeparatorStyle = .none
         attachIfNeeded()
         updateLines()
     }
 
     override func layout() {
         super.layout()
+        window?.titlebarSeparatorStyle = .none
         attachIfNeeded()
         updateLines()
     }
@@ -315,14 +319,35 @@ private final class ChromeBordersNSView: NSView {
     private func attachIfNeeded() {
         guard let theme = window?.contentView?.superview else { return }
 
-        if titlebarSidebarLine == nil,
-           let titlebarContainer = theme.subviews.first(where: {
-               String(describing: type(of: $0)).contains("TitlebarContainer")
-           }) {
-            let line = SeparatorLineNSView()
-            line.autoresizingMask = [.height]
-            titlebarContainer.addSubview(line, positioned: .above, relativeTo: nil)
-            titlebarSidebarLine = line
+        if let titlebarContainer = theme.subviews.first(where: {
+            String(describing: type(of: $0)).contains("TitlebarContainer")
+        }) {
+            if titlebarBackground == nil {
+                let bg = NonInteractiveVisualEffectView()
+                bg.material = .titlebar
+                bg.blendingMode = .withinWindow
+                bg.state = .followsWindowActiveState
+                bg.autoresizingMask = [.width, .height]
+                let titlebarView = titlebarContainer.subviews.first(where: {
+                    String(describing: type(of: $0)).contains("TitlebarView")
+                }) ?? titlebarContainer.subviews.first
+                titlebarContainer.addSubview(bg, positioned: .below, relativeTo: titlebarView)
+                titlebarBackground = bg
+            }
+
+            if titlebarBottomLine == nil {
+                let line = SeparatorLineNSView()
+                line.autoresizingMask = [.width]
+                titlebarContainer.addSubview(line, positioned: .above, relativeTo: nil)
+                titlebarBottomLine = line
+            }
+
+            if titlebarSidebarLine == nil {
+                let line = SeparatorLineNSView()
+                line.autoresizingMask = [.height]
+                titlebarContainer.addSubview(line, positioned: .above, relativeTo: nil)
+                titlebarSidebarLine = line
+            }
         }
 
         if contentSidebarLine == nil {
@@ -335,7 +360,33 @@ private final class ChromeBordersNSView: NSView {
 
     private func updateLines() {
         let hasSidebar = bordersVisible && sidebarX > 1
-        let lineX = max(0, floor(sidebarX) - 1)
+        let lineX = hasSidebar ? max(0, floor(sidebarX) - 1) : 0
+
+        if let bg = titlebarBackground, let container = bg.superview {
+            bg.isHidden = !bordersVisible
+            if bordersVisible {
+                bg.frame = NSRect(
+                    x: lineX,
+                    y: 0,
+                    width: max(0, container.bounds.width - lineX),
+                    height: container.bounds.height
+                )
+            }
+        }
+
+        if let bottomLine = titlebarBottomLine, let container = bottomLine.superview {
+            bottomLine.isHidden = !bordersVisible
+            if bordersVisible {
+                let startX = hasSidebar ? lineX + 1 : 0
+                bottomLine.frame = NSRect(
+                    x: startX,
+                    y: 0,
+                    width: max(0, container.bounds.width - startX),
+                    height: 1
+                )
+                bottomLine.needsDisplay = true
+            }
+        }
 
         if let titlebarLine = titlebarSidebarLine, let container = titlebarLine.superview {
             titlebarLine.isHidden = !hasSidebar
@@ -367,7 +418,13 @@ private final class ChromeBordersNSView: NSView {
     }
 }
 
+private final class NonInteractiveVisualEffectView: NSVisualEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private final class SeparatorLineNSView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -378,13 +435,33 @@ private final class SeparatorLineNSView: NSView {
         wantsLayer = true
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.separatorColor.cgColor
+        layer?.backgroundColor = resolvedSeparatorCGColor()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+    }
+
+    private func resolvedSeparatorCGColor() -> CGColor {
+        var resolved = NSColor.separatorColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let base = NSColor.windowBackgroundColor.usingColorSpace(.sRGB)
+            let sep = NSColor.separatorColor.usingColorSpace(.sRGB)
+            if let base, let sep {
+                let a = sep.alphaComponent
+                let r = base.redComponent * (1 - a) + sep.redComponent * a
+                let g = base.greenComponent * (1 - a) + sep.greenComponent * a
+                let b = base.blueComponent * (1 - a) + sep.blueComponent * a
+                resolved = NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0).cgColor
+            } else {
+                resolved = NSColor.separatorColor.cgColor
+            }
+        }
+        return resolved
     }
 }
 

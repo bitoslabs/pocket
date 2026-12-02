@@ -20,6 +20,7 @@ const NAV = [
   { id: 'home', labelKey: 'nav.today', icon: 'home' },
   { id: 'journal', labelKey: 'nav.journal', icon: 'book' },
   { id: 'money', labelKey: 'nav.money', icon: 'wallet' },
+  { id: 'assistant', labelKey: 'nav.assistant', icon: 'spark' },
   { id: 'profile', labelKey: 'nav.profile', icon: 'user' },
   { id: 'about', labelKey: 'nav.about', icon: 'info' },
 ];

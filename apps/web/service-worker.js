@@ -49,6 +49,9 @@ const STATIC_ASSETS = [
     'js/services/outbox.js',
     'js/services/sync-service.js',
     'js/services/ledger-service.js',
+    'js/services/ai-auth-service.js',
+    'js/services/ai-service.js',
+    'js/services/ai-tools.js',
     'js/utils/icons.js',
     'js/utils/ledger.js',
     'js/utils/ui.js',
@@ -65,9 +68,11 @@ const STATIC_ASSETS = [
     'js/components/journal-composer.js',
     'js/components/budgets-modal.js',
     'js/components/login-modal.js',
+    'js/components/topup-modal.js',
     'js/pages/dashboard.js',
     'js/pages/transactions.js',
     'js/pages/journal.js',
+    'js/pages/assistant.js',
     'js/pages/settings.js',
     'js/pages/about.js'
 ];

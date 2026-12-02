@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import space.bitos.pocketzap.core.ai.AiClient
 import space.bitos.pocketzap.core.rustbridge.AuthInfo
 import space.bitos.pocketzap.core.rustbridge.AssetPosition
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
@@ -67,11 +68,13 @@ data class SettingsUiState(
     val newCategoryIcon: String = "🏷️",
     val newCategoryColor: String = "#8C8C8C",
     val newCategoryType: String = "expense",
+    val aiBalance: String? = null,
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PocketZapRepository()
     private val vault = SecretVault.create(application)
+    private val aiClient = AiClient(repository, vault)
     private val unlockPreferences = UnlockPreferences.create(application)
     private val settingsPreferences = SettingsPreferences.create(application)
 
@@ -135,6 +138,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 )
                 if (authInfo.authenticated) {
                     viewModelScope.launch { refreshProfile() }
+                    if (aiClient.hasSession) {
+                        val aiBalance = runCatching { aiClient.balance().balanceUnits }.getOrNull()
+                        state = state.copy(aiBalance = aiBalance)
+                    }
                 }
             } catch (t: Throwable) {
                 state = state.copy(
@@ -365,6 +372,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 repository.importAccount(secret.trim(), claimGuest = true)
                 vault.clearRemoteSession()
                 vault.saveNsec(secret.trim())
+                vault.clearAiSession()
                 val authInfo = repository.authInfo()
                 val coreStatus = repository.coreStatus()
                 state = state.copy(
@@ -392,6 +400,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 }
                 vault.clearRemoteSession()
                 vault.saveNsec(nsec)
+                vault.clearAiSession()
                 val authInfo = repository.authInfo()
                 val coreStatus = repository.coreStatus()
                 state = state.copy(

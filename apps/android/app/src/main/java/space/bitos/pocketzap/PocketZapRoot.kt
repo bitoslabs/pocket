@@ -53,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.feature.assistant.AssistantScreen
 import space.bitos.pocketzap.feature.budgets.BudgetsScreen
 import space.bitos.pocketzap.feature.dashboard.DashboardScreen
 import space.bitos.pocketzap.feature.journal.JournalScreen
@@ -84,6 +85,9 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     var journalQuickAdd by remember { mutableStateOf(false) }
     var journalInitialMood by remember { mutableStateOf("") }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
+    val openAssistant: () -> Unit = {
+        navController.navigate("assistant") { launchSingleTop = true }
+    }
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != null && destinations.any { it.route == currentRoute }) {
@@ -179,6 +183,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                             restoreState = true
                         }
                     },
+                    onOpenAssistant = openAssistant,
                 )
             }
             composable("ledger") {
@@ -201,6 +206,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                             restoreState = true
                         }
                     },
+                    onOpenAssistant = openAssistant,
                 )
             }
             composable("journal") {
@@ -211,15 +217,25 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         journalQuickAdd = false
                         journalInitialMood = ""
                     },
+                    onOpenAssistant = openAssistant,
                 )
             }
             composable("budgets") {
                 BudgetsScreen(
                     openCreate = budgetQuickAdd,
                     onConsumed = { budgetQuickAdd = false },
+                    onOpenAssistant = openAssistant,
                 )
             }
-            composable("settings") { SettingsScreen(onLoggedOut = onLoggedOut) }
+            composable("assistant") {
+                AssistantScreen(onBack = { navController.popBackStack() })
+            }
+            composable("settings") {
+                SettingsScreen(
+                    onLoggedOut = onLoggedOut,
+                    onOpenAssistant = openAssistant,
+                )
+            }
         }
     }
 }

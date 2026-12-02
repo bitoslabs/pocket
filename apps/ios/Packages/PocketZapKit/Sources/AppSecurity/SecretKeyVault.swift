@@ -31,11 +31,20 @@ public protocol SecretKeyVault: Sendable {
     func loadRemoteSession() throws -> String?
     func wipeRemoteSession() throws
     var hasStoredRemoteSession: Bool { get }
+
+    func saveAISession(_ session: String) throws
+    func loadAISession() throws -> String?
+    func wipeAISession() throws
+    var hasStoredAISession: Bool { get }
 }
 
 public extension SecretKeyVault {
     var hasStoredRemoteSession: Bool {
         (try? loadRemoteSession())?.isEmpty == false
+    }
+
+    var hasStoredAISession: Bool {
+        (try? loadAISession())?.isEmpty == false
     }
 }
 
@@ -52,6 +61,7 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
     }
 
     private var remoteAccount: String { "\(account).nip46" }
+    private var aiAccount: String { "\(account).ai" }
 
     private func baseQuery(for account: String) -> [String: Any] {
         [
@@ -87,6 +97,18 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
 
     public func wipeRemoteSession() throws {
         try wipe(account: remoteAccount)
+    }
+
+    public func saveAISession(_ session: String) throws {
+        try save(session, account: aiAccount)
+    }
+
+    public func loadAISession() throws -> String? {
+        try load(account: aiAccount)
+    }
+
+    public func wipeAISession() throws {
+        try wipe(account: aiAccount)
     }
 
     private func save(_ value: String, account: String) throws {
@@ -132,6 +154,7 @@ public final class InMemorySecretKeyVault: SecretKeyVault, @unchecked Sendable {
     private let lock = NSLock()
     private var stored: String?
     private var storedRemote: String?
+    private var storedAI: String?
 
     public init(nsec: String? = nil) {
         self.stored = nsec
@@ -176,6 +199,24 @@ public final class InMemorySecretKeyVault: SecretKeyVault, @unchecked Sendable {
     public func wipeRemoteSession() throws {
         lock.lock()
         storedRemote = nil
+        lock.unlock()
+    }
+
+    public func saveAISession(_ session: String) throws {
+        lock.lock()
+        storedAI = session
+        lock.unlock()
+    }
+
+    public func loadAISession() throws -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedAI
+    }
+
+    public func wipeAISession() throws {
+        lock.lock()
+        storedAI = nil
         lock.unlock()
     }
 }

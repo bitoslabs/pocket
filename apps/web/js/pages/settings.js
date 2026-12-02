@@ -38,6 +38,7 @@ import {
   categoryMeta,
   copyText,
   fmtSats,
+  fmtFull,
   isExpense,
   isIncome,
   shortNpub,
@@ -45,6 +46,9 @@ import {
   toMs,
 } from '../utils/ui.js';
 import { ledgerService } from '../services/ledger-service.js';
+import { aiService } from '../services/ai-service.js';
+import { aiAuthService } from '../services/ai-auth-service.js';
+import { openTopupModal } from '../components/topup-modal.js';
 import { ASSET_SUBTYPES, accountBalance, assetPositions } from '../utils/ledger.js';
 import van from '../vendor/van.js';
 
@@ -102,6 +106,8 @@ export class ProfilePage extends Component {
     this.watchStore('profileMeta', () => this.render());
     this.watchStore('accounts', () => this.render());
     this.watchStore('assets', () => this.render());
+    this.watchStore('ai', () => this.render());
+    this._loadAiBalance();
     [
       Events.CATEGORY_CREATED,
       Events.CATEGORY_UPDATED,
@@ -140,6 +146,23 @@ export class ProfilePage extends Component {
       if (meta && typeof meta === 'object') store.set('profileMeta', meta);
     } catch (err) {
       console.warn('[Profile] Failed to load metadata:', err);
+    }
+  }
+
+  /**
+   * Load the AI credit balance without forcing a signer prompt. A persisted
+   * refresh token is enough; first-time users activate AI from the assistant.
+   */
+  async _loadAiBalance() {
+    if (!store.get('isAuthenticated') || this._aiLoading) return;
+    if (!aiAuthService.hasStoredRefresh()) return;
+    this._aiLoading = true;
+    try {
+      await aiService.refreshBalance();
+    } catch (err) {
+      console.warn('[Profile] AI balance load failed:', err);
+    } finally {
+      this._aiLoading = false;
     }
   }
 
@@ -208,6 +231,7 @@ export class ProfilePage extends Component {
       this._languageCard(),
       this._manageCard(),
       this._moneyRateCard(price),
+      this._aiCard(),
       this._syncCard(sync, relays, authenticated),
       this._relaysCard(savedRelays, relays),
       div(
@@ -834,6 +858,53 @@ export class ProfilePage extends Component {
           )
         ),
         button({ class: 'btn btn-ghost btn-sm', 'data-action': 'refresh-rate' }, t('common.refresh'))
+      )
+    );
+  }
+
+  _aiCard() {
+    const authenticated = store.get('isAuthenticated');
+    const ai = store.get('ai') || {};
+    const active = authenticated && (aiAuthService.hasSession() || aiAuthService.hasStoredRefresh());
+    const balanceKnown = ai.balanceUnits !== undefined && ai.balanceUnits !== null;
+    const balance = balanceKnown ? fmtFull(Number(ai.balanceUnits) || 0) : '—';
+
+    return div(
+      { class: 'card', style: 'padding:6px 16px' },
+      div(
+        { class: 'card-head', style: 'padding-top:10px;margin-bottom:4px' },
+        h3(t('ai.settingsTitle')),
+        span(
+          { class: `badge ${active ? 'badge-success' : 'badge-neutral'}` },
+          active ? t('ai.connected') : t('ai.notConnected')
+        )
+      ),
+      a(
+        { class: 'set-row', href: '#assistant' },
+        span({ class: 'set-ic' }, this._ic('spark')),
+        span(b(t('ai.openAssistant')), span(t('ai.openAssistantSub'))),
+        span({ class: 'ic', style: 'margin-left:auto', innerHTML: Icons.chevR })
+      ),
+      authenticated
+        ? button(
+            { class: 'set-row', 'data-action': 'ai-refresh' },
+            span({ class: 'set-ic' }, this._ic('bolt')),
+            span(
+              b(t('ai.balance', { n: balance })),
+              span(balanceKnown ? t('ai.balanceSub') : t('ai.balanceUnknown'))
+            )
+          )
+        : null,
+      authenticated
+        ? button(
+            { class: 'set-row', 'data-action': 'ai-topup' },
+            span({ class: 'set-ic' }, this._ic('plus')),
+            span(b(t('ai.topup')), span(t('ai.topupSub')))
+          )
+        : null,
+      p(
+        { class: 'muted-p', style: 'text-align:left;padding:10px 0 4px' },
+        t('ai.zeroRetentionNote')
       )
     );
   }
@@ -1476,6 +1547,18 @@ export class ProfilePage extends Component {
         const { syncService } = await import('../services/sync-service.js');
         toast(t('header.syncing'), 'info');
         await syncService.retryNow();
+      } else if (action === 'ai-refresh') {
+        try {
+          const data = await aiService.refreshBalance();
+          toast(t('ai.balanceUpdated', { n: fmtFull(Number(data?.balanceUnits) || 0) }));
+        } catch (err) {
+          toast(err.message || t('ai.balanceFailed'), 'error');
+        }
+      } else if (action === 'ai-topup') {
+        openTopupModal({
+          onPaid: (data) =>
+            toast(t('ai.balanceUpdated', { n: fmtFull(Number(data?.balanceUnits) || 0) })),
+        });
       } else if (action === 'logout') {
         authService.logout();
         toast(t('profile.disconnected'), 'info');

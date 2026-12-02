@@ -25,6 +25,7 @@ import { recurringService } from './services/recurring-service.js';
 import { ledgerService } from './services/ledger-service.js';
 import { priceService } from './services/price-service.js';
 import { syncService } from './services/sync-service.js';
+import { aiAuthService } from './services/ai-auth-service.js';
 
 // Components
 import { Header } from './components/header.js';
@@ -41,6 +42,7 @@ import { HomePage } from './pages/dashboard.js';
 import { JournalPage } from './pages/journal.js';
 import { MoneyPage } from './pages/transactions.js';
 import { ProfilePage } from './pages/settings.js';
+import { AssistantPage } from './pages/assistant.js';
 import { AboutPage } from './pages/about.js';
 
 class App {
@@ -137,6 +139,7 @@ class App {
         });
 
         eventBus.on(Events.AUTH_LOGOUT, async () => {
+            aiAuthService.clear();
             zapService.unsubscribe();
             journalService.unsubscribe();
             store.set('transactions', []);
@@ -172,6 +175,7 @@ class App {
             home: { component: HomePage, titleKey: 'nav.today' },
             journal: { component: JournalPage, titleKey: 'nav.journal' },
             money: { component: MoneyPage, titleKey: 'nav.money' },
+            assistant: { component: AssistantPage, titleKey: 'nav.assistant' },
             profile: { component: ProfilePage, titleKey: 'nav.profile' },
             about: { component: AboutPage, titleKey: 'nav.about' },
         });

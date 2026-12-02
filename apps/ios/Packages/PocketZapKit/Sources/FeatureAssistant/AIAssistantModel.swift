@@ -1,0 +1,283 @@
+import Foundation
+import Observation
+import AppSecurity
+import RustBridge
+import AICore
+
+@MainActor
+@Observable
+public final class AIAssistantModel {
+    public enum Role: String, Sendable {
+        case user, assistant, tool, proposal
+    }
+
+    public struct ChatItem: Identifiable, Sendable {
+        public var id = UUID()
+        public var role: Role
+        public var text: String = ""
+        public var toolName: String?
+        public var draft: AITransactionDraft?
+        public var isStreaming = false
+        public var saved = false
+    }
+
+    public private(set) var messages: [ChatItem] = []
+    public private(set) var isBusy = false
+    public private(set) var balanceUnits: String?
+    public private(set) var packs: [AICreditPack] = []
+    public private(set) var topupInvoice: String?
+    public private(set) var topupStatus: String?
+    public var errorMessage: String?
+    public var showTopup = false
+
+    public let appModel: AppModel
+    private let client: AIClient
+    private var history: [AIChatMessage] = []
+    private var chatTask: Task<Void, Never>?
+    private var paymentTask: Task<Void, Never>?
+
+    public init(model: AppModel, vault: any SecretKeyVault) {
+        self.appModel = model
+        self.client = AIClient(model: model, vault: vault)
+    }
+
+    public var isConnected: Bool {
+        client.hasSession
+    }
+
+    public var hasMessages: Bool {
+        !messages.isEmpty
+    }
+
+    public func load() async {
+        guard appModel.authenticated else { return }
+        if client.hasSession {
+            await refreshBalance()
+        }
+        if packs.isEmpty {
+            packs = (try? await client.packs()) ?? []
+        }
+    }
+
+    public func refreshBalance() async {
+        guard appModel.authenticated else { return }
+        do {
+            let balance = try await client.balance()
+            balanceUnits = balance.balanceUnits
+        } catch {
+            // Balance is supplementary; keep the chat usable when it fails.
+            if let aiError = error as? AIError, aiError.isPaymentRequired {
+                balanceUnits = "0"
+            }
+        }
+    }
+
+    public func clearSession() {
+        chatTask?.cancel()
+        paymentTask?.cancel()
+        client.clear()
+        history.removeAll()
+        messages.removeAll()
+        balanceUnits = nil
+        topupInvoice = nil
+        topupStatus = nil
+        showTopup = false
+    }
+
+    public func send(_ text: String) {
+        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty, !isBusy, appModel.authenticated else { return }
+
+        errorMessage = nil
+        messages.append(ChatItem(role: .user, text: prompt))
+        history.append(AIChatMessage(role: "user", content: prompt))
+        isBusy = true
+
+        chatTask = Task { [weak self] in
+            await self?.runConversation()
+        }
+    }
+
+    public func stop() {
+        chatTask?.cancel()
+        chatTask = nil
+        isBusy = false
+    }
+
+    public func newChat() {
+        chatTask?.cancel()
+        chatTask = nil
+        isBusy = false
+        history.removeAll()
+        messages.removeAll()
+        errorMessage = nil
+    }
+
+    public func saveProposal(_ item: ChatItem) async {
+        guard let draft = item.draft,
+              let index = messages.firstIndex(where: { $0.id == item.id })
+        else { return }
+        let amount = Double(draft.amount) ?? 0
+        guard amount > 0 else { return }
+
+        let tx = TransactionDTO(
+            owner: appModel.owner,
+            type: "expense",
+            amount: amount,
+            unit: draft.currency,
+            description: draft.note,
+            category: draft.category,
+            createdAt: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        if await appModel.saveTransaction(tx) {
+            messages[index].saved = true
+            messages[index].text = "Saved as an expense."
+        }
+    }
+
+    public func discardProposal(_ item: ChatItem) {
+        guard let index = messages.firstIndex(where: { $0.id == item.id }) else { return }
+        messages.remove(at: index)
+    }
+
+    // MARK: - Billing
+
+    public func loadTopup() async {
+        showTopup = true
+        topupInvoice = nil
+        topupStatus = nil
+        if packs.isEmpty {
+            packs = (try? await client.packs()) ?? []
+        }
+        await refreshBalance()
+    }
+
+    public func createTopup(pack: AICreditPack) async {
+        do {
+            topupStatus = "Creating invoice…"
+            let result = try await client.createLightningTopup(packId: pack.id)
+            topupInvoice = result.invoice
+            topupStatus = "Waiting for payment…"
+            paymentTask?.cancel()
+            paymentTask = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let order = try await self.client.waitForPayment(orderId: result.order.id)
+                    switch order.status {
+                    case "paid":
+                        self.topupStatus = "Paid — credits added"
+                        await self.refreshBalance()
+                    case "expired":
+                        self.topupStatus = "Invoice expired"
+                    default:
+                        self.topupStatus = "Payment failed"
+                    }
+                } catch is CancellationError {
+                    // Sheet dismissed.
+                } catch {
+                    self.topupStatus = error.localizedDescription
+                }
+            }
+        } catch let error as AIError where error.isPaymentRequired {
+            await loadTopup()
+        } catch {
+            topupStatus = error.localizedDescription
+        }
+    }
+
+    // MARK: - Chat loop
+
+    private func runConversation() async {
+        defer { isBusy = false }
+
+        for _ in 0..<6 {
+            if Task.isCancelled { break }
+
+            let assistantId = UUID()
+            messages.append(ChatItem(id: assistantId, role: .assistant, isStreaming: true))
+
+            do {
+                let result = try await client.chat(
+                    messages: history,
+                    lang: currentLanguage(),
+                    context: AITools.context()
+                ) { [weak self] delta in
+                    self?.appendDelta(id: assistantId, text: delta)
+                }
+
+                setAssistantText(id: assistantId, text: result.text, streaming: false)
+
+                if result.toolCalls.isEmpty {
+                    history.append(AIChatMessage(role: "assistant", content: result.text))
+                    await refreshBalanceIfNeeded()
+                    return
+                }
+
+                if result.text.isEmpty, let index = messages.firstIndex(where: { $0.id == assistantId }) {
+                    messages.remove(at: index)
+                }
+
+                history.append(
+                    AIChatMessage(
+                        role: "assistant",
+                        content: result.text,
+                        toolCalls: result.toolCalls
+                    )
+                )
+
+                for call in result.toolCalls {
+                    let outcome = AITools.execute(
+                        name: call.name,
+                        arguments: call.arguments,
+                        model: appModel
+                    )
+                    history.append(
+                        AIChatMessage(
+                            role: "tool",
+                            content: outcome.content,
+                            toolCallId: call.id,
+                            name: call.name
+                        )
+                    )
+                    messages.append(ChatItem(role: .tool, toolName: call.name))
+                    if let draft = outcome.proposal {
+                        messages.append(ChatItem(role: .proposal, draft: draft))
+                    }
+                }
+            } catch {
+                if Task.isCancelled {
+                    break
+                }
+                if let aiError = error as? AIError, aiError.isPaymentRequired {
+                    messages.append(
+                        ChatItem(role: .assistant, text: "Your AI credits are empty. Top up to keep chatting.")
+                    )
+                    await loadTopup()
+                } else {
+                    messages.append(ChatItem(role: .assistant, text: error.localizedDescription))
+                }
+                return
+            }
+        }
+    }
+
+    private func appendDelta(id: UUID, text: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[index].text += text
+    }
+
+    private func setAssistantText(id: UUID, text: String, streaming: Bool) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        messages[index].text = text
+        messages[index].isStreaming = streaming
+    }
+
+    private func refreshBalanceIfNeeded() async {
+        if balanceUnits == nil { await refreshBalance() }
+    }
+
+    private func currentLanguage() -> String {
+        let code = Locale.current.language.languageCode?.identifier ?? "en"
+        return ["lo", "th", "en"].contains(code) ? code : "en"
+    }
+}

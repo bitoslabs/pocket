@@ -21,6 +21,7 @@ const NAV = [
   { id: 'home', labelKey: 'nav.today', icon: 'home' },
   { id: 'journal', labelKey: 'nav.journal', icon: 'book' },
   { id: 'money', labelKey: 'nav.money', icon: 'wallet' },
+  { id: 'assistant', labelKey: 'nav.assistantShort', icon: 'spark' },
   { id: 'profile', labelKey: 'nav.profile', icon: 'user' },
 ];
 
@@ -56,6 +57,7 @@ export class Dock extends Component {
       ),
       navLink(NAV[2]),
       navLink(NAV[3]),
+      navLink(NAV[4]),
     ];
   }
 }

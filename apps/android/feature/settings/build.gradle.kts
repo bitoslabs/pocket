@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:rust-bridge"))
     implementation(project(":core:security"))
+    implementation(project(":core:ai"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)

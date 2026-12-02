@@ -3,6 +3,7 @@ import DesignSystem
 import CoreUI
 import RustBridge
 import AppSecurity
+import AICore
 
 #if os(iOS)
 import UIKit
@@ -122,6 +123,8 @@ public struct SettingsView: View {
     @State private var confirmGenerate = false
     @State private var backupPayload: IdentityBackupPayload?
     @State private var securityMessage: String?
+    @State private var aiBalance: String?
+    @State private var aiBalanceError: String?
 
     public init(
         model: AppModel,
@@ -167,6 +170,17 @@ public struct SettingsView: View {
                                 accountCard
                                 securityCard
                             }
+                        }
+                    }
+
+                    settingsGroup("AI assistant") {
+                        settingsRow(
+                            icon: "sparkles",
+                            title: "Credits & privacy",
+                            subtitle: aiBalance.map { "\($0) credits" }
+                                ?? (vault.hasStoredAISession ? "Tap to load balance" : "Open the Assistant tab to connect")
+                        ) {
+                            detail("AI assistant") { aiCard }
                         }
                     }
 
@@ -241,6 +255,7 @@ public struct SettingsView: View {
         .task {
             await model.bootstrap()
             await loadProfileIfNeeded()
+            await loadAIBalance()
         }
         .onAppear { accentDraft = theme.accentHex }
         .sheet(isPresented: Binding(
@@ -369,6 +384,65 @@ public struct SettingsView: View {
             Button("Cancel", role: .cancel) { pendingCategoryDelete = nil }
         } message: {
             Text("Transactions that used this category keep their history but become uncategorized.")
+        }
+    }
+
+    private var aiCard: some View {
+        VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("AI credits")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                    Text(aiBalance.map { "\($0) credits" } ?? "Not connected")
+                        .font(.title3.monospaced().weight(.bold))
+                        .foregroundStyle(PocketZapColors.text)
+                }
+                Spacer()
+                Button("Refresh") {
+                    Task { await loadAIBalance(force: true) }
+                }
+                .buttonStyle(.bordered)
+            }
+            Text("Pay-as-you-go credits are spent only when you chat. Top up from the Assistant tab with Lightning.")
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.text2)
+            Text("Zero-retention by default: only tool aggregates and short journal snippets leave the device. Raw journal text and private keys are never sent.")
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
+            if let aiBalanceError {
+                Text(aiBalanceError)
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.expense)
+            }
+            if !model.authenticated {
+                Text("Sign in with Nostr to use the assistant.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.zap)
+            }
+        }
+        .padding(16)
+        .background(PocketZapColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    @MainActor
+    private func loadAIBalance(force: Bool = false) async {
+        guard model.authenticated else {
+            aiBalance = nil
+            return
+        }
+        let client = AIClient(model: model, vault: vault)
+        guard force || client.hasSession else { return }
+        do {
+            let balance = try await client.balance()
+            aiBalance = balance.balanceUnits
+            aiBalanceError = nil
+        } catch let error as AIError where error.isPaymentRequired {
+            aiBalance = "0"
+            aiBalanceError = nil
+        } catch {
+            aiBalanceError = error.localizedDescription
         }
     }
 
@@ -720,6 +794,7 @@ public struct SettingsView: View {
             let didSignIn = await model.signIn(secret: secret)
             if didSignIn {
                 try? vault.wipeRemoteSession()
+                try? vault.wipeAISession()
                 try? vault.saveNsec(secret)
                 importText = ""
                 showingImport = false
@@ -734,6 +809,7 @@ public struct SettingsView: View {
         Task {
             if let info = await model.createAccount(), let nsec = info.nsec {
                 try? vault.wipeRemoteSession()
+                try? vault.wipeAISession()
                 try? vault.saveNsec(nsec)
                 generatedNsec = nsec
                 securityMessage = nil
@@ -750,6 +826,7 @@ public struct SettingsView: View {
             do {
                 try vault.wipeNsec()
                 try vault.wipeRemoteSession()
+                try vault.wipeAISession()
             } catch {
                 securityMessage = "The signer was cleared, but the Keychain item could not be removed: \(error.localizedDescription)"
                 isWorking = false
@@ -776,6 +853,7 @@ public struct SettingsView: View {
             do {
                 try vault.wipeNsec()
                 try vault.wipeRemoteSession()
+                try vault.wipeAISession()
             } catch {
                 securityMessage = "The database was erased, but the Keychain item could not be removed: \(error.localizedDescription)"
                 isWorking = false

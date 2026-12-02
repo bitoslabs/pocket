@@ -57,6 +57,7 @@ import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.JournalEntry
 import space.bitos.pocketzap.core.rustbridge.JournalMoods
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -75,6 +76,7 @@ fun JournalScreen(
     openCreate: Boolean = false,
     initialMood: String = "",
     onConsumed: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     viewModel: JournalViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -153,12 +155,15 @@ fun JournalScreen(
                             )
                         }
                     }
-                    TextButton(onClick = {
-                        editing = null
-                        pendingMood = ""
-                        showEditor = true
-                    }) {
-                        Text("New entry", color = PzColors.accent)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PzAssistantButton(onClick = onOpenAssistant)
+                        TextButton(onClick = {
+                            editing = null
+                            pendingMood = ""
+                            showEditor = true
+                        }) {
+                            Text("New entry", color = PzColors.accent)
+                        }
                     }
                 }
             }

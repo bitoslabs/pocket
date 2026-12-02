@@ -13,6 +13,7 @@ public struct DashboardView: View {
     private let model: AppModel
     private let onOpenLedger: () -> Void
     private let onOpenSettings: () -> Void
+    private let onOpenAssistant: () -> Void
     private let onOpenBudgets: () -> Void
     private let onAddExpense: () -> Void
     private let onAddIncome: () -> Void
@@ -22,6 +23,7 @@ public struct DashboardView: View {
         model: AppModel,
         onOpenLedger: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {},
+        onOpenAssistant: @escaping () -> Void = {},
         onOpenBudgets: @escaping () -> Void = {},
         onAddExpense: @escaping () -> Void = {},
         onAddIncome: @escaping () -> Void = {},
@@ -30,6 +32,7 @@ public struct DashboardView: View {
         self.model = model
         self.onOpenLedger = onOpenLedger
         self.onOpenSettings = onOpenSettings
+        self.onOpenAssistant = onOpenAssistant
         self.onOpenBudgets = onOpenBudgets
         self.onAddExpense = onAddExpense
         self.onAddIncome = onAddIncome
@@ -179,6 +182,7 @@ public struct DashboardView: View {
                 }
             }
             Spacer(minLength: PocketZapSpacing.sm)
+            assistantButton
             alertsButton
             Button(action: onOpenSettings) {
                 PocketZapProfileAvatar(
@@ -200,6 +204,21 @@ public struct DashboardView: View {
 
     private var alertCount: Int {
         model.budgetAlerts.count + model.upcomingRecurring.count
+    }
+
+    private var assistantButton: some View {
+        Button(action: onOpenAssistant) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(PocketZapColors.accent)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(PocketZapColors.accent.opacity(0.12)))
+                .overlay(
+                    Circle().strokeBorder(PocketZapColors.accent.opacity(0.28), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("AI assistant")
     }
 
     private var alertsButton: some View {

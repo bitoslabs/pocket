@@ -67,6 +67,7 @@ import space.bitos.pocketzap.core.rustbridge.RecurringFrequencies
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -91,6 +92,7 @@ import space.bitos.pocketzap.core.ui.txTypeLabel
 fun BudgetsScreen(
     openCreate: Boolean = false,
     onConsumed: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     viewModel: BudgetsViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -155,16 +157,19 @@ fun BudgetsScreen(
                             color = PzColors.muted,
                         )
                     }
-                    TextButton(onClick = {
-                        if (tab == 0) {
-                            editingBudget = null
-                            showBudgetEditor = true
-                        } else {
-                            editingRecurring = null
-                            showRecurringEditor = true
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PzAssistantButton(onClick = onOpenAssistant)
+                        TextButton(onClick = {
+                            if (tab == 0) {
+                                editingBudget = null
+                                showBudgetEditor = true
+                            } else {
+                                editingRecurring = null
+                                showRecurringEditor = true
+                            }
+                        }) {
+                            Text(if (tab == 0) "New budget" else "New rule", color = PzColors.accent)
                         }
-                    }) {
-                        Text(if (tab == 0) "New budget" else "New rule", color = PzColors.accent)
                     }
                 }
             }

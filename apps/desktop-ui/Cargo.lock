@@ -2217,6 +2217,7 @@ dependencies = [
  "pocketzap-domain",
  "pocketzap-ffi",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -2253,6 +2254,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tungstenite",
  "ureq",
+ "url",
 ]
 
 [[package]]

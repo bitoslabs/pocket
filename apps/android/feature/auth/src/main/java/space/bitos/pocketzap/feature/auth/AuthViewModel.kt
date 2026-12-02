@@ -196,6 +196,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     return "error"
                 }
                 vault.saveRemoteSession(session)
+                vault.clearAiSession()
                 vault.clearNsec()
                 state = state.copy(
                     restored = false,
@@ -234,6 +235,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = repository.connectRemoteSigner(input.trim(), claimGuest = true)
                 vault.saveRemoteSession(result.session)
+                vault.clearAiSession()
                 vault.clearNsec()
                 state = state.copy(
                     restored = false,
@@ -264,6 +266,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val credentials = repository.importAccount(secret.trim(), claimGuest = true)
                 vault.clearRemoteSession()
                 vault.saveNsec(secret.trim())
+                vault.clearAiSession()
                 state = state.copy(
                     restored = false,
                     authenticated = true,
@@ -292,6 +295,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 vault.clearRemoteSession()
                 vault.saveNsec(nsec)
+                vault.clearAiSession()
                 state = state.copy(
                     restored = false,
                     authenticated = true,

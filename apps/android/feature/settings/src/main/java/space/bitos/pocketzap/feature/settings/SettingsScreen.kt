@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Category
@@ -122,6 +123,7 @@ import space.bitos.pocketzap.core.ui.LocalPocketZapPalette
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
 import space.bitos.pocketzap.core.ui.PzAccentPreset
 import space.bitos.pocketzap.core.ui.PzAccents
+import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -224,6 +226,7 @@ private fun SettingsPage.iconTint(): Color =
 @Composable
 fun SettingsScreen(
     onLoggedOut: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -323,6 +326,7 @@ fun SettingsScreen(
             state = state,
             appVersion = appVersion,
             onOpen = { pageKey = it.key },
+            onOpenAssistant = onOpenAssistant,
         )
     } else {
         SettingsDetail(
@@ -588,6 +592,7 @@ private fun SettingsHome(
     state: SettingsUiState,
     appVersion: String,
     onOpen: (SettingsPage) -> Unit,
+    onOpenAssistant: () -> Unit,
 ) {
     val identity = state.authInfo.npub ?: state.authInfo.owner
     val initial = identity.firstOrNull()?.uppercaseChar()?.toString() ?: "P"
@@ -604,18 +609,24 @@ private fun SettingsHome(
         verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
     ) {
         item {
-            Column {
-                Text(
-                    "Settings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = PzColors.text,
-                )
-                Text(
-                    "Your account, preferences and network.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PzColors.muted,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Settings",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Your account, preferences and network.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = PzColors.muted,
+                    )
+                }
+                PzAssistantButton(onClick = onOpenAssistant)
             }
         }
 
@@ -722,6 +733,40 @@ private fun SettingsHome(
                     },
                     onClick = { onOpen(SettingsPage.Identity) },
                 )
+            }
+        }
+
+        item {
+            PzCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(PzColors.accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("AI assistant", fontWeight = FontWeight.SemiBold, color = PzColors.text)
+                        Text(
+                            state.aiBalance?.let { "$it credits · open the Assistant tab to top up" }
+                                ?: "Open the Assistant tab to connect and check credits",
+                            fontSize = 11.sp,
+                            color = PzColors.muted,
+                        )
+                        Text(
+                            "Zero-retention: only tool aggregates leave the device.",
+                            fontSize = 10.sp,
+                            color = PzColors.muted,
+                        )
+                    }
+                }
             }
         }
 

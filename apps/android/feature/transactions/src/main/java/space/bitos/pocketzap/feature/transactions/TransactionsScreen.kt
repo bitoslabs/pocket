@@ -84,6 +84,7 @@ import space.bitos.pocketzap.core.rustbridge.LedgerAccount
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -108,6 +109,7 @@ fun TransactionsScreen(
     onConsumed: () -> Unit = {},
     onQuickAddConsumed: () -> Unit = {},
     onManageAccounts: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     viewModel: TransactionsViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -185,6 +187,7 @@ fun TransactionsScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        PzAssistantButton(onClick = onOpenAssistant)
                         if (filtersActive) {
                             TextButton(onClick = {
                                 viewModel.setQuery("")

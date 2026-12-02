@@ -7,8 +7,11 @@
 
 #![forbid(unsafe_code)]
 
+mod ai;
+
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui;
@@ -19,6 +22,7 @@ use pocketzap_domain::{
     Category, CategoryType, CurrencyCode, InvestmentAsset, JournalEntry, JournalMood,
     LedgerAccount, RecurringFrequency, RecurringRule, Transaction, TxType,
 };
+use ai::{default_ai_session_path, AiClient, ChatReply};
 use pocketzap_ffi::{
     CategorySpending, CategoryTrend, ContractError, CoreConfig, DashboardSnapshot, JournalFilter,
     PocketZapCore, RecurringStats, SyncStatus, TransactionFilter, TransactionStats,
@@ -498,6 +502,17 @@ fn pz_chip(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
         .galley(rect.min + egui::vec2(8.0, 3.0), galley, fg);
 }
 
+fn pz_badge(ui: &mut egui::Ui, text: &str, color: Color32) {
+    egui::Frame::NONE
+        .fill(color.gamma_multiply(0.16))
+        .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.35)))
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(12.0).color(pz().text));
+        });
+}
+
 fn pz_section(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: Option<&str>) {
     let palette = pz();
     ui.label(
@@ -916,16 +931,18 @@ enum Tab {
     Journal,
     Budgets,
     Recurring,
+    Assistant,
     Settings,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [
+    const ALL: [Tab; 7] = [
         Tab::Dashboard,
         Tab::Transactions,
         Tab::Journal,
         Tab::Budgets,
         Tab::Recurring,
+        Tab::Assistant,
         Tab::Settings,
     ];
 
@@ -936,6 +953,7 @@ impl Tab {
             Tab::Journal => "Journal",
             Tab::Budgets => "Budgets",
             Tab::Recurring => "Recurring",
+            Tab::Assistant => "Assistant",
             Tab::Settings => "Settings",
         }
     }
@@ -1129,6 +1147,61 @@ struct RateRow {
     updated_at_ms: i64,
 }
 
+#[derive(Clone)]
+enum AiRole {
+    User,
+    Assistant,
+    Tool,
+    Proposal,
+}
+
+#[derive(Clone)]
+struct AiDraft {
+    amount: String,
+    currency: String,
+    category: Option<String>,
+    note: Option<String>,
+}
+
+#[derive(Clone)]
+struct AiUiMessage {
+    role: AiRole,
+    text: String,
+    tool_name: Option<String>,
+    draft: Option<AiDraft>,
+    streaming: bool,
+    saved: bool,
+}
+
+enum AiEvent {
+    Delta(String),
+    Done(ChatReply),
+    Error(String),
+    TopupStatus(String),
+    Balance(String),
+}
+
+fn ai_tool_label(name: Option<&str>) -> &'static str {
+    match name {
+        Some("get_monthly_budget_status") => "Checking budgets…",
+        Some("get_spending_by_category") => "Adding up spending…",
+        Some("get_zap_summary") => "Counting zaps…",
+        Some("search_journal_notes") => "Searching private notes…",
+        Some("propose_transaction") => "Preparing a transaction draft…",
+        _ => "Reading local data…",
+    }
+}
+
+fn ai_snippet(text: &str, max: usize) -> String {
+    let cleaned = text.replace('\n', " ");
+    let trimmed = cleaned.trim();
+    if trimmed.chars().count() > max {
+        format!("{}…", trimmed.chars().take(max).collect::<String>())
+    } else {
+        trimmed.to_string()
+    }
+}
+
 struct DesktopApp {
     core: PocketZapCore,
     db_label: String,
@@ -1195,6 +1268,22 @@ struct DesktopApp {
     splash_started: Instant,
     show_splash: bool,
     brand_texture: Option<egui::TextureHandle>,
+
+    ai_client: AiClient,
+    ai_messages: Vec<AiUiMessage>,
+    ai_history: Vec<serde_json::Value>,
+    ai_input: String,
+    ai_busy: bool,
+    ai_connected: bool,
+    ai_balance: Option<String>,
+    ai_packs: Vec<serde_json::Value>,
+    ai_show_topup: bool,
+    ai_invoice: Option<String>,
+    ai_topup_status: Option<String>,
+    ai_error: Option<String>,
+    ai_rx: Option<mpsc::Receiver<AiEvent>>,
+    ai_topup_rx: Option<mpsc::Receiver<AiEvent>>,
+    ai_cancel: Arc<AtomicBool>,
 }
 
 impl DesktopApp {
@@ -1202,6 +1291,8 @@ impl DesktopApp {
         let appearance_path = default_appearance_path();
         let appearance = PzAppearance::load(appearance_path.as_deref());
         let accent_input = appearance.accent_hex.clone();
+        let ai_client = AiClient::new(default_ai_session_path());
+        let ai_connected = ai_client.has_session();
         let mut app = Self {
             core,
             db_label,
@@ -1267,6 +1358,21 @@ impl DesktopApp {
             splash_started: Instant::now(),
             show_splash: true,
             brand_texture: None,
+            ai_client,
+            ai_messages: Vec::new(),
+            ai_history: Vec::new(),
+            ai_input: String::new(),
+            ai_busy: false,
+            ai_connected,
+            ai_balance: None,
+            ai_packs: Vec::new(),
+            ai_show_topup: false,
+            ai_invoice: None,
+            ai_topup_status: None,
+            ai_error: None,
+            ai_rx: None,
+            ai_topup_rx: None,
+            ai_cancel: Arc::new(AtomicBool::new(false)),
         };
         app.refresh_all();
         app
@@ -1426,6 +1532,11 @@ impl DesktopApp {
     fn perform_erase(&mut self) {
         match self.core.erase_all_data(now_ms()) {
             Ok(()) => {
+                self.ai_client.clear();
+                self.ai_messages.clear();
+                self.ai_history.clear();
+                self.ai_balance = None;
+                self.ai_connected = false;
                 self.generated_nsec = None;
                 self.generated_nsec_revealed = false;
                 self.import_secret.clear();
@@ -1453,7 +1564,8 @@ impl DesktopApp {
                 (egui::Key::Num3, Tab::Journal),
                 (egui::Key::Num4, Tab::Budgets),
                 (egui::Key::Num5, Tab::Recurring),
-                (egui::Key::Num6, Tab::Settings),
+                (egui::Key::Num6, Tab::Assistant),
+                (egui::Key::Num7, Tab::Settings),
             ] {
                 if input.consume_key(egui::Modifiers::COMMAND, key) {
                     next_tab = Some(tab);
@@ -2372,7 +2484,7 @@ impl DesktopApp {
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.label(
-                        RichText::new("Cmd/Ctrl+1-6 · Cmd/Ctrl+R")
+                        RichText::new("Cmd/Ctrl+1-7 · Cmd/Ctrl+R")
                             .size(9.5)
                             .color(pz().muted),
                     );
@@ -2413,6 +2525,7 @@ impl DesktopApp {
                     Tab::Journal => self.tab_journal(ui),
                     Tab::Budgets => self.tab_budgets(ui),
                     Tab::Recurring => self.tab_recurring(ui),
+                    Tab::Assistant => self.tab_assistant(ui),
                     Tab::Settings => self.tab_settings(ui),
                 });
         });
@@ -3939,11 +4052,870 @@ impl DesktopApp {
         }
     }
 
+    // -- UI: Assistant -----------------------------------------------------
+
+    fn ai_authenticated(&self) -> bool {
+        self.sync.as_ref().map(|s| s.authenticated).unwrap_or(false)
+    }
+
+    fn ai_context(&self) -> String {
+        format!(
+            "App: PocketZap (local-first personal finance journal).\nToday: {}.\nNever ask for nsec/private keys. Tools are read-only; propose_transaction is a draft.",
+            format_date(now_ms())
+        )
+    }
+
+    fn ai_access(&mut self) -> Option<String> {
+        if !self.ai_authenticated() {
+            self.ai_error = Some("Connect a Nostr identity to use the assistant.".to_string());
+            return None;
+        }
+        match self.ai_client.ensure_access(&self.core) {
+            Ok(access) => {
+                self.ai_connected = true;
+                self.ai_error = None;
+                Some(access)
+            }
+            Err(error) => {
+                self.ai_error = Some(error);
+                None
+            }
+        }
+    }
+
+    fn tab_assistant(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("ASSISTANT")
+                        .size(10.0)
+                        .strong()
+                        .color(pz().accent),
+                );
+                ui.heading("Private AI over your ledger");
+                ui.label(
+                    RichText::new("Only tool aggregates and short journal snippets leave this device.")
+                        .size(11.0)
+                        .color(pz().muted),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Top up").clicked() {
+                    self.open_ai_topup();
+                }
+                if let Some(balance) = &self.ai_balance {
+                    ui.label(
+                        RichText::new(format!("{balance} credits"))
+                            .size(11.0)
+                            .strong()
+                            .color(pz().zap),
+                    );
+                }
+            });
+        });
+        ui.add_space(8.0);
+
+        if let Some(error) = &self.ai_error {
+            ui.colored_label(pz().expense, RichText::new(error).size(11.0));
+            ui.add_space(4.0);
+        }
+
+        if !self.ai_authenticated() {
+            pz_card_frame().show(ui, |ui| {
+                pz_section(ui, "Connect to use the assistant", "Nostr sign-in required", None);
+                ui.label(
+                    RichText::new(
+                        "Sign in with Nostr first. The assistant authenticates with your key and only receives local aggregates.",
+                    )
+                    .size(11.5)
+                    .color(pz().text2),
+                );
+            });
+            return;
+        }
+
+        pz_card_frame().show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("ai_thread")
+                .max_height(440.0)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if self.ai_messages.is_empty() {
+                        ui.label(
+                            RichText::new("Ask your money anything")
+                                .size(17.0)
+                                .strong()
+                                .color(pz().text),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Try: How are my budgets doing this month? · Where did my money go? · How many sats did I zap?",
+                            )
+                            .size(11.0)
+                            .color(pz().muted),
+                        );
+                        ui.add_space(6.0);
+                    }
+
+                    let mut save_index: Option<usize> = None;
+                    let mut discard_index: Option<usize> = None;
+                    for (index, message) in self.ai_messages.iter().enumerate() {
+                        match message.role {
+                            AiRole::User => {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::TOP),
+                                    |ui| {
+                                        pz_badge(ui, &message.text, pz().accent);
+                                    },
+                                );
+                            }
+                            AiRole::Assistant => {
+                                if message.streaming && message.text.is_empty() {
+                                    ui.label(RichText::new("Thinking…").size(11.0).color(pz().muted));
+                                } else {
+                                    ui.label(
+                                        RichText::new(&message.text)
+                                            .size(12.0)
+                                            .color(pz().text),
+                                    );
+                                }
+                            }
+                            AiRole::Tool => {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "⚡ {}",
+                                        ai_tool_label(message.tool_name.as_deref())
+                                    ))
+                                    .size(10.0)
+                                    .color(pz().muted),
+                                );
+                            }
+                            AiRole::Proposal => {
+                                if let Some(draft) = &message.draft {
+                                    pz_card_frame().show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new("TRANSACTION DRAFT")
+                                                .size(9.5)
+                                                .strong()
+                                                .color(pz().accent),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} {}",
+                                                draft.amount, draft.currency
+                                            ))
+                                            .size(19.0)
+                                            .strong()
+                                            .color(pz().text),
+                                        );
+                                        if let Some(category) = &draft.category {
+                                            ui.label(
+                                                RichText::new(format!("Category: {category}"))
+                                                    .size(10.5)
+                                                    .color(pz().text2),
+                                            );
+                                        }
+                                        if let Some(note) = &draft.note {
+                                            ui.label(
+                                                RichText::new(note).size(10.5).color(pz().text2),
+                                            );
+                                        }
+                                        if message.saved {
+                                            ui.colored_label(
+                                                pz().income,
+                                                RichText::new("Saved as an expense").size(10.5),
+                                            );
+                                        } else {
+                                            ui.horizontal(|ui| {
+                                                if ui.button("Save as expense").clicked() {
+                                                    save_index = Some(index);
+                                                }
+                                                if ui.button("Discard").clicked() {
+                                                    discard_index = Some(index);
+                                                }
+                                            });
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                        ui.add_space(5.0);
+                    }
+                    if let Some(index) = save_index {
+                        self.save_ai_draft(index);
+                    }
+                    if let Some(index) = discard_index {
+                        self.ai_messages.remove(index);
+                    }
+                });
+
+            ui.separator();
+            ui.add(
+                egui::TextEdit::multiline(&mut self.ai_input)
+                    .desired_rows(2)
+                    .hint_text("Ask about budgets, spending, zaps or journal notes…"),
+            );
+            ui.horizontal(|ui| {
+                if self.ai_busy {
+                    if ui.button("Stop").clicked() {
+                        self.ai_cancel.store(true, Ordering::Relaxed);
+                        self.ai_busy = false;
+                    }
+                } else {
+                    let can_send = !self.ai_input.trim().is_empty();
+                    if ui.add_enabled(can_send, egui::Button::new("Send")).clicked() {
+                        let text = self.ai_input.trim().to_string();
+                        self.ai_input.clear();
+                        self.ai_send(text);
+                    }
+                }
+                ui.label(
+                    RichText::new("Zero-retention · aggregates only · no private keys")
+                        .size(9.5)
+                        .color(pz().muted),
+                );
+            });
+        });
+    }
+
+    fn ai_send(&mut self, text: String) {
+        if text.is_empty() || self.ai_busy {
+            return;
+        }
+        if !self.ai_authenticated() {
+            self.ai_error = Some("Connect a Nostr identity to use the assistant.".to_string());
+            return;
+        }
+        self.ai_cancel.store(false, Ordering::Relaxed);
+        self.ai_error = None;
+        self.ai_messages.push(AiUiMessage {
+            role: AiRole::User,
+            text: text.clone(),
+            tool_name: None,
+            draft: None,
+            streaming: false,
+            saved: false,
+        });
+        self.ai_history.push(serde_json::json!({
+            "role": "user",
+            "content": text,
+        }));
+        self.ai_messages.push(AiUiMessage {
+            role: AiRole::Assistant,
+            text: String::new(),
+            tool_name: None,
+            draft: None,
+            streaming: true,
+            saved: false,
+        });
+        self.ai_busy = true;
+        self.start_ai_round();
+    }
+
+    fn start_ai_round(&mut self) {
+        let Some(access) = self.ai_access() else {
+            self.ai_busy = false;
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        self.ai_rx = Some(receiver);
+        let client = self.ai_client.clone();
+        let messages = self.ai_history.clone();
+        let context = self.ai_context();
+        let cancel = self.ai_cancel.clone();
+        std::thread::spawn(move || {
+            let delta_sender = sender.clone();
+            let result = client.chat_stream(&access, &messages, &context, &cancel, |delta| {
+                let _ = delta_sender.send(AiEvent::Delta(delta.to_string()));
+            });
+            let _ = sender.send(match result {
+                Ok(reply) => AiEvent::Done(reply),
+                Err(error) => AiEvent::Error(error),
+            });
+        });
+    }
+
+    fn pump_ai_events(&mut self, ctx: &egui::Context) {
+        let mut events = Vec::new();
+        if let Some(receiver) = self.ai_rx.take() {
+            while let Ok(event) = receiver.try_recv() {
+                events.push(event);
+            }
+            self.ai_rx = Some(receiver);
+        }
+        if let Some(receiver) = self.ai_topup_rx.take() {
+            let mut topup_events = Vec::new();
+            while let Ok(event) = receiver.try_recv() {
+                topup_events.push(event);
+            }
+            self.ai_topup_rx = Some(receiver);
+            events.extend(topup_events);
+        }
+        let mut clear_topup_rx = false;
+        for event in events {
+            match event {
+                AiEvent::Delta(delta) => {
+                    if let Some(message) = self
+                        .ai_messages
+                        .iter_mut()
+                        .rev()
+                        .find(|m| matches!(m.role, AiRole::Assistant) && m.streaming)
+                    {
+                        message.text.push_str(&delta);
+                    }
+                }
+                AiEvent::Done(reply) => self.finish_ai_round(reply),
+                AiEvent::Error(error) => {
+                    self.ai_busy = false;
+                    self.ai_rx = None;
+                    if let Some(message) = self
+                        .ai_messages
+                        .iter_mut()
+                        .rev()
+                        .find(|m| matches!(m.role, AiRole::Assistant) && m.streaming)
+                    {
+                        message.streaming = false;
+                        if message.text.is_empty() {
+                            message.text = error.clone();
+                        }
+                    }
+                    self.ai_error = Some(error);
+                }
+                AiEvent::TopupStatus(status) => {
+                    if status == "paid" {
+                        self.ai_topup_status = Some("Paid — credits added".to_string());
+                        clear_topup_rx = true;
+                    } else if status == "expired" {
+                        self.ai_topup_status = Some("Invoice expired".to_string());
+                        clear_topup_rx = true;
+                    } else if status == "failed" {
+                        self.ai_topup_status = Some("Payment failed".to_string());
+                        clear_topup_rx = true;
+                    } else if status == "Stopped" {
+                        clear_topup_rx = true;
+                    } else {
+                        self.ai_topup_status = Some(status);
+                        clear_topup_rx = true;
+                    }
+                }
+                AiEvent::Balance(balance) => {
+                    self.ai_balance = Some(balance);
+                }
+            }
+        }
+        if clear_topup_rx {
+            self.ai_topup_rx = None;
+        }
+        if self.ai_busy || self.ai_topup_rx.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(60));
+        }
+    }
+
+    fn finish_ai_round(&mut self, reply: ChatReply) {
+        if let Some(message) = self
+            .ai_messages
+            .iter_mut()
+            .rev()
+            .find(|m| matches!(m.role, AiRole::Assistant) && m.streaming)
+        {
+            message.text = reply.text.clone();
+            message.streaming = false;
+        }
+
+        if reply.tool_calls.is_empty() {
+            self.ai_history.push(serde_json::json!({
+                "role": "assistant",
+                "content": reply.text,
+            }));
+            self.ai_busy = false;
+            self.ai_rx = None;
+            return;
+        }
+
+        if reply.text.is_empty() {
+            if let Some(index) = self
+                .ai_messages
+                .iter()
+                .rposition(|m| matches!(m.role, AiRole::Assistant) && !m.streaming && m.text.is_empty())
+            {
+                self.ai_messages.remove(index);
+            }
+        }
+
+        let calls: Vec<serde_json::Value> = reply
+            .tool_calls
+            .iter()
+            .map(|call| {
+                serde_json::json!({
+                    "id": call.id,
+                    "name": call.name,
+                    "arguments": call.arguments,
+                })
+            })
+            .collect();
+        self.ai_history.push(serde_json::json!({
+            "role": "assistant",
+            "content": reply.text,
+            "toolCalls": calls,
+        }));
+
+        for call in reply.tool_calls {
+            let outcome = self.execute_ai_tool(&call.name, &call.arguments);
+            self.ai_history.push(serde_json::json!({
+                "role": "tool",
+                "toolCallId": call.id,
+                "name": call.name,
+                "content": outcome.to_string(),
+            }));
+            self.ai_messages.push(AiUiMessage {
+                role: AiRole::Tool,
+                text: String::new(),
+                tool_name: Some(call.name.clone()),
+                draft: None,
+                streaming: false,
+                saved: false,
+            });
+            if outcome.get("type").and_then(|v| v.as_str()) == Some("proposal") {
+                if let Some(draft) = outcome.get("draft") {
+                    self.ai_messages.push(AiUiMessage {
+                        role: AiRole::Proposal,
+                        text: String::new(),
+                        tool_name: None,
+                        draft: Some(AiDraft {
+                            amount: draft
+                                .get("amount")
+                                .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+                                .unwrap_or_default(),
+                            currency: draft
+                                .get("currency")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("SAT")
+                                .to_string(),
+                            category: draft
+                                .get("category")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                            note: draft
+                                .get("note")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                        }),
+                        streaming: false,
+                        saved: false,
+                    });
+                }
+            }
+        }
+        self.start_ai_round();
+    }
+
+    fn execute_ai_tool(&mut self, name: &str, arguments: &str) -> serde_json::Value {
+        let args = serde_json::from_str::<serde_json::Value>(arguments).unwrap_or_default();
+        let arg_str = |key: &str| args.get(key).and_then(|v| v.as_str()).map(str::to_string);
+        match name {
+            "get_monthly_budget_status" => {
+                let (start, _end) = arg_str("month")
+                    .and_then(|month| parse_date_ms(&format!("{month}-01")))
+                    .map(month_bounds)
+                    .unwrap_or_else(|| month_bounds(now_ms()));
+                let budgets = self.core.list_budgets().unwrap_or_default();
+                let progress = self.core.all_budget_progress(now_ms()).unwrap_or_default();
+                let categories = self.core.list_categories().unwrap_or_default();
+                let rows: Vec<serde_json::Value> = budgets
+                    .iter()
+                    .filter(|b| b.is_active && b.period == BudgetPeriod::Monthly)
+                    .map(|budget| {
+                        let item = progress.iter().find(|p| p.budget_id == budget.id);
+                        let category = categories
+                            .iter()
+                            .find(|c| c.id == budget.category_id)
+                            .map(|c| c.name.clone())
+                            .unwrap_or_else(|| budget.name.clone());
+                        serde_json::json!({
+                            "budgetId": budget.id,
+                            "categoryId": budget.category_id,
+                            "category": category,
+                            "period": "monthly",
+                            "amount": budget.amount,
+                            "spent": item.map(|i| i.spent).unwrap_or(0.0),
+                            "remaining": item.map(|i| i.remaining).unwrap_or(budget.amount),
+                            "percentage": item.map(|i| i.percentage).unwrap_or(0.0),
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "month": arg_str("month").unwrap_or_else(|| format_date(start)[..7].to_string()),
+                    "budgets": rows,
+                })
+            }
+            "get_spending_by_category" => {
+                let (start, end) = self.ai_range(&args);
+                let transactions = self
+                    .core
+                    .filter_transactions(&TransactionFilter {
+                        start_date: Some(start),
+                        end_date: Some(end),
+                        ..Default::default()
+                    })
+                    .unwrap_or_default();
+                let categories = self.core.list_categories().unwrap_or_default();
+                let mut income = 0.0;
+                let mut expenses = 0.0;
+                let mut by_category = std::collections::BTreeMap::<String, f64>::new();
+                for tx in transactions {
+                    match tx.tx_type {
+                        TxType::Income => income += tx.amount,
+                        TxType::Expense => {
+                            expenses += tx.amount;
+                            *by_category
+                                .entry(tx.category.unwrap_or_else(|| "uncategorized".to_string()))
+                                .or_default() += tx.amount;
+                        }
+                        _ => {}
+                    }
+                }
+                let rows: Vec<serde_json::Value> = by_category
+                    .into_iter()
+                    .map(|(id, amount)| {
+                        let name = categories
+                            .iter()
+                            .find(|c| c.id == id)
+                            .map(|c| c.name.clone())
+                            .unwrap_or_else(|| id.clone());
+                        serde_json::json!({"category": id, "name": name, "amount": amount})
+                    })
+                    .collect();
+                serde_json::json!({
+                    "from": start,
+                    "to": end,
+                    "income": income,
+                    "expenses": expenses,
+                    "net": income - expenses,
+                    "byCategory": rows,
+                })
+            }
+            "get_zap_summary" => {
+                let (start, end) = self.ai_range(&args);
+                let transactions = self
+                    .core
+                    .filter_transactions(&TransactionFilter {
+                        start_date: Some(start),
+                        end_date: Some(end),
+                        ..Default::default()
+                    })
+                    .unwrap_or_default();
+                let mut received = 0.0;
+                let mut sent = 0.0;
+                let mut count = 0;
+                for tx in transactions {
+                    if tx.bolt11.as_deref().unwrap_or_default().is_empty() {
+                        continue;
+                    }
+                    count += 1;
+                    if tx.tx_type == TxType::Income {
+                        received += tx.amount;
+                    } else {
+                        sent += tx.amount;
+                    }
+                }
+                serde_json::json!({
+                    "from": start,
+                    "to": end,
+                    "receivedSats": received,
+                    "sentSats": sent,
+                    "netSats": received - sent,
+                    "count": count,
+                })
+            }
+            "search_journal_notes" => {
+                let query = arg_str("query").unwrap_or_default();
+                if query.trim().is_empty() {
+                    return serde_json::json!({"query": query, "notes": []});
+                }
+                let limit = args
+                    .get("limit")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(5)
+                    .clamp(1, 50) as usize;
+                let entries = self
+                    .core
+                    .filter_journal(&JournalFilter {
+                        search: Some(query.clone()),
+                        limit: Some(limit),
+                        ..Default::default()
+                    })
+                    .unwrap_or_default();
+                let notes: Vec<serde_json::Value> = entries
+                    .into_iter()
+                    .map(|entry| {
+                        serde_json::json!({
+                            "id": entry.id,
+                            "title": if entry.title.is_empty() { ai_snippet(&entry.text, 60) } else { entry.title },
+                            "snippet": ai_snippet(&entry.text, 140),
+                            "createdAt": entry.created_at,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({"query": query, "notes": notes})
+            }
+            "propose_transaction" => {
+                let amount = args
+                    .get("amount")
+                    .and_then(|v| v.as_str().map(str::to_string).or_else(|| Some(v.to_string())))
+                    .unwrap_or_default();
+                let parsed = amount.parse::<f64>().unwrap_or(0.0);
+                if parsed <= 0.0 {
+                    return serde_json::json!({"error": "amount must be a positive number"});
+                }
+                let currency = arg_str("currency")
+                    .unwrap_or_else(|| "SAT".to_string())
+                    .to_uppercase();
+                let currency = if currency == "SATS" { "SAT".to_string() } else { currency };
+                if !["SAT", "LAK", "THB", "USD"].contains(&currency.as_str()) {
+                    return serde_json::json!({"error": format!("Unsupported currency: {currency}")});
+                }
+                serde_json::json!({
+                    "type": "proposal",
+                    "requiresConfirmation": true,
+                    "draft": {
+                        "amount": amount,
+                        "currency": currency,
+                        "category": arg_str("category").unwrap_or_default(),
+                        "note": arg_str("note").unwrap_or_default(),
+                        "occurredAt": arg_str("occurredAt").unwrap_or_default(),
+                    }
+                })
+            }
+            _ => serde_json::json!({"error": format!("Unknown tool: {name}")}),
+        }
+    }
+
+    fn ai_range(&self, args: &serde_json::Value) -> (i64, i64) {
+        let fallback = month_bounds(now_ms());
+        let start = args
+            .get("from")
+            .and_then(|v| v.as_str())
+            .and_then(parse_date_ms)
+            .unwrap_or(fallback.0);
+        let end = args
+            .get("to")
+            .and_then(|v| v.as_str())
+            .and_then(parse_date_ms)
+            .map(|value| value + MS_PER_DAY - 1)
+            .unwrap_or(fallback.1);
+        if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        }
+    }
+
+    fn save_ai_draft(&mut self, index: usize) {
+        let Some(draft) = self.ai_messages.get(index).and_then(|m| m.draft.clone()) else {
+            return;
+        };
+        let amount = draft.amount.parse::<f64>().unwrap_or(0.0);
+        if amount <= 0.0 {
+            self.error = "Amount must be a positive number".to_string();
+            return;
+        }
+        let tx = Transaction {
+            id: self.next_id("tx"),
+            owner: String::new(),
+            tx_type: TxType::Expense,
+            amount,
+            unit: CurrencyCode::parse(&draft.currency),
+            fiat_amount: None,
+            fiat_currency: None,
+            sats_amount: None,
+            description: draft.note.clone(),
+            category: draft.category.clone(),
+            direction: None,
+            account_id: None,
+            from_account_id: None,
+            to_account_id: None,
+            asset_id: None,
+            asset_quantity: None,
+            sender: None,
+            sender_pubkey: None,
+            recipient: None,
+            bolt11: None,
+            preimage: None,
+            event_id: None,
+            relay: None,
+            is_manual: true,
+            created_at: now_ms(),
+            updated_at: 0,
+        };
+        match self.core.upsert_transaction(tx, now_ms()) {
+            Ok(_) => {
+                if let Some(message) = self.ai_messages.get_mut(index) {
+                    message.saved = true;
+                }
+                self.set_ok("Transaction saved from assistant draft");
+                self.refresh_transactions();
+                self.refresh_dashboard();
+            }
+            Err(error) => self.error = error.to_string(),
+        }
+    }
+
+    fn open_ai_topup(&mut self) {
+        let Some(access) = self.ai_access() else {
+            return;
+        };
+        self.ai_show_topup = true;
+        self.ai_invoice = None;
+        self.ai_topup_status = None;
+        match self.ai_client.packs(&access) {
+            Ok(packs) => self.ai_packs = packs,
+            Err(error) => self.ai_error = Some(error),
+        }
+        if let Ok(balance) = self.ai_client.balance(&access) {
+            self.ai_balance = Some(balance);
+        }
+    }
+
+    fn start_ai_topup(&mut self, pack_id: String) {
+        let Some(access) = self.ai_access() else {
+            return;
+        };
+        match self.ai_client.create_topup(&access, &pack_id) {
+            Ok((order, invoice)) => {
+                self.ai_invoice = Some(invoice);
+                self.ai_topup_status = Some("Waiting for payment…".to_string());
+                let (sender, receiver) = mpsc::channel();
+                self.ai_topup_rx = Some(receiver);
+                let client = self.ai_client.clone();
+                let cancel = self.ai_cancel.clone();
+                std::thread::spawn(move || {
+                    match client.wait_for_payment(&access, &order, &cancel) {
+                        Ok(status) => {
+                            let _ = sender.send(AiEvent::TopupStatus(status.clone()));
+                            if status == "paid" {
+                                if let Ok(balance) = client.balance(&access) {
+                                    let _ = sender.send(AiEvent::Balance(balance));
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            let _ = sender.send(AiEvent::TopupStatus(error));
+                        }
+                    }
+                });
+            }
+            Err(error) => {
+                self.ai_error = Some(error);
+                self.ai_show_topup = true;
+            }
+        }
+    }
+
+    fn ai_topup_window(&mut self, ctx: &egui::Context) {
+        if !self.ai_show_topup {
+            return;
+        }
+        let packs = self.ai_packs.clone();
+        let mut buy: Option<String> = None;
+        let mut close = false;
+        egui::Window::new("Top up AI credits")
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                if let Some(balance) = &self.ai_balance {
+                    ui.label(format!("Balance: {balance} credits"));
+                }
+                ui.label(
+                    RichText::new(
+                        "Choose a pack. Credits are added after the Lightning invoice is paid.",
+                    )
+                    .size(10.5)
+                    .color(pz().muted),
+                );
+                for pack in &packs {
+                    let id = pack
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    let label = pack
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Credit pack");
+                    let credits = pack
+                        .get("credits")
+                        .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+                        .unwrap_or_default();
+                    let sats = pack
+                        .get("prices")
+                        .and_then(|p| p.get("SAT"))
+                        .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+                        .unwrap_or_default();
+                    if ui
+                        .button(format!("{label} · {credits} credits · {sats} sats"))
+                        .clicked()
+                    {
+                        buy = Some(id);
+                    }
+                }
+                if let Some(invoice) = &self.ai_invoice {
+                    ui.separator();
+                    ui.label(RichText::new(invoice).size(9.5).monospace());
+                }
+                if let Some(status) = &self.ai_topup_status {
+                    ui.label(RichText::new(status).size(10.5).color(pz().text2));
+                }
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
+            });
+        if let Some(id) = buy {
+            self.start_ai_topup(id);
+        }
+        if close {
+            self.ai_show_topup = false;
+        }
+    }
+
     // -- UI: Settings ------------------------------------------------------
 
     fn tab_settings(&mut self, ui: &mut egui::Ui) {
         ui.heading("Settings");
         ui.separator();
+
+        pz_card_frame().show(ui, |ui| {
+            pz_section(
+                ui,
+                "AI assistant",
+                "Credits & privacy",
+                Some("Zero-retention by default; only tool aggregates leave the device"),
+            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(
+                        self.ai_balance
+                            .as_ref()
+                            .map(|b| format!("{b} credits"))
+                            .unwrap_or_else(|| {
+                                if self.ai_connected {
+                                    "Tap Top up to load balance".to_string()
+                                } else {
+                                    "Open the Assistant tab to connect".to_string()
+                                }
+                            }),
+                    )
+                    .size(12.0)
+                    .color(pz().text2),
+                );
+                if ui.button("Top up").clicked() {
+                    self.open_ai_topup();
+                }
+                if ui.button("Refresh balance").clicked() {
+                    self.open_ai_topup();
+                }
+            });
+        });
+        ui.add_space(8.0);
 
         let mut appearance_changed = false;
         pz_card_frame().show(ui, |ui| {
@@ -4092,6 +5064,11 @@ impl DesktopApp {
                     let result = self.core.logout(now_ms());
                     match result {
                         Ok(()) => {
+                            self.ai_client.clear();
+                            self.ai_messages.clear();
+                            self.ai_history.clear();
+                            self.ai_balance = None;
+                            self.ai_connected = false;
                             self.generated_nsec = None;
                             self.generated_nsec_revealed = false;
                             self.set_ok("Logged out; guest mode restored");
@@ -4739,6 +5716,7 @@ impl eframe::App for DesktopApp {
             return;
         }
 
+        self.pump_ai_events(ctx);
         self.handle_shortcuts(ctx);
         self.top_bar(ctx);
         self.status_bar(ctx);
@@ -4746,6 +5724,7 @@ impl eframe::App for DesktopApp {
         self.central(ctx);
         self.delete_modal(ctx);
         self.erase_modal(ctx);
+        self.ai_topup_window(ctx);
     }
 }
 

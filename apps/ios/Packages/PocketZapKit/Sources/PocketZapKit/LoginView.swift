@@ -287,6 +287,7 @@ public struct LoginView: View {
             if signedIn {
                 do {
                     try vault.wipeRemoteSession()
+                    try vault.wipeAISession()
                     try vault.saveNsec(value)
                 } catch {
                     localError = error.localizedDescription
@@ -306,6 +307,7 @@ public struct LoginView: View {
             if let info = await model.createAccount(), let nsec = info.nsec {
                 do {
                     try vault.wipeRemoteSession()
+                    try vault.wipeAISession()
                     try vault.saveNsec(nsec)
                     generatedNsec = nsec
                 } catch {
@@ -368,6 +370,7 @@ public struct LoginView: View {
                 return
             }
             do {
+                try vault.wipeAISession()
                 try vault.saveRemoteSession(session)
                 try? vault.wipeNsec()
                 isWorking = false
@@ -416,7 +419,8 @@ public struct LoginView: View {
                         return
                     }
                     do {
-                        try vault.saveRemoteSession(session)
+                        try vault.wipeAISession()
+                try vault.saveRemoteSession(session)
                         try? vault.wipeNsec()
                         qrTask?.cancel()
                         finish()

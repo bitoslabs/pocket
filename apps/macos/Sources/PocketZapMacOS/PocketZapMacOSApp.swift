@@ -10,6 +10,7 @@ import FeatureTransactions
 import FeatureJournal
 import FeatureBudgets
 import FeatureSettings
+import FeatureAssistant
 
 @main
 struct PocketZapMacOSApp: App {
@@ -172,6 +173,8 @@ struct PocketZapMacOSApp: App {
             JournalView(model: session.model)
         case .budgets:
             BudgetsView(model: session.model)
+        case .assistant:
+            AIAssistantView(model: session.model, vault: session.vault)
         case .settings:
             SettingsView(
                 model: session.model,
@@ -481,7 +484,7 @@ private struct DetailTopInsetKey: PreferenceKey {
 }
 
 private enum SidebarSection: String, CaseIterable, Identifiable {
-    case dashboard, transactions, journal, budgets, settings
+    case dashboard, transactions, journal, budgets, assistant, settings
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -489,6 +492,7 @@ private enum SidebarSection: String, CaseIterable, Identifiable {
         case .transactions: return "Ledger"
         case .journal: return "Journal"
         case .budgets: return "Budgets"
+        case .assistant: return "Assistant"
         case .settings: return "Settings"
         }
     }
@@ -498,6 +502,7 @@ private enum SidebarSection: String, CaseIterable, Identifiable {
         case .transactions: return "list.bullet.rectangle"
         case .journal: return "lock.doc"
         case .budgets: return "chart.pie"
+        case .assistant: return "sparkles"
         case .settings: return "gearshape"
         }
     }

@@ -41,6 +41,18 @@ class SecretVault private constructor(
         prefs?.edit()?.remove(KEY_NIP46)?.commit()
     }
 
+    fun saveAiSession(session: String) {
+        prefs?.edit()?.putString(KEY_AI_SESSION, session)?.apply()
+    }
+
+    fun readAiSession(): String? = prefs?.getString(KEY_AI_SESSION, null)
+
+    fun hasAiSession(): Boolean = !readAiSession().isNullOrBlank()
+
+    fun clearAiSession() {
+        prefs?.edit()?.remove(KEY_AI_SESSION)?.commit()
+    }
+
     fun clearNsec() {
         memorySecret = null
         prefs?.edit()?.remove(KEY_NSEC)?.commit()
@@ -49,13 +61,14 @@ class SecretVault private constructor(
     fun clear() {
         memorySecret = null
         // Logout must be durable: commit the removal instead of scheduling it.
-        prefs?.edit()?.remove(KEY_NSEC)?.remove(KEY_NIP46)?.commit()
+        prefs?.edit()?.remove(KEY_NSEC)?.remove(KEY_NIP46)?.remove(KEY_AI_SESSION)?.commit()
     }
 
     companion object {
         private const val PREFS_FILE = "pocketzap_secure_vault"
         private const val KEY_NSEC = "nostr_nsec"
         private const val KEY_NIP46 = "nip46_session"
+        private const val KEY_AI_SESSION = "ai_session"
 
         fun create(context: Context): SecretVault {
             val appContext = context.applicationContext

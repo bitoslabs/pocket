@@ -532,6 +532,17 @@ public final class AppModel {
 
     // MARK: - Auth
 
+    /// Sign a Nostr event through the Rust core. Used by AI authentication and
+    /// NIP-98 request headers; the secret never leaves the core/vault.
+    public func signEvent(
+        kind: UInt16,
+        createdAt: Int64,
+        tags: [[String]],
+        content: String
+    ) async throws -> SignedNostrEventDTO {
+        try await client.signEvent(kind: kind, createdAt: createdAt, tags: tags, content: content)
+    }
+
     public func signIn(secret: String) async -> Bool {
         guard requireCore() else { return false }
         do {

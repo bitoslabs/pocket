@@ -91,6 +91,7 @@ import space.bitos.pocketzap.core.rustbridge.PeriodTotals
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.Transaction
+import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -129,6 +130,7 @@ fun DashboardScreen(
     onNavigate: (String) -> Unit = {},
     onNewTransaction: (String) -> Unit = {},
     onNewJournal: (String) -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     viewModel: DashboardViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -170,6 +172,7 @@ fun DashboardScreen(
                 profileNip05 = state.profileNip05,
                 onRefresh = viewModel::load,
                 onOpenAlerts = { showAlerts = true },
+                onOpenAssistant = onOpenAssistant,
                 onNavigate = onNavigate,
             )
         }
@@ -278,6 +281,7 @@ private fun DashboardHeader(
     profileNip05: String,
     onRefresh: () -> Unit,
     onOpenAlerts: () -> Unit,
+    onOpenAssistant: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
     val themeController = LocalPocketZapThemeController.current
@@ -369,6 +373,8 @@ private fun DashboardHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
         ) {
+            PzAssistantButton(onClick = onOpenAssistant)
+
             IconButton(onClick = onOpenAlerts) {
                 BadgedBox(
                     badge = {
@@ -433,6 +439,13 @@ private fun DashboardHeader(
                         )
                         Divider(color = PzColors.borderSoft)
                     }
+                    DropdownMenuItem(
+                        text = { Text("AI assistant") },
+                        onClick = {
+                            menuOpen = false
+                            onOpenAssistant()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Alerts") },
                         onClick = {

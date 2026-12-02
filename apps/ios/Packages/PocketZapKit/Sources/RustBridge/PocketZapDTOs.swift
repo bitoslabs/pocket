@@ -708,3 +708,39 @@ public struct RelayProbeDTO: Codable, Sendable, Identifiable, Hashable {
 
     public var id: String { url }
 }
+
+// MARK: - AI / signed events
+
+/// A fully signed Nostr event returned by `auth.signEvent`.
+public struct SignedNostrEventDTO: Codable, Sendable, Hashable {
+    public var id: String
+    public var pubkey: String
+    public var createdAt: Int64
+    public var kind: Int
+    public var tags: [[String]]
+    public var content: String
+    public var sig: String
+
+    public init(
+        id: String,
+        pubkey: String,
+        createdAt: Int64,
+        kind: Int,
+        tags: [[String]],
+        content: String,
+        sig: String
+    ) {
+        self.id = id
+        self.pubkey = pubkey
+        self.createdAt = createdAt
+        self.kind = kind
+        self.tags = tags
+        self.content = content
+        self.sig = sig
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, pubkey, kind, tags, content, sig
+        case createdAt = "created_at"
+    }
+}

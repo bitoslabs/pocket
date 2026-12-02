@@ -58,7 +58,11 @@ export const config = {
             LANG: 'app_lang',
             TRANSACTIONS: 'zap_transactions',
             JOURNAL: 'journal_entries',
-            CATEGORIES: 'categories'
+            CATEGORIES: 'categories',
+            AI_ACCESS_TOKEN: 'ai_access_token',
+            AI_REFRESH_TOKEN: 'ai_refresh_token',
+            AI_TOKEN_EXPIRY: 'ai_token_expiry',
+            AI_WORKSPACE_ID: 'ai_workspace_id'
         },
         dbName: 'NostrZapJournalDB',
         dbVersion: 4
@@ -120,6 +124,14 @@ export const config = {
         checkInterval: 3600000, // 1 hour in milliseconds
         maxOccurrences: 1000,
         lookaheadDays: 30
+    },
+
+    // AI assistant (bdgo-ai-service)
+    ai: {
+        baseUrl: 'https://ai.bitdigo.com',
+        appId: 'pocketzap',
+        tokenRefreshSkewMs: 30000,
+        requestTimeoutMs: 60000
     }
 };
 
@@ -133,5 +145,6 @@ Object.freeze(config.storage);
 Object.freeze(config.i18n);
 Object.freeze(config.ui);
 Object.freeze(config.features);
+Object.freeze(config.ai);
 
 export default config;

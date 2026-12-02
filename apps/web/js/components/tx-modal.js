@@ -52,15 +52,27 @@ const assetModes = (mode) => mode === 'invest' || mode === 'return';
  * @param {Object} opts
  * @param {Object|null} opts.tx - transaction to edit
  * @param {'in'|'out'} opts.dir - default direction for new transaction
+ * @param {Object|null} opts.prefill - draft values for a new transaction
  * @param {Function} opts.onSaved
  */
-export function openTxModal({ tx = null, dir = 'out', onSaved = null } = {}) {
+export function openTxModal({ tx = null, dir = 'out', prefill = null, onSaved = null } = {}) {
   const fiatOn = priceService.showFiat && priceService.hasRate(priceService.currency);
   const fallbackCurrency = priceService.currency;
+  const prefillCurrency = prefill?.currency
+    ? String(prefill.currency).toUpperCase()
+    : null;
+  const prefillNative = prefillCurrency && !['SAT', 'SATS', 'BTC'].includes(prefillCurrency)
+    ? prefillCurrency
+    : null;
 
-  const modeState = van.state(tx ? TYPE_TO_MODE[tx.type] || 'out' : dir);
-  const catState = van.state(tx?.category || entryPrefs.lastCategory(dir));
-  const unitState = van.state(tx || !fiatOn ? 'sats' : entryPrefs.lastUnit());
+  const modeState = van.state(tx ? TYPE_TO_MODE[tx.type] || 'out' : prefill?.dir || dir);
+  const catState = van.state(tx?.category || prefill?.category || entryPrefs.lastCategory(dir));
+  const prefillUnit = prefill?.currency
+    ? prefillNative ? 'fiat' : 'sats'
+    : null;
+  const unitState = van.state(
+    tx || !fiatOn ? 'sats' : prefillUnit ?? entryPrefs.lastUnit()
+  );
   const previewState = van.state('');
   const accountsState = van.state(ledgerService.getAccounts());
   const assetsState = van.state(ledgerService.getAssets());
@@ -82,6 +94,7 @@ export function openTxModal({ tx = null, dir = 'out', onSaved = null } = {}) {
    * display currency. Null when only sats is available.
    */
   const operatingFiat = () => {
+    if (!tx && prefillNative) return prefillNative;
     const account = accountById(fromState.val);
     const cur =
       account && account.currency !== 'SATS' ? account.currency : fallbackCurrency;
@@ -111,7 +124,7 @@ export function openTxModal({ tx = null, dir = 'out', onSaved = null } = {}) {
     inputmode: 'decimal',
     placeholder: '0',
     autocomplete: 'off',
-    value: tx?.amount || '',
+    value: prefill?.amount ?? tx?.amount ?? '',
     oninput: () => renderPreview(),
   });
 
@@ -133,7 +146,7 @@ export function openTxModal({ tx = null, dir = 'out', onSaved = null } = {}) {
     placeholder: t('tx.notePlaceholder'),
     maxlength: '80',
     autocomplete: 'off',
-    value: tx?.description || '',
+    value: tx?.description || prefill?.note || '',
   });
 
   const rawAmount = () => parseFloat(amtInput.value) || 0;
@@ -460,6 +473,7 @@ export function openTxModal({ tx = null, dir = 'out', onSaved = null } = {}) {
       const note = noteInput.value.trim();
       const unit = activeUnit();
       const payload = { type, amount: value, description: note };
+      if (!tx && prefill?.occurredAt) payload.occurredAt = prefill.occurredAt;
       if (unit) payload.unit = unit;
 
       if (isOperating(mode)) {

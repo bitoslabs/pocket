@@ -2217,6 +2217,7 @@ dependencies = [
  "pocketzap-domain",
  "pocketzap-ffi",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

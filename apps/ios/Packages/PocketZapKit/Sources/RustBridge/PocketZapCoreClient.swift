@@ -294,6 +294,16 @@ public extension PocketZapCoreClient {
         try await invokeVoid(method: "auth.logout")
     }
 
+    // MARK: - Signing (NIP-98 / AI sessions)
+
+    func signEvent(kind: UInt16, createdAt: Int64, tags: [[String]], content: String) async throws -> SignedNostrEventDTO {
+        try await invokeDecoded(
+            SignedNostrEventDTO.self,
+            method: "auth.signEvent",
+            params: ["kind": Int(kind), "created_at": createdAt, "tags": tags, "content": content]
+        )
+    }
+
     func eraseAllData() async throws {
         try await invokeVoid(method: "data.eraseAll")
     }

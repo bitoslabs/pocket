@@ -22,10 +22,12 @@ include(
     ":core:ui",
     ":core:rust-bridge",
     ":core:security",
+    ":core:ai",
     ":feature:auth",
     ":feature:dashboard",
     ":feature:transactions",
     ":feature:journal",
     ":feature:budgets",
     ":feature:settings",
+    ":feature:assistant",
 )

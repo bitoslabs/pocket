@@ -21,6 +21,7 @@ let package = Package(
                 "FeatureJournal",
                 "FeatureBudgets",
                 "FeatureSettings",
+                "FeatureAssistant",
             ]
         ),
     ],
@@ -33,11 +34,16 @@ let package = Package(
         ),
         .target(name: "RustBridge"),
         .target(name: "AppSecurity"),
+        .target(name: "AICore", dependencies: ["RustBridge", "AppSecurity"]),
         .target(name: "FeatureDashboard", dependencies: ["DesignSystem", "CoreUI", "RustBridge"]),
         .target(name: "FeatureTransactions", dependencies: ["DesignSystem", "CoreUI", "RustBridge"]),
         .target(name: "FeatureJournal", dependencies: ["DesignSystem", "CoreUI", "RustBridge"]),
         .target(name: "FeatureBudgets", dependencies: ["DesignSystem", "CoreUI", "RustBridge"]),
-        .target(name: "FeatureSettings", dependencies: ["DesignSystem", "CoreUI", "RustBridge", "AppSecurity"]),
+        .target(name: "FeatureSettings", dependencies: ["DesignSystem", "CoreUI", "RustBridge", "AppSecurity", "AICore"]),
+        .target(
+            name: "FeatureAssistant",
+            dependencies: ["DesignSystem", "CoreUI", "RustBridge", "AppSecurity", "AICore"]
+        ),
         .target(
             name: "PocketZapKit",
             dependencies: [
@@ -50,6 +56,7 @@ let package = Package(
                 "FeatureJournal",
                 "FeatureBudgets",
                 "FeatureSettings",
+                "FeatureAssistant",
             ]
         ),
     ]

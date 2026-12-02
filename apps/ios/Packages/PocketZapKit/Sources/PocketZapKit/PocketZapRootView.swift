@@ -8,12 +8,14 @@ import FeatureTransactions
 import FeatureJournal
 import FeatureBudgets
 import FeatureSettings
+import FeatureAssistant
 
 private enum AppTab: Hashable {
     case dashboard
     case ledger
     case journal
     case budgets
+    case assistant
     case settings
 }
 
@@ -130,6 +132,7 @@ public struct PocketZapRootView: View {
                     model: model,
                     onOpenLedger: { selectedTab = .ledger },
                     onOpenSettings: { selectedTab = .settings },
+                    onOpenAssistant: { selectedTab = .assistant },
                     onOpenBudgets: { selectedTab = .budgets },
                     onAddExpense: {
                         pendingIntent = .newExpense
@@ -156,24 +159,40 @@ public struct PocketZapRootView: View {
                     intent: $pendingIntent,
                     onManageAccounts: { selectedTab = .settings }
                 )
-                .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                .toolbar {
+                    ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                    ToolbarItem(placement: .automatic) { accountMenu }
+                }
             }
             .tabItem { Label("Ledger", systemImage: "list.bullet.rectangle") }
             .tag(AppTab.ledger)
 
             NavigationStack {
                 JournalView(model: model, intent: $pendingIntent)
-                    .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                    .toolbar {
+                        ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                        ToolbarItem(placement: .automatic) { accountMenu }
+                    }
             }
             .tabItem { Label("Journal", systemImage: "lock.doc") }
             .tag(AppTab.journal)
 
             NavigationStack {
                 BudgetsView(model: model)
-                    .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                    .toolbar {
+                        ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                        ToolbarItem(placement: .automatic) { accountMenu }
+                    }
             }
             .tabItem { Label("Budgets", systemImage: "chart.pie") }
             .tag(AppTab.budgets)
+
+            NavigationStack {
+                AIAssistantView(model: model, vault: vault)
+                    .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+            }
+            .tabItem { Label("Assistant", systemImage: "sparkles") }
+            .tag(AppTab.assistant)
 
             NavigationStack {
                 SettingsView(
@@ -183,13 +202,25 @@ public struct PocketZapRootView: View {
                     onLock: { lockApp() },
                     onLoggedOut: { showLogin = true }
                 )
-                .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                .toolbar {
+                    ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                    ToolbarItem(placement: .automatic) { accountMenu }
+                }
             }
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(AppTab.settings)
         }
         .tint(theme.accent)
         .id(theme.accentHex)
+    }
+
+    private var assistantToolbarButton: some View {
+        Button {
+            selectedTab = .assistant
+        } label: {
+            Image(systemName: "sparkles")
+        }
+        .accessibilityLabel("AI assistant")
     }
 
     private var accountMenu: some View {
@@ -219,6 +250,11 @@ public struct PocketZapRootView: View {
                         Label("Lock", systemImage: "lock")
                     }
                 }
+            }
+            Button {
+                selectedTab = .assistant
+            } label: {
+                Label("AI assistant", systemImage: "sparkles")
             }
             Button {
                 showLogin = true
@@ -388,6 +424,7 @@ private struct PocketZapBottomBar: View {
         case .ledger: return "Ledger"
         case .journal: return "Journal"
         case .budgets: return "Goals"
+        case .assistant: return "Assistant"
         case .settings: return "Profile"
         }
     }
@@ -398,6 +435,7 @@ private struct PocketZapBottomBar: View {
         case .ledger: return "list.bullet.rectangle"
         case .journal: return "lock.doc"
         case .budgets: return "target"
+        case .assistant: return "sparkles"
         case .settings: return "person.crop.circle"
         }
     }

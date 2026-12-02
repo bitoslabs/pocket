@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  buildNip98Event,
+  bytesToHex,
+  nip98Authorization,
+  sha256Hex,
+} from '../js/services/ai-auth-service.js';
+
+test('sha256Hex hashes UTF-8 text as lowercase hex', async () => {
+  assert.equal(
+    await sha256Hex(''),
+    'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+  );
+  assert.equal(
+    await sha256Hex('abc'),
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+  );
+});
+
+test('bytesToHex pads every byte', () => {
+  assert.equal(bytesToHex(new Uint8Array([0, 1, 15, 16, 255])), '00010f10ff');
+});
+
+test('buildNip98Event produces the signed-request tags in order', () => {
+  const event = buildNip98Event({
+    url: 'https://ai.bitdigo.com/v1/ai/extract',
+    method: 'post',
+    payloadHash: 'deadbeef',
+    createdAt: 1700000000,
+  });
+
+  assert.equal(event.kind, 27235);
+  assert.equal(event.created_at, 1700000000);
+  assert.equal(event.content, '');
+  assert.deepEqual(event.tags, [
+    ['u', 'https://ai.bitdigo.com/v1/ai/extract'],
+    ['method', 'POST'],
+    ['payload', 'deadbeef'],
+  ]);
+});
+
+test('buildNip98Event omits payload for bodyless requests', () => {
+  const event = buildNip98Event({ url: 'https://ai.test/v1/ai/models', method: 'GET' });
+  assert.deepEqual(event.tags, [
+    ['u', 'https://ai.test/v1/ai/models'],
+    ['method', 'GET'],
+  ]);
+});
+
+test('nip98Authorization base64-encodes the signed event', () => {
+  const signed = { id: 'x', sig: 'y' };
+  assert.equal(
+    nip98Authorization(signed),
+    `Nostr ${Buffer.from(JSON.stringify(signed)).toString('base64')}`
+  );
+});

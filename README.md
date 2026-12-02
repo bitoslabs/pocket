@@ -92,7 +92,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the full design.
 | `shared-resources/` | Canonical icons, fonts, design tokens, and `i18n/{en,th,lo}.json` |
 | `scripts/` | Build, cross-compile, token/i18n sync, and integrity checks |
 | `deploy/` | Static-site packaging, nginx config, and deploy checks |
-| `docs/` | Architecture, Rust contract, native FFI contract, and clean-code guides |
+| `docs/` | Architecture, Rust contract, native FFI contract, clean-code, and integration guides |
 
 ## Tech stack
 
@@ -208,6 +208,7 @@ Run `make help` for the full list.
 | [`docs/rust-contract.md`](docs/rust-contract.md) | Rust workspace crate graph and engine internals |
 | [`docs/native-ffi-contract.md`](docs/native-ffi-contract.md) | Every C ABI method and record shape (ABI v2) |
 | [`docs/clean-code.md`](docs/clean-code.md) | Code quality conventions for the monorepo |
+| [`docs/integrations/bdgo-ai-service.md`](docs/integrations/bdgo-ai-service.md) | AI assistant implementation guide: NIP-98/JWT auth, SSE chat, local tools, top-ups |
 | [`deploy/site.md`](deploy/site.md) | Production deployment and caching notes |
 
 ## License

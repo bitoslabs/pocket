@@ -55,12 +55,14 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:rust-bridge"))
     implementation(project(":core:security"))
+    implementation(project(":core:ai"))
     implementation(project(":feature:auth"))
     implementation(project(":feature:dashboard"))
     implementation(project(":feature:transactions"))
     implementation(project(":feature:journal"))
     implementation(project(":feature:budgets"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:assistant"))
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

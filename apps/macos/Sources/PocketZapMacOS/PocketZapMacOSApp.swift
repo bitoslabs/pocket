@@ -22,6 +22,10 @@ struct PocketZapMacOSApp: App {
     @StateObject private var theme = PocketZapThemeStore()
 
     init() {
+        NSApplication.shared.setActivationPolicy(.regular)
+        DispatchQueue.main.async {
+            NSApplication.shared.activate()
+        }
         if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
            let image = NSImage(contentsOf: url) {
             NSApplication.shared.applicationIconImage = image

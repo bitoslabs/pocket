@@ -1,6 +1,7 @@
-.PHONY: help test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
+.PHONY: help dev run-macos run-windows run-linux run-desktop test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
 
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
+UNAME_S := $(shell uname -s)
 ANDROID_SDK := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(HOME)/Library/Android/sdk)
 ADB_BIN := $(shell command -v adb 2>/dev/null || echo $(ANDROID_SDK)/platform-tools/adb)
 ANDROID_APP_ID := space.bitos.pocketzap
@@ -8,6 +9,11 @@ JAVA_HOME ?= $(shell if [ -d "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/C
 
 help:
 	@echo "PocketZap Multi-Platform Monorepo — Developer Commands"
+	@echo "  make dev            Serve the web PWA locally (npm run dev:web)"
+	@echo "  make run-desktop    Build & run the native desktop shell for the host OS"
+	@echo "  make run-macos      Build core dylib & run the macOS SwiftUI app"
+	@echo "  make run-windows    Run the Windows desktop shell"
+	@echo "  make run-linux      Run the Linux desktop shell"
 	@echo "  make test-all       Run Web tests, Rust workspace tests, i18n parity, and deploy checks"
 	@echo "  make test-web       Run pure web precache check + Node test suite (apps/web)"
 	@echo "  make check-web      Run web build & deploy integrity checks"
@@ -69,6 +75,26 @@ build-android:
 
 build-desktop:
 	./scripts/build-rust-desktop.sh
+
+dev:
+	npm run dev:web
+
+run-macos: build-desktop
+	cd apps/macos && POCKETZAP_CORE_LIB="$(CURDIR)/rust-core/target/release/libpocketzap_ffi.dylib" swift run
+
+run-windows:
+	CARGO_TARGET_DIR=$(CURDIR)/.desktop-target $(CARGO_BIN) run --manifest-path apps/windows/Cargo.toml
+
+run-linux:
+	CARGO_TARGET_DIR=$(CURDIR)/.desktop-target $(CARGO_BIN) run --manifest-path apps/linux/Cargo.toml
+
+run-desktop:
+	@case "$(UNAME_S)" in \
+		Darwin) $(MAKE) run-macos ;; \
+		Linux) $(MAKE) run-linux ;; \
+		MINGW*|MSYS*|CYGWIN*) $(MAKE) run-windows ;; \
+		*) echo "Unsupported host OS: $(UNAME_S)"; exit 1 ;; \
+	esac
 
 devices:
 	@echo "==> Android devices:"

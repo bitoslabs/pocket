@@ -561,6 +561,61 @@ fn pz_stat_fiat(
         });
 }
 
+fn pz_donut(ui: &mut egui::Ui, slices: &[(String, Color32, f64)], total: f64) {
+    let palette = pz();
+    let radius = 58.0;
+    let inner = 34.0;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(132.0, 132.0), egui::Sense::hover());
+    let center = rect.center();
+    let mut mesh = egui::Mesh::default();
+    let mut angle = -std::f32::consts::FRAC_PI_2;
+    for (_, color, amount) in slices {
+        let sweep = if total > 0.0 {
+            (*amount / total) as f32 * std::f32::consts::TAU
+        } else {
+            0.0
+        };
+        if sweep <= 0.0 {
+            continue;
+        }
+        let steps = ((sweep / 0.12).ceil() as usize).max(2);
+        for step in 0..steps {
+            let a0 = angle + sweep * step as f32 / steps as f32;
+            let a1 = angle + sweep * (step + 1) as f32 / steps as f32;
+            let outer0 = center + egui::vec2(a0.cos(), a0.sin()) * radius;
+            let outer1 = center + egui::vec2(a1.cos(), a1.sin()) * radius;
+            let inner1 = center + egui::vec2(a1.cos(), a1.sin()) * inner;
+            let inner0 = center + egui::vec2(a0.cos(), a0.sin()) * inner;
+            let base = mesh.vertices.len() as u32;
+            for pos in [outer0, outer1, inner1, inner0] {
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos,
+                    uv: egui::epaint::WHITE_UV,
+                    color: *color,
+                });
+            }
+            mesh.add_triangle(base, base + 1, base + 2);
+            mesh.add_triangle(base, base + 2, base + 3);
+        }
+        angle += sweep;
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+    ui.painter().text(
+        center + egui::vec2(0.0, -5.0),
+        egui::Align2::CENTER_CENTER,
+        fmt_num(total),
+        egui::FontId::proportional(18.0),
+        palette.text,
+    );
+    ui.painter().text(
+        center + egui::vec2(0.0, 12.0),
+        egui::Align2::CENTER_CENTER,
+        "SPENT",
+        egui::FontId::proportional(9.0),
+        palette.muted,
+    );
+}
+
 fn pz_unit_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
     let palette = pz();
     let text = RichText::new(label)
@@ -752,6 +807,32 @@ fn month_bounds(at_ms: i64) -> (i64, i64) {
     };
     let end = days_from_civil(next_year, next_month, 1) * MS_PER_DAY;
     (start, end)
+}
+
+fn shift_month(anchor_ms: i64, delta: i32) -> i64 {
+    let day = anchor_ms.div_euclid(MS_PER_DAY);
+    let (year, month, _) = civil_from_days(day);
+    let mut year = year;
+    let mut month = month as i32 + delta;
+    while month < 1 {
+        month += 12;
+        year -= 1;
+    }
+    while month > 12 {
+        month -= 12;
+        year += 1;
+    }
+    days_from_civil(year, month as u32, 1) * MS_PER_DAY
+}
+
+fn month_label(anchor_ms: i64) -> String {
+    let day = anchor_ms.div_euclid(MS_PER_DAY);
+    let (year, month, _) = civil_from_days(day);
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June", "July", "August",
+        "September", "October", "November", "December",
+    ];
+    format!("{} {}", MONTHS[(month - 1) as usize], year)
 }
 
 // ---------------------------------------------------------------------------
@@ -1303,6 +1384,7 @@ struct DesktopApp {
     new_relay: String,
     price_currency: String,
     tx_display_unit: String,
+    tx_month: i64,
     generated_nsec: Option<String>,
     generated_nsec_revealed: bool,
     sync_report: String,
@@ -1400,6 +1482,7 @@ impl DesktopApp {
             new_relay: String::new(),
             price_currency: "USD".to_string(),
             tx_display_unit: "sats".to_string(),
+            tx_month: month_bounds(now_ms()).0,
             generated_nsec: None,
             generated_nsec_revealed: false,
             sync_report: String::new(),
@@ -3185,25 +3268,59 @@ impl DesktopApp {
             TxType::Transfer => "",
         };
         let unit = tx.unit.code().to_uppercase();
+        let price_code = self.price_currency.trim().to_uppercase();
         let amount = tx.amount.abs();
+        let is_sats_unit = unit.is_empty() || unit == "SATS";
 
-        if unit.is_empty() || unit == "SATS" {
-            let sats_text = format!("{} SATS", fmt_num(amount));
-            let fiat = self.fiat_text(amount);
-            if self.tx_display_unit == "fiat" {
-                if let Some(fiat) = fiat.clone() {
-                    return (format!("{sign}{fiat}"), Some(sats_text));
-                }
+        let sats = if is_sats_unit {
+            Some(amount)
+        } else if let Some(sats) = tx.sats_amount.filter(|sats| *sats > 0) {
+            Some(sats as f64)
+        } else if unit == "BTC" {
+            Some(amount * 100_000_000.0)
+        } else if unit == price_code {
+            let rate = self.fiat_rate();
+            if rate > 0.0 {
+                Some((amount / rate) * 100_000_000.0)
+            } else {
+                None
             }
-            return (format!("{sign}{sats_text}"), fiat);
+        } else {
+            None
+        };
+
+        let sats_text = sats.map(|sats| format!("{} SATS", fmt_num(sats)));
+        let own_text = if is_sats_unit {
+            sats_text.clone()
+        } else {
+            Some(format!("{} {}", fmt_num(amount), unit))
+        };
+        let fiat = sats.and_then(|sats| self.fiat_text(sats));
+
+        if self.tx_display_unit == "fiat" {
+            if is_sats_unit {
+                if let Some(fiat) = fiat.clone() {
+                    return (format!("{sign}{fiat}"), sats_text);
+                }
+                return (
+                    format!("{sign}{}", sats_text.or(own_text).unwrap_or_default()),
+                    None,
+                );
+            }
+            if let Some(own) = own_text.clone() {
+                return (format!("{sign}{own}"), sats_text);
+            }
+            if let Some(fiat) = fiat {
+                return (format!("{sign}{fiat}"), sats_text);
+            }
+            return (format!("{sign}{}", own_text.unwrap_or_default()), None);
         }
 
-        let own = format!("{} {}", fmt_num(amount), unit);
-        let secondary = tx
-            .sats_amount
-            .filter(|sats| *sats > 0)
-            .map(|sats| format!("{} sats", fmt_num(sats as f64)));
-        (format!("{sign}{own}"), secondary)
+        if let Some(sats_text) = sats_text {
+            let secondary = if is_sats_unit { fiat } else { own_text };
+            return (format!("{sign}{sats_text}"), secondary);
+        }
+        (format!("{sign}{}", own_text.unwrap_or_default()), None)
     }
 
     fn unit_toggle_ui(&mut self, ui: &mut egui::Ui) {
@@ -3221,87 +3338,364 @@ impl DesktopApp {
         });
     }
 
-    fn month_summary_ui(&self, ui: &mut egui::Ui) {
-        let Some(snapshot) = self.dashboard.as_ref() else {
-            return;
-        };
-        let totals = snapshot.period_totals.clone();
-        let is_sats_ledger = snapshot
-            .balances_by_currency
-            .keys()
-            .next()
-            .map(|unit| unit.eq_ignore_ascii_case("SATS"))
-            .unwrap_or(true);
-        let income_fiat = if is_sats_ledger {
-            self.fiat_text(totals.income)
+    fn primary_currency(&self) -> String {
+        self.dashboard
+            .as_ref()
+            .and_then(|snapshot| snapshot.balances_by_currency.keys().next().cloned())
+            .unwrap_or_else(|| "SATS".to_string())
+    }
+
+    fn month_transactions(&self, start: i64, end: i64) -> Vec<Transaction> {
+        self.transactions
+            .iter()
+            .filter(|tx| tx.created_at >= start && tx.created_at < end)
+            .cloned()
+            .collect()
+    }
+
+    fn month_totals(
+        &self,
+        txs: &[Transaction],
+        primary: &str,
+    ) -> (f64, f64, f64, f64, f64) {
+        let scoped = txs
+            .iter()
+            .filter(|tx| tx.unit.code().eq_ignore_ascii_case(primary));
+        let mut income = 0.0;
+        let mut spending = 0.0;
+        let mut invested = 0.0;
+        let mut returned = 0.0;
+        for tx in scoped {
+            match tx.tx_type {
+                TxType::Income => income += tx.amount,
+                TxType::Expense => spending += tx.amount,
+                TxType::Investment => invested += tx.amount,
+                TxType::InvestmentReturn => returned += tx.amount,
+                _ => {}
+            }
+        }
+        (income, spending, invested, returned, income - spending)
+    }
+
+    fn month_nav_ui(&mut self, ui: &mut egui::Ui) {
+        let palette = pz();
+        pz_card_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if pz_unit_button(ui, "‹", false).clicked() {
+                    self.tx_month = shift_month(self.tx_month, -1);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if pz_unit_button(ui, "›", false).clicked() {
+                        self.tx_month = shift_month(self.tx_month, 1);
+                    }
+                    ui.with_layout(egui::Layout::centered_and_justified(
+                        egui::Direction::LeftToRight,
+                    ), |ui| {
+                        ui.label(
+                            RichText::new(month_label(self.tx_month))
+                                .size(15.0)
+                                .strong()
+                                .color(palette.text),
+                        );
+                    });
+                });
+            });
+        });
+    }
+
+    fn month_overview_ui(&self, ui: &mut egui::Ui, txs: &[Transaction], primary: &str) {
+        let palette = pz();
+        let (income, spending, invested, returned, net) = self.month_totals(txs, primary);
+        let is_sats = primary.eq_ignore_ascii_case("SATS");
+        let income_fiat = if is_sats { self.fiat_text(income) } else { None };
+        let expense_fiat = if is_sats { self.fiat_text(spending) } else { None };
+        let net_fiat = if is_sats { self.fiat_text(net.abs()) } else { None };
+        ui.columns(2, |cols| {
+            pz_stat_fiat(
+                &mut cols[0],
+                "in · this month",
+                income,
+                income_fiat.as_deref(),
+                palette.income,
+            );
+            pz_stat_fiat(
+                &mut cols[1],
+                "out · this month",
+                spending,
+                expense_fiat.as_deref(),
+                palette.expense,
+            );
+        });
+        ui.add_space(6.0);
+        ui.columns(2, |cols| {
+            pz_stat_fiat(
+                &mut cols[0],
+                "invested · this month",
+                invested,
+                None,
+                palette.income,
+            );
+            pz_stat_fiat(
+                &mut cols[1],
+                "net cash flow",
+                net.abs(),
+                net_fiat.as_deref(),
+                if net >= 0.0 { palette.income } else { palette.expense },
+            );
+        });
+        ui.add_space(6.0);
+        pz_card_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("{}", txs.len()))
+                        .size(18.0)
+                        .strong()
+                        .color(palette.text),
+                );
+                ui.label(
+                    RichText::new("transactions")
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if returned > 0.0 {
+                        ui.label(
+                            RichText::new(format!("returned {}", fmt_num(returned)))
+                                .size(10.0)
+                                .color(palette.muted),
+                        );
+                    }
+                });
+            });
+        });
+    }
+
+    fn split_card_ui(&self, ui: &mut egui::Ui, txs: &[Transaction], primary: &str) {
+        let palette = pz();
+        let (income, spending, _, _, _) = self.month_totals(txs, primary);
+        let total = income + spending;
+        let fraction = if total > 0.0 {
+            (income / total).clamp(0.0, 1.0) as f32
         } else {
-            None
+            0.5
         };
-        let expense_fiat = if is_sats_ledger {
-            self.fiat_text(totals.expenses)
-        } else {
-            None
-        };
-        let net_fiat = if is_sats_ledger {
-            self.fiat_text(totals.net_cash_flow.abs())
-        } else {
-            None
-        };
+        pz_card_frame().show(ui, |ui| {
+            ui.label(
+                RichText::new("Income vs spending")
+                    .size(13.0)
+                    .strong()
+                    .color(palette.text),
+            );
+            let (rect, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), 10.0),
+                egui::Sense::hover(),
+            );
+            let split = rect.left() + rect.width() * fraction;
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(rect.min, egui::pos2(split, rect.max.y)),
+                5.0,
+                palette.income,
+            );
+            ui.painter().rect_filled(
+                egui::Rect::from_min_max(egui::pos2(split, rect.min.y), rect.max),
+                5.0,
+                palette.expense,
+            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("in").size(10.5).color(palette.muted));
+                ui.label(
+                    RichText::new(format!("+{}", fmt_num(income)))
+                        .size(10.5)
+                        .strong()
+                        .color(palette.income),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("-{}", fmt_num(spending)))
+                            .size(10.5)
+                            .strong()
+                            .color(palette.expense),
+                    );
+                    ui.label(RichText::new("out").size(10.5).color(palette.muted));
+                });
+            });
+        });
+    }
+
+    fn donut_card_ui(&self, ui: &mut egui::Ui, txs: &[Transaction], primary: &str) {
+        let palette = pz();
+        let mut buckets: std::collections::BTreeMap<String, f64> = Default::default();
+        for tx in txs {
+            if tx.tx_type == TxType::Expense && tx.unit.code().eq_ignore_ascii_case(primary) {
+                let key = tx
+                    .category
+                    .clone()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| "uncategorized".to_string());
+                *buckets.entry(key).or_default() += tx.amount;
+            }
+        }
+        let mut slices: Vec<(String, Color32, f64)> = buckets
+            .into_iter()
+            .map(|(id, amount)| {
+                let category = self.categories.iter().find(|category| category.id == id);
+                (
+                    category
+                        .map(|category| category.name.clone())
+                        .unwrap_or_else(|| {
+                            if id == "uncategorized" {
+                                "Uncategorized".to_string()
+                            } else {
+                                id
+                            }
+                        }),
+                    category
+                        .map(|category| parse_hex_color(&category.color))
+                        .unwrap_or(palette.accent),
+                    amount,
+                )
+            })
+            .collect();
+        slices.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
+        if slices.len() > 5 {
+            let rest: f64 = slices.drain(5..).map(|slice| slice.2).sum();
+            slices.push(("Other".to_string(), palette.text2, rest));
+        }
+        let total: f64 = slices.iter().map(|slice| slice.2).sum();
+        pz_card_frame().show(ui, |ui| {
+            ui.label(
+                RichText::new("Where the sats went")
+                    .size(13.0)
+                    .strong()
+                    .color(palette.text),
+            );
+            if total <= 0.0 {
+                ui.label(
+                    RichText::new("No spending this month yet.")
+                        .size(11.0)
+                        .color(palette.muted),
+                );
+                return;
+            }
+            ui.horizontal(|ui| {
+                pz_donut(ui, &slices, total);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    for (name, color, amount) in &slices {
+                        ui.horizontal(|ui| {
+                            let (dot, _) = ui
+                                .allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            ui.painter().rect_filled(dot, 2.0, *color);
+                            ui.label(RichText::new(name).size(10.5).color(palette.text2));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{:.0}%",
+                                            amount / total * 100.0
+                                        ))
+                                        .size(9.5)
+                                        .color(palette.muted),
+                                    );
+                                    ui.label(
+                                        RichText::new(fmt_num(*amount))
+                                            .size(10.5)
+                                            .strong()
+                                            .color(palette.text),
+                                    );
+                                },
+                            );
+                        });
+                    }
+                });
+            });
+        });
+    }
+
+    fn budgets_card_ui(&self, ui: &mut egui::Ui) {
         let palette = pz();
         pz_card_frame().show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("This month")
+                    RichText::new("Budgets")
                         .size(13.0)
                         .strong()
                         .color(palette.text),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
-                        RichText::new(format!(
-                            "{} · {} entries",
-                            self.price_currency.to_uppercase(),
-                            self.transactions.len()
-                        ))
-                        .size(10.0)
-                        .color(palette.muted),
+                        RichText::new(format!("{}", self.budgets.len()))
+                            .size(10.0)
+                            .color(palette.muted),
                     );
                 });
             });
-            ui.add_space(6.0);
-            ui.columns(3, |cols| {
-                pz_stat_fiat(
-                    &mut cols[0],
-                    "Income",
-                    totals.income,
-                    income_fiat.as_deref(),
-                    palette.income,
+            if self.budgets.is_empty() {
+                ui.label(
+                    RichText::new("No budgets yet. Set monthly limits in Budgets.")
+                        .size(11.0)
+                        .color(palette.muted),
                 );
-                pz_stat_fiat(
-                    &mut cols[1],
-                    "Spending",
-                    totals.expenses,
-                    expense_fiat.as_deref(),
-                    palette.expense,
-                );
-                let net_color = if totals.net_cash_flow >= 0.0 {
-                    palette.income
-                } else {
-                    palette.expense
+                return;
+            }
+            for budget in self.budgets.iter().take(4) {
+                let progress = self
+                    .budget_progress
+                    .iter()
+                    .find(|progress| progress.budget_id == budget.id);
+                let name = self
+                    .categories
+                    .iter()
+                    .find(|category| category.id == budget.category_id)
+                    .map(|category| category.name.clone())
+                    .unwrap_or_else(|| budget.name.clone());
+                let limit = progress
+                    .map(|progress| progress.limit)
+                    .filter(|limit| *limit > 0.0)
+                    .unwrap_or(budget.amount);
+                let spent = progress.map(|progress| progress.spent).unwrap_or(0.0);
+                let percentage = progress
+                    .map(|progress| progress.percentage / 100.0)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0) as f32;
+                let health = progress.map(|progress| progress.health);
+                let tint = match health {
+                    Some(BudgetHealth::Danger) | Some(BudgetHealth::OverBudget) => {
+                        palette.expense
+                    }
+                    Some(BudgetHealth::Warning) => palette.zap,
+                    _ => palette.accent,
                 };
-                pz_stat_fiat(
-                    &mut cols[2],
-                    "Net",
-                    totals.net_cash_flow.abs(),
-                    net_fiat.as_deref(),
-                    net_color,
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(name).size(11.0).color(palette.text2));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} / {}",
+                                fmt_num(spent),
+                                fmt_num(limit)
+                            ))
+                            .size(10.0)
+                            .strong()
+                            .color(tint),
+                        );
+                    });
+                });
+                ui.add(
+                    egui::ProgressBar::new(percentage)
+                        .desired_height(7.0)
+                        .fill(tint),
                 );
-            });
+            }
         });
     }
 
     fn tab_transactions(&mut self, ui: &mut egui::Ui) {
         let palette = pz();
+        let month_end = shift_month(self.tx_month, 1);
+        let month_txs_all = self.month_transactions(self.tx_month, month_end);
+        let primary = self.primary_currency();
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
@@ -3312,7 +3706,7 @@ impl DesktopApp {
                 );
                 ui.label(RichText::new("Transactions").size(24.0).strong().color(palette.text));
                 ui.label(
-                    RichText::new(format!("{} entries", self.transactions.len()))
+                    RichText::new(format!("{} entries", month_txs_all.len()))
                         .size(11.0)
                         .color(palette.muted),
                 );
@@ -3323,11 +3717,28 @@ impl DesktopApp {
         });
         ui.add_space(pz_gap());
 
-        self.month_summary_ui(ui);
+        self.month_nav_ui(ui);
         ui.add_space(pz_gap());
+
+        if !month_txs_all.is_empty() {
+            self.month_overview_ui(ui, &month_txs_all, &primary);
+            ui.add_space(pz_gap());
+            self.split_card_ui(ui, &month_txs_all, &primary);
+            ui.add_space(pz_gap());
+            self.donut_card_ui(ui, &month_txs_all, &primary);
+            ui.add_space(pz_gap());
+            self.budgets_card_ui(ui);
+            ui.add_space(pz_gap());
+        }
+
         self.tx_filters(ui);
 
-        let txs = self.transactions.clone();
+        let txs: Vec<Transaction> = self
+            .transactions
+            .iter()
+            .filter(|tx| tx.created_at >= self.tx_month && tx.created_at < month_end)
+            .cloned()
+            .collect();
         let accounts = self.accounts.clone();
         let assets = self.assets.clone();
         let categories = self.categories.clone();
@@ -3529,6 +3940,8 @@ impl DesktopApp {
         let accounts = self.accounts.clone();
         let assets = self.assets.clone();
         let categories = self.categories.clone();
+        let fiat_rate = self.fiat_rate();
+        let price_currency = self.price_currency.trim().to_uppercase();
         let form = &mut self.tx_form;
         egui::Grid::new("tx_form_grid")
             .num_columns(2)
@@ -3544,19 +3957,46 @@ impl DesktopApp {
                     });
                 ui.end_row();
 
+                let show_unit_toggle = matches!(form.tx_type, TxType::Income | TxType::Expense)
+                    && fiat_rate > 0.0
+                    && (form.unit.eq_ignore_ascii_case("SATS")
+                        || form.unit.eq_ignore_ascii_case(price_currency.as_str()));
                 ui.label("Amount");
-                ui.text_edit_singleline(&mut form.amount);
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut form.amount);
+                    if show_unit_toggle {
+                        let is_fiat = !form.unit.eq_ignore_ascii_case("SATS");
+                        if pz_unit_button(ui, "SATS", !is_fiat).clicked() {
+                            let value = form.amount.trim().parse::<f64>().unwrap_or(0.0);
+                            if value > 0.0 {
+                                form.amount =
+                                    format!("{:.0}", value / fiat_rate * 100_000_000.0);
+                            }
+                            form.unit = "SATS".to_string();
+                        }
+                        if pz_unit_button(ui, &price_currency, is_fiat).clicked() {
+                            let value = form.amount.trim().parse::<f64>().unwrap_or(0.0);
+                            if value > 0.0 {
+                                form.amount =
+                                    fmt_fiat(value / 100_000_000.0 * fiat_rate, &price_currency);
+                            }
+                            form.unit = price_currency.clone();
+                        }
+                    }
+                });
                 ui.end_row();
 
-                ui.label("Unit");
-                egui::ComboBox::from_id_salt("tx_form_unit")
-                    .selected_text(form.unit.clone())
-                    .show_ui(ui, |ui| {
-                        for currency in CURRENCIES {
-                            ui.selectable_value(&mut form.unit, currency.to_string(), currency);
-                        }
-                    });
-                ui.end_row();
+                if !show_unit_toggle {
+                    ui.label("Unit");
+                    egui::ComboBox::from_id_salt("tx_form_unit")
+                        .selected_text(form.unit.clone())
+                        .show_ui(ui, |ui| {
+                            for currency in CURRENCIES {
+                                ui.selectable_value(&mut form.unit, currency.to_string(), currency);
+                            }
+                        });
+                    ui.end_row();
+                }
 
                 ui.label("Date (YYYY-MM-DD)");
                 ui.text_edit_singleline(&mut form.date);

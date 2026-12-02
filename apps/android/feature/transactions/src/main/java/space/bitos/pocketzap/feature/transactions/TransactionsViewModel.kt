@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import space.bitos.pocketzap.core.rustbridge.Budget
+import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.LedgerAccount
@@ -15,6 +17,7 @@ import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
+import java.util.Calendar
 
 data class TransactionsUiState(
     val loading: Boolean = true,
@@ -26,9 +29,12 @@ data class TransactionsUiState(
     val accounts: List<LedgerAccount> = emptyList(),
     val assets: List<InvestmentAsset> = emptyList(),
     val categories: List<Category> = emptyList(),
+    val budgets: List<Budget> = emptyList(),
+    val budgetProgress: List<BudgetProgress> = emptyList(),
     val prices: List<PriceQuote> = emptyList(),
     val priceCurrency: String = "USD",
     val displayUnit: String = "sats",
+    val monthAnchor: Long = monthStartMillis(System.currentTimeMillis()),
     val filterType: String? = null,
     val filterCategory: String? = null,
     val query: String = "",
@@ -62,6 +68,8 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
                 val accounts = repository.accounts()
                 val assets = repository.assets()
                 val categories = repository.categories()
+                val budgets = repository.budgets()
+                val budgetProgress = repository.allBudgetProgress()
                 val prices = repository.cachedPrices()
                 state = state.copy(
                     loading = false,
@@ -71,6 +79,8 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
                     accounts = accounts,
                     assets = assets,
                     categories = categories,
+                    budgets = budgets,
+                    budgetProgress = budgetProgress,
                     prices = prices,
                     priceCurrency = savedPriceCurrency(),
                     displayUnit = savedDisplayUnit(),
@@ -139,11 +149,26 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         const val KEY_LEDGER_UNIT = "ledger_unit"
     }
 
+    fun shiftMonth(delta: Int) {
+        val calendar = Calendar.getInstance().apply {
+            timeInMillis = state.monthAnchor
+            add(Calendar.MONTH, delta)
+        }
+        state = state.copy(monthAnchor = monthStartMillis(calendar.timeInMillis))
+    }
+
+    fun monthTransactions(): List<Transaction> {
+        val end = nextMonthMillis(state.monthAnchor)
+        return state.transactions.filter { it.createdAt in state.monthAnchor until end }
+    }
+
     fun visibleTransactions(): List<Transaction> {
         val query = state.query.trim().lowercase()
+        val end = nextMonthMillis(state.monthAnchor)
         return state.transactions
             .filter { tx ->
-                (state.filterType == null || tx.type == state.filterType) &&
+                tx.createdAt in state.monthAnchor until end &&
+                    (state.filterType == null || tx.type == state.filterType) &&
                     (state.filterCategory == null || tx.category == state.filterCategory) &&
                     (
                         query.isEmpty() ||
@@ -288,3 +313,17 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         return null
     }
 }
+
+internal fun monthStartMillis(ms: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = ms
+    set(Calendar.DAY_OF_MONTH, 1)
+    set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0)
+    set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+internal fun nextMonthMillis(monthStart: Long): Long = Calendar.getInstance().apply {
+    timeInMillis = monthStart
+    add(Calendar.MONTH, 1)
+}.timeInMillis

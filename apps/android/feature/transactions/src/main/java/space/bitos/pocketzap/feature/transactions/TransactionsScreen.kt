@@ -1,14 +1,17 @@
 package space.bitos.pocketzap.feature.transactions
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -23,10 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -65,7 +70,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,8 +85,12 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AdjustmentDirections
+import space.bitos.pocketzap.core.rustbridge.Budget
+import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.LedgerAccount
@@ -96,6 +108,7 @@ import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
+import space.bitos.pocketzap.core.ui.PzProgressBar
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.formatAmount
 import space.bitos.pocketzap.core.ui.formatDate
@@ -129,6 +142,9 @@ fun TransactionsScreen(
             .groupBy { dayKey(it.createdAt) }
             .entries
             .sortedByDescending { entry -> entry.value.first().createdAt }
+    }
+    val monthTransactions = remember(state.transactions, state.monthAnchor) {
+        viewModel.monthTransactions()
     }
 
     LaunchedEffect(state.message) {
@@ -205,13 +221,43 @@ fun TransactionsScreen(
                 }
             }
 
-            if (state.transactions.isNotEmpty()) {
+            item {
+                MonthNavCard(
+                    monthAnchor = state.monthAnchor,
+                    onPrevious = { viewModel.shiftMonth(-1) },
+                    onNext = { viewModel.shiftMonth(1) },
+                )
+            }
+
+            if (monthTransactions.isNotEmpty()) {
+                val fiatRate = viewModel.fiatRate()
                 item {
-                    MonthSummaryCard(
-                        transactions = state.transactions,
+                    MonthOverview(
+                        transactions = monthTransactions,
                         accounts = state.accounts,
-                        fiatRate = viewModel.fiatRate(),
+                        fiatRate = fiatRate,
                         priceCurrency = state.priceCurrency,
+                    )
+                }
+                item {
+                    IncomeSpendingCard(
+                        transactions = monthTransactions,
+                        accounts = state.accounts,
+                    )
+                }
+                item {
+                    SpendingDonutCard(
+                        transactions = monthTransactions,
+                        categories = state.categories,
+                        primary = primaryCurrency(state.accounts),
+                    )
+                }
+                item {
+                    BudgetsCard(
+                        budgets = state.budgets,
+                        progress = state.budgetProgress,
+                        categories = state.categories,
+                        primary = primaryCurrency(state.accounts),
                     )
                 }
             }
@@ -287,27 +333,32 @@ fun TransactionsScreen(
             if (state.loading) {
                 item { PzLoading() }
             } else if (visible.isEmpty()) {
+                val hasAnyData = state.transactions.isNotEmpty()
+                val monthIsEmpty = monthTransactions.isEmpty()
                 item {
                     PzCard {
                         PzEmpty(
                             icon = Icons.Filled.Edit,
-                            title = if (state.transactions.isEmpty()) {
-                                "No transactions yet"
-                            } else {
-                                "No matching transactions"
+                            title = when {
+                                !hasAnyData -> "No transactions yet"
+                                monthIsEmpty -> "No transactions in this month"
+                                else -> "No matching transactions"
                             },
-                            subtitle = if (state.transactions.isEmpty()) {
-                                "Record income, spending, transfers or investments to start your ledger."
-                            } else {
-                                "Try a different search or filter, or add a new entry."
+                            subtitle = when {
+                                !hasAnyData ->
+                                    "Record income, spending, transfers or investments to start your ledger."
+                                monthIsEmpty ->
+                                    "Move to another month or add a new entry."
+                                else ->
+                                    "Try a different search or filter, or add a new entry."
                             },
-                            actionLabel = if (state.transactions.isEmpty()) {
+                            actionLabel = if (!hasAnyData || monthIsEmpty) {
                                 "Add transaction"
                             } else {
                                 "Clear filters"
                             },
                             onAction = {
-                                if (state.transactions.isEmpty()) {
+                                if (!hasAnyData || monthIsEmpty) {
                                     editing = null
                                     showEditor = true
                                 } else {
@@ -386,6 +437,8 @@ fun TransactionsScreen(
             accounts = state.accounts,
             assets = state.assets,
             categories = state.categories,
+            fiatRate = viewModel.fiatRate(),
+            priceCurrency = state.priceCurrency,
             onDismiss = {
                 showEditor = false
                 editing = null
@@ -435,103 +488,134 @@ fun TransactionsScreen(
 }
 
 @Composable
-private fun MonthSummaryCard(
-    transactions: List<Transaction>,
-    accounts: List<LedgerAccount>,
-    fiatRate: Double,
-    priceCurrency: String,
+private fun MonthNavCard(
+    monthAnchor: Long,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
-    val primary = accounts.firstOrNull { it.isDefault }?.currency
-        ?: accounts.firstOrNull()?.currency
-        ?: "SATS"
-    val calendar = Calendar.getInstance()
-    val monthTransactions = transactions.filter {
-        val txCalendar = Calendar.getInstance().apply { timeInMillis = it.createdAt }
-        it.unit == primary &&
-            txCalendar.get(Calendar.YEAR) == calendar.get(Calendar.YEAR) &&
-            txCalendar.get(Calendar.MONTH) == calendar.get(Calendar.MONTH)
-    }
-    val income = monthTransactions
-        .filter { it.type == TxTypes.INCOME }
-        .sumOf { it.amount }
-    val spending = monthTransactions
-        .filter { it.type == TxTypes.EXPENSE }
-        .sumOf { it.amount }
-    val net = income - spending
-    val isSatsLedger = primary.equals("SATS", ignoreCase = true)
-
     PzCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous month", tint = PzColors.text2)
+            }
             Text(
-                "This month",
-                style = MaterialTheme.typography.titleSmall,
+                SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(monthAnchor)),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = PzColors.text,
             )
-            Text(
-                "$primary · ${monthTransactions.size} entries",
-                style = MaterialTheme.typography.labelSmall,
-                color = PzColors.muted,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-        ) {
-            MonthStat(
-                label = "Income",
-                value = "+${formatAmount(income, primary)}",
-                secondary = if (isSatsLedger) fiatText(income, fiatRate, priceCurrency) else null,
-                color = PzColors.income,
-                modifier = Modifier.weight(1f),
-            )
-            MonthStat(
-                label = "Spending",
-                value = "-${formatAmount(spending, primary)}",
-                secondary = if (isSatsLedger) fiatText(spending, fiatRate, priceCurrency) else null,
-                color = PzColors.expense,
-                modifier = Modifier.weight(1f),
-            )
-            MonthStat(
-                label = "Net",
-                value = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net), primary)}",
-                secondary = if (isSatsLedger) {
-                    fiatText(kotlin.math.abs(net), fiatRate, priceCurrency)
-                } else {
-                    null
-                },
-                color = if (net >= 0) PzColors.income else PzColors.expense,
-                modifier = Modifier.weight(1f),
-            )
+            IconButton(onClick = onNext) {
+                Icon(Icons.Filled.ChevronRight, contentDescription = "Next month", tint = PzColors.text2)
+            }
         }
     }
 }
 
 @Composable
-private fun MonthStat(
+private fun MonthOverview(
+    transactions: List<Transaction>,
+    accounts: List<LedgerAccount>,
+    fiatRate: Double,
+    priceCurrency: String,
+) {
+    val primary = primaryCurrency(accounts)
+    val isSatsLedger = primary.equals("SATS", ignoreCase = true)
+    val scoped = transactions.filter { it.unit.equals(primary, ignoreCase = true) }
+    val income = scoped.filter { it.type == TxTypes.INCOME }.sumOf { it.amount }
+    val spending = scoped.filter { it.type == TxTypes.EXPENSE }.sumOf { it.amount }
+    val invested = scoped.filter { it.type == TxTypes.INVESTMENT }.sumOf { it.amount }
+    val net = income - spending
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MonthStatCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Filled.ArrowDownward,
+                label = "in · this month",
+                value = formatAmount(income, primary),
+                secondary = if (isSatsLedger) fiatText(income, fiatRate, priceCurrency) else null,
+                tint = PzColors.income,
+            )
+            MonthStatCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Filled.ArrowUpward,
+                label = "out · this month",
+                value = formatAmount(spending, primary),
+                secondary = if (isSatsLedger) fiatText(spending, fiatRate, priceCurrency) else null,
+                tint = PzColors.expense,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MonthStatCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.AutoMirrored.Filled.TrendingUp,
+                label = "invested · this month",
+                value = formatAmount(invested, primary),
+                secondary = null,
+                tint = PzColors.income,
+            )
+            MonthStatCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Filled.SwapHoriz,
+                label = "net cash flow",
+                value = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net), primary)}",
+                secondary = null,
+                tint = if (net >= 0) PzColors.income else PzColors.expense,
+            )
+        }
+        PzCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${transactions.size}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "transactions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthStatCard(
+    modifier: Modifier,
+    icon: ImageVector,
     label: String,
     value: String,
-    secondary: String? = null,
-    color: Color,
-    modifier: Modifier = Modifier,
+    secondary: String?,
+    tint: Color,
 ) {
-    Column(modifier = modifier) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = PzColors.muted,
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
-            color = color,
-            maxLines = 1,
-        )
+    PzCard(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                maxLines = 1,
+            )
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = PzColors.muted)
         if (secondary != null) {
             Text(
                 secondary,
@@ -542,6 +626,284 @@ private fun MonthStat(
             )
         }
     }
+}
+
+@Composable
+private fun IncomeSpendingCard(
+    transactions: List<Transaction>,
+    accounts: List<LedgerAccount>,
+) {
+    val primary = primaryCurrency(accounts)
+    val scoped = transactions.filter { it.unit.equals(primary, ignoreCase = true) }
+    val income = scoped.filter { it.type == TxTypes.INCOME }.sumOf { it.amount }
+    val spending = scoped.filter { it.type == TxTypes.EXPENSE }.sumOf { it.amount }
+    val total = income + spending
+    val fraction = if (total > 0) (income / total).toFloat() else 0.5f
+    val incomeWeight = fraction.coerceIn(0.001f, 0.999f)
+
+    PzCard {
+        Text(
+            "Income vs spending",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = PzColors.text,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(PzColors.surface3),
+        ) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .weight(incomeWeight)
+                        .background(PzColors.income),
+                )
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .weight(1f - incomeWeight)
+                        .background(PzColors.expense),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("in", style = MaterialTheme.typography.bodySmall, color = PzColors.muted)
+                Text(
+                    "+${formatAmount(income, primary)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.income,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("out", style = MaterialTheme.typography.bodySmall, color = PzColors.muted)
+                Text(
+                    "-${formatAmount(spending, primary)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.expense,
+                )
+            }
+        }
+    }
+}
+
+private data class DonutSlice(
+    val id: String,
+    val name: String,
+    val color: Color,
+    val amount: Double,
+)
+
+@Composable
+private fun SpendingDonutCard(
+    transactions: List<Transaction>,
+    categories: List<Category>,
+    primary: String,
+) {
+    val accent = PzColors.accent
+    val buckets = transactions
+        .filter { it.type == TxTypes.EXPENSE && it.unit.equals(primary, ignoreCase = true) }
+        .groupBy { it.category?.takeIf { id -> id.isNotBlank() } ?: "uncategorized" }
+        .mapValues { (_, entries) -> entries.sumOf { it.amount } }
+    val all = buckets.map { (id, amount) ->
+        val category = categories.firstOrNull { it.id == id }
+        DonutSlice(
+            id = id,
+            name = category?.name ?: if (id == "uncategorized") "Uncategorized" else id,
+            color = categoryColor(category?.color, accent),
+            amount = amount,
+        )
+    }.sortedByDescending { it.amount }
+    val rest = all.drop(5).sumOf { it.amount }
+    val slices = if (rest > 0) {
+        all.take(5) + DonutSlice("__other", "Other", PzColors.text2, rest)
+    } else {
+        all.take(5)
+    }
+    val total = slices.sumOf { it.amount }
+
+    PzCard {
+        Text(
+            "Where the sats went",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = PzColors.text,
+        )
+        if (total <= 0) {
+            Text(
+                "No spending this month yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Box(modifier = Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stroke = 16.dp.toPx()
+                        val inset = stroke / 2f
+                        val arcSize = Size(size.width - stroke, size.height - stroke)
+                        var startAngle = -90f
+                        slices.forEach { slice ->
+                            val sweep = (slice.amount / total * 360.0).toFloat()
+                            drawArc(
+                                color = slice.color,
+                                startAngle = startAngle,
+                                sweepAngle = (sweep - 2f).coerceAtLeast(0.5f),
+                                useCenter = false,
+                                topLeft = Offset(inset, inset),
+                                size = arcSize,
+                                style = Stroke(width = stroke),
+                            )
+                            startAngle += sweep
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            formatAmount(total, primary),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.text,
+                        )
+                        Text(
+                            "SPENT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    slices.forEach { slice ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(slice.color),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                slice.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PzColors.text2,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                formatAmount(slice.amount, primary),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PzColors.text,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "${(slice.amount / total * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PzColors.muted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetsCard(
+    budgets: List<Budget>,
+    progress: List<BudgetProgress>,
+    categories: List<Category>,
+    primary: String,
+) {
+    PzCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Budgets",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.text,
+            )
+            Text(
+                "${budgets.size}",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+        }
+        if (budgets.isEmpty()) {
+            Text(
+                "No budgets yet. Set monthly limits in Budgets.",
+                style = MaterialTheme.typography.bodySmall,
+                color = PzColors.muted,
+            )
+        } else {
+            budgets.take(4).forEach { budget ->
+                val item = progress.firstOrNull { it.budgetId == budget.id }
+                val name = categories.firstOrNull { it.id == budget.categoryId }?.name
+                    ?: budget.name
+                val limit = item?.limit?.takeIf { it > 0 } ?: budget.amount
+                val tint = when (item?.health) {
+                    "danger", "over_budget" -> PzColors.expense
+                    "warning" -> PzColors.zap
+                    else -> PzColors.accent
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PzColors.text2,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${formatAmount(item?.spent ?: 0.0, primary)} / ${formatAmount(limit, primary)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tint,
+                        )
+                    }
+                    PzProgressBar(
+                        progress = ((item?.percentage ?: 0.0) / 100.0).toFloat(),
+                        color = tint,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun primaryCurrency(accounts: List<LedgerAccount>): String =
+    accounts.firstOrNull { it.isDefault }?.currency
+        ?: accounts.firstOrNull()?.currency
+        ?: "SATS"
+
+private fun categoryColor(hex: String?, fallback: Color): Color {
+    if (hex.isNullOrBlank()) return fallback
+    return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 }
 
 @Composable
@@ -785,22 +1147,53 @@ private fun amountDisplay(
     val sign = signFor(tx)
     val unit = tx.unit.uppercase()
     val amount = kotlin.math.abs(tx.amount)
+    val isSatsUnit = unit.isBlank() || unit == "SATS"
+    val satsSnapshot = tx.satsAmount
+    val sats = when {
+        isSatsUnit -> amount
+        satsSnapshot != null && satsSnapshot > 0 -> satsSnapshot.toDouble()
+        unit == "BTC" -> amount * 100_000_000.0
+        unit == priceCurrency.uppercase() -> fiatToSats(amount, fiatRate)
+        else -> null
+    }
+    val satsText = sats?.let { "${formatAmount(it, "SATS")} SATS" }
+    val ownText = if (isSatsUnit) satsText else "${formatAmount(amount, unit)} $unit"
+    val fiat = sats?.let { fiatText(it, fiatRate, priceCurrency) }
 
-    if (unit.isBlank() || unit == "SATS") {
-        val satsText = "${formatAmount(amount, "SATS")} SATS"
-        val fiat = fiatText(amount, fiatRate, priceCurrency)
-        return if (displayUnit == "fiat" && fiat != null) {
-            "${sign}$fiat" to satsText
-        } else {
-            "${sign}$satsText" to fiat
+    if (displayUnit == "fiat") {
+        return when {
+            isSatsUnit && fiat != null -> "${sign}$fiat" to satsText
+            !isSatsUnit && ownText != null -> "${sign}$ownText" to satsText
+            fiat != null -> "${sign}$fiat" to satsText
+            else -> "${sign}${ownText ?: ""}" to null
         }
     }
 
-    val own = "${formatAmount(amount, unit)} $unit"
-    val secondary = tx.satsAmount
-        ?.takeIf { it > 0 }
-        ?.let { "${formatAmount(it.toDouble(), "SATS")} sats" }
-    return "${sign}$own" to secondary
+    return if (satsText != null) {
+        "${sign}$satsText" to if (isSatsUnit) fiat else ownText
+    } else {
+        "${sign}${ownText ?: ""}" to null
+    }
+}
+
+private fun fiatToSats(value: Double, rate: Double): Double? {
+    if (rate <= 0 || !value.isFinite() || value <= 0) return null
+    return (value / rate) * 100_000_000.0
+}
+
+private fun formatEditorInput(value: Double, code: String): String {
+    val decimals = if (
+        code.equals("SATS", ignoreCase = true) ||
+        code.equals("LAK", ignoreCase = true) ||
+        code.equals("JPY", ignoreCase = true) ||
+        code.equals("VND", ignoreCase = true) ||
+        code.equals("KHR", ignoreCase = true)
+    ) {
+        0
+    } else {
+        2
+    }
+    return String.format(Locale.US, "%.${decimals}f", value)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -811,6 +1204,8 @@ private fun TransactionEditorSheet(
     accounts: List<LedgerAccount>,
     assets: List<InvestmentAsset>,
     categories: List<Category>,
+    fiatRate: Double,
+    priceCurrency: String,
     onDismiss: () -> Unit,
     onSave: (Transaction) -> Unit,
 ) {
@@ -864,6 +1259,29 @@ private fun TransactionEditorSheet(
         it.id == if (type == TxTypes.TRANSFER) fromAccountId else accountId
     }
     val currency = selectedAccount?.currency ?: initial?.unit ?: "SATS"
+    val fiatCode = if (currency.equals("SATS", ignoreCase = true)) {
+        priceCurrency.uppercase()
+    } else {
+        currency.uppercase()
+    }
+    val canToggleInput = (type == TxTypes.INCOME || type == TxTypes.EXPENSE) &&
+        (currency.equals("SATS", ignoreCase = true) ||
+            currency.equals(priceCurrency, ignoreCase = true)) &&
+        fiatRate > 0
+    var inputInFiat by remember(initial?.id, currency) {
+        mutableStateOf(!currency.equals("SATS", ignoreCase = true))
+    }
+    val storageAmount = if (canToggleInput) {
+        when {
+            inputInFiat && currency.equals("SATS", ignoreCase = true) ->
+                (parsedAmount / fiatRate * 100_000_000.0).roundToLong().toDouble()
+            !inputInFiat && currency.equals(fiatCode, ignoreCase = true) ->
+                parsedAmount / 100_000_000.0 * fiatRate
+            else -> parsedAmount
+        }
+    } else {
+        parsedAmount
+    }
 
     fun save() {
         val now = System.currentTimeMillis()
@@ -873,7 +1291,7 @@ private fun TransactionEditorSheet(
                 id = initial?.id ?: newRecordId("tx"),
                 owner = initial?.owner ?: "",
                 type = type,
-                amount = parsedAmount,
+                amount = storageAmount,
                 unit = unit,
                 description = description.takeIf { it.isNotBlank() },
                 category = categoryId.takeIf {
@@ -965,11 +1383,42 @@ private fun TransactionEditorSheet(
                 label = "Amount",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
-            Text(
-                "Entered in $currency",
-                style = MaterialTheme.typography.labelSmall,
-                color = PzColors.muted,
-            )
+            if (canToggleInput) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Entered in ${if (inputInFiat) fiatCode else "SATS"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                    UnitToggle(
+                        unit = if (inputInFiat) "fiat" else "sats",
+                        priceCurrency = fiatCode,
+                        onChange = { unit ->
+                            val value = parsedAmount
+                            if (unit == "fiat" && !inputInFiat && value > 0) {
+                                amount = formatEditorInput(
+                                    value / 100_000_000.0 * fiatRate,
+                                    fiatCode,
+                                )
+                                inputInFiat = true
+                            } else if (unit == "sats" && inputInFiat && value > 0) {
+                                amount = (value / fiatRate * 100_000_000.0).roundToLong().toString()
+                                inputInFiat = false
+                            }
+                        },
+                    )
+                }
+            } else {
+                Text(
+                    "Entered in $currency",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                )
+            }
 
             if (type == TxTypes.TRANSFER) {
                 PzDropdown(

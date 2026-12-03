@@ -25,22 +25,13 @@ public struct JournalView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            VStack(spacing: 0) {
-                topPillBar
-                if isSearchExpanded {
-                    searchField
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                content
+        VStack(spacing: 0) {
+            topPillBar
+            if isSearchExpanded {
+                searchField
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
-            .background(PocketZapColors.bg)
-
-            if model.isAvailable {
-                newEntryFab
-                    .padding(.trailing, PocketZapSpacing.lg)
-                    .padding(.bottom, PocketZapSpacing.lg)
-            }
+            content
         }
         .background(PocketZapColors.bg)
         .task { await model.bootstrap() }
@@ -301,7 +292,7 @@ public struct JournalView: View {
                     }
                 }
                 .padding(.top, PocketZapSpacing.xs)
-                .padding(.bottom, 96)
+                .padding(.bottom, PocketZapSpacing.xl)
             }
             .refreshable { await model.refreshAll() }
         }
@@ -737,31 +728,6 @@ public struct JournalView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
         )
-    }
-
-    // MARK: - Floating Action Button
-
-    private var newEntryFab: some View {
-        Button {
-            sheet = .create(Date())
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .bold))
-                Text("New Entry")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
-            .background(
-                PocketZapTheme.accentGradient,
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .shadow(color: PocketZapColors.accent.opacity(0.32), radius: 12, y: 6)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("New journal entry")
     }
 
     // MARK: - Helpers & Grouping

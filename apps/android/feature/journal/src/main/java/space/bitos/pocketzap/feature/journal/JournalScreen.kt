@@ -280,22 +280,6 @@ fun JournalScreen(
     Scaffold(
         containerColor = PzColors.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (state.coreAvailable) {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        editing = null
-                        pendingMood = ""
-                        showEditor = true
-                    },
-                    containerColor = PzColors.accent,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(16.dp),
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("New Entry", fontWeight = FontWeight.SemiBold) },
-                )
-            }
-        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -305,7 +289,7 @@ fun JournalScreen(
                 start = PocketZapSpacing.lg.dp,
                 end = PocketZapSpacing.lg.dp,
                 top = PocketZapSpacing.md.dp,
-                bottom = 96.dp,
+                bottom = PocketZapSpacing.xxl.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
@@ -513,7 +497,7 @@ fun JournalScreen(
                             subtitle = if (hasActiveFilters) {
                                 "Try clearing your search or filters."
                             } else {
-                                "Tap + New Entry to capture your first private reflection."
+                                "Tap + Add or Today to capture your first private reflection."
                             },
                         )
                     }

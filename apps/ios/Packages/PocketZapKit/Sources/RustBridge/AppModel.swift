@@ -348,25 +348,39 @@ public final class AppModel {
 
     public func refreshAccounts() async {
         guard isAvailable else { return }
-        do { accounts = try await client.listAccounts() } catch { handle(error) }
-        do { accountBalances = try await client.listAccountBalances() } catch { handle(error) }
+        let c = client
+        async let accRes: Result<[LedgerAccountDTO], Error> = Self.capture { try await c.listAccounts() }
+        async let balRes: Result<[AccountBalanceDTO], Error> = Self.capture { try await c.listAccountBalances() }
+        let (acc, bal) = await (accRes, balRes)
+        if case .success(let v) = acc { accounts = v } else if case .failure(let e) = acc { handle(e) }
+        if case .success(let v) = bal { accountBalances = v } else if case .failure(let e) = bal { handle(e) }
     }
 
     public func refreshAssets() async {
         guard isAvailable else { return }
-        do { assets = try await client.listAssets() } catch { handle(error) }
-        do { assetPositionRows = try await client.listAssetPositions() } catch { handle(error) }
+        let c = client
+        async let aRes: Result<[InvestmentAssetDTO], Error> = Self.capture { try await c.listAssets() }
+        async let pRes: Result<[AssetPositionDTO], Error> = Self.capture { try await c.listAssetPositions() }
+        let (a, p) = await (aRes, pRes)
+        if case .success(let v) = a { assets = v } else if case .failure(let e) = a { handle(e) }
+        if case .success(let v) = p { assetPositionRows = v } else if case .failure(let e) = p { handle(e) }
     }
 
     public func refreshDashboard() async {
         guard isAvailable else { return }
         let range = Self.currentMonthRange()
-        do {
-            dashboard = try await client.dashboardSnapshot(periodStartMs: range.start, periodEndMs: range.end)
-        } catch { handle(error) }
-        do { stats = try await client.transactionStats() } catch { handle(error) }
-        do { spendingByCategory = try await client.spendingByCategory(days: 30) } catch { handle(error) }
-        do { spendingTrend = try await client.spendingTrend(days: 30) } catch { handle(error) }
+        let c = client
+        async let dRes: Result<DashboardSnapshotDTO, Error> = Self.capture {
+            try await c.dashboardSnapshot(periodStartMs: range.start, periodEndMs: range.end)
+        }
+        async let stRes: Result<TransactionStatsDTO, Error> = Self.capture { try await c.transactionStats() }
+        async let spRes: Result<[CategorySpendingDTO], Error> = Self.capture { try await c.spendingByCategory(days: 30) }
+        async let trRes: Result<CategoryTrendDTO, Error> = Self.capture { try await c.spendingTrend(days: 30) }
+        let (d, st, sp, tr) = await (dRes, stRes, spRes, trRes)
+        if case .success(let v) = d { dashboard = v } else if case .failure(let e) = d { handle(e) }
+        if case .success(let v) = st { stats = v } else if case .failure(let e) = st { handle(e) }
+        if case .success(let v) = sp { spendingByCategory = v } else if case .failure(let e) = sp { handle(e) }
+        if case .success(let v) = tr { spendingTrend = v } else if case .failure(let e) = tr { handle(e) }
     }
 
     public func refreshTransactions() async {
@@ -401,9 +415,14 @@ public final class AppModel {
 
     public func refreshRecurring() async {
         guard isAvailable else { return }
-        do { recurring = try await client.listRecurring() } catch { handle(error) }
-        do { upcomingRecurring = try await client.upcomingRecurring(days: 30) } catch { handle(error) }
-        do { recurringStats = try await client.recurringStats() } catch { handle(error) }
+        let c = client
+        async let rRes: Result<[RecurringRuleDTO], Error> = Self.capture { try await c.listRecurring() }
+        async let uRes: Result<[RecurringRuleDTO], Error> = Self.capture { try await c.upcomingRecurring(days: 30) }
+        async let sRes: Result<RecurringStatsDTO, Error> = Self.capture { try await c.recurringStats() }
+        let (r, u, s) = await (rRes, uRes, sRes)
+        if case .success(let v) = r { recurring = v } else if case .failure(let e) = r { handle(e) }
+        if case .success(let v) = u { upcomingRecurring = v } else if case .failure(let e) = u { handle(e) }
+        if case .success(let v) = s { recurringStats = v } else if case .failure(let e) = s { handle(e) }
     }
 
     public func refreshPrice() async {
@@ -503,7 +522,9 @@ public final class AppModel {
         guard requireCore() else { return false }
         do {
             _ = try await client.upsertAsset(asset)
-            await refreshAssets()
+            async let a: Void = refreshAssets()
+            async let d: Void = refreshDashboard()
+            _ = await (a, d)
             scheduleAutoFlush()
             return true
         } catch {
@@ -517,7 +538,9 @@ public final class AppModel {
         guard requireCore() else { return false }
         do {
             try await client.deleteAsset(id: asset.id)
-            await refreshAssets()
+            async let a: Void = refreshAssets()
+            async let d: Void = refreshDashboard()
+            _ = await (a, d)
             scheduleAutoFlush()
             return true
         } catch {
@@ -565,7 +588,9 @@ public final class AppModel {
         guard requireCore() else { return false }
         do {
             _ = try await client.upsertCategory(category)
-            await refreshCategories()
+            async let c: Void = refreshCategories()
+            async let d: Void = refreshDashboard()
+            _ = await (c, d)
             scheduleAutoFlush()
             return true
         } catch {
@@ -579,7 +604,9 @@ public final class AppModel {
         guard requireCore() else { return false }
         do {
             try await client.deleteCategory(id: category.id)
-            await refreshCategories()
+            async let c: Void = refreshCategories()
+            async let d: Void = refreshDashboard()
+            _ = await (c, d)
             scheduleAutoFlush()
             return true
         } catch {

@@ -2,6 +2,10 @@ package space.bitos.pocketzap.core.rustbridge
 
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.builtins.ListSerializer
@@ -89,11 +93,13 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
     suspend fun logout() {
         AutoSyncCoordinator.cancelPending()
         unitCall("auth.logout", JsonObject(emptyMap()))
+        notifyDataChanged()
     }
 
     suspend fun eraseAllData() {
         AutoSyncCoordinator.cancelPending()
         unitCall("data.eraseAll", JsonObject(emptyMap()))
+        notifyDataChanged()
     }
 
     suspend fun signEvent(
@@ -413,7 +419,10 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun generateDueRecurring(): Int =
         callWrite("recurring.generateDue", JsonObject(emptyMap()), Int.serializer()).also { count ->
-            if (count > 0) AutoSyncCoordinator.scheduleFlush(core)
+            if (count > 0) {
+                notifyDataChanged()
+                AutoSyncCoordinator.scheduleFlush(core)
+            }
         }
 
     suspend fun upcomingRecurring(days: Int = 30): List<RecurringRule> {
@@ -443,10 +452,14 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         callWrite("sync.flush", JsonObject(emptyMap()), FlushReport.serializer())
 
     suspend fun syncPull(): PullReport =
-        callWrite("sync.pull", JsonObject(emptyMap()), PullReport.serializer())
+        callWrite("sync.pull", JsonObject(emptyMap()), PullReport.serializer()).also { report ->
+            if (report.merged > 0) notifyDataChanged()
+        }
 
     suspend fun syncPullZaps(): PullReport =
-        callWrite("sync.pullZaps", JsonObject(emptyMap()), PullReport.serializer())
+        callWrite("sync.pullZaps", JsonObject(emptyMap()), PullReport.serializer()).also { report ->
+            if (report.merged > 0) notifyDataChanged()
+        }
 
     suspend fun syncRetryNow(): FlushReport =
         callWrite("sync.retryNow", JsonObject(emptyMap()), FlushReport.serializer())
@@ -523,11 +536,28 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         params: JsonObject,
         serializer: DeserializationStrategy<T>,
     ): T = callWrite(method, params, serializer).also {
+        notifyDataChanged()
         AutoSyncCoordinator.scheduleFlush(core)
     }
 
     private suspend fun syncedUnitCall(method: String, params: JsonObject) {
         unitCall(method, params)
+        notifyDataChanged()
         AutoSyncCoordinator.scheduleFlush(core)
+    }
+
+    companion object {
+        private val _dataVersion = MutableStateFlow(0L)
+
+        /**
+         * Monotonically increasing version bumped whenever any local write or
+         * sync merge modifies persisted ledger/budget/journal data. Screens
+         * such as Home observe this to stay up to date immediately.
+         */
+        val dataVersion: StateFlow<Long> = _dataVersion.asStateFlow()
+
+        fun notifyDataChanged() {
+            _dataVersion.update { it + 1L }
+        }
     }
 }

@@ -53,6 +53,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = PocketZapRepository()
     private val profilePreferences = ProfilePreferences.create(application)
     private var lastProfileFetchAt = 0L
+    private var lastLoadedVersion = -1L
     private var loadJob: Job? = null
 
     var state by mutableStateOf(DashboardUiState(coreAvailable = repository.isCoreAvailable))
@@ -60,6 +61,13 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         load()
+        viewModelScope.launch {
+            PocketZapRepository.dataVersion.collect { version ->
+                if (version != lastLoadedVersion) {
+                    load()
+                }
+            }
+        }
         viewModelScope.launch {
             AutoSyncCoordinator.events.collect { event ->
                 if (event.merged > 0) {
@@ -73,7 +81,16 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /** Reloads silently if any ledger/budget/journal write occurred while Home was off-screen. */
+    fun refreshIfStale() {
+        if (lastLoadedVersion != PocketZapRepository.dataVersion.value) {
+            load()
+        }
+    }
+
     fun load() {
+        val targetVersion = PocketZapRepository.dataVersion.value
+        lastLoadedVersion = targetVersion
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val isInitial = state.snapshot == null

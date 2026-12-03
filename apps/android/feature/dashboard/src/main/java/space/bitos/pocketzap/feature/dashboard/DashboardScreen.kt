@@ -142,7 +142,10 @@ fun DashboardScreen(
     val state = viewModel.state
     val compact = LocalPocketZapCompact.current
     var showAlerts by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { viewModel.refreshProfile() }
+    LaunchedEffect(Unit) {
+        viewModel.refreshIfStale()
+        viewModel.refreshProfile()
+    }
     val alertCount = state.budgetAlerts.size + state.upcomingRecurring.size
     Box(
         modifier = Modifier

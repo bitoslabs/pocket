@@ -1,6 +1,7 @@
 package space.bitos.pocketzap.feature.transactions
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,9 +65,11 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +78,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -132,6 +137,7 @@ import space.bitos.pocketzap.core.ui.formatDate
 import space.bitos.pocketzap.core.ui.txTypeColor
 import space.bitos.pocketzap.core.ui.txTypeLabel
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TransactionsScreen(
     openCreate: Boolean = false,
@@ -190,12 +196,30 @@ fun TransactionsScreen(
         }
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
+    }
+    var hideBalances by remember { mutableStateOf(uiPrefs.getBoolean("hide_balances", false)) }
+    DisposableEffect(uiPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "hide_balances") hideBalances = prefs.getBoolean("hide_balances", false)
+        }
+        uiPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { uiPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     Scaffold(
         containerColor = PzColors.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = state.loading && state.transactions.isNotEmpty(),
+            onRefresh = viewModel::load,
             modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = PocketZapSpacing.lg.dp,
                 end = PocketZapSpacing.lg.dp,
@@ -432,11 +456,18 @@ fun TransactionsScreen(
                     }
                 }
                 groups.forEach { (day, dayTransactions) ->
-                    item(key = "day-$day") {
-                        DayHeader(
-                            label = dayLabel(dayTransactions.first().createdAt),
-                            count = dayTransactions.size,
-                        )
+                    stickyHeader(key = "day-$day") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(PzColors.bg)
+                                .padding(vertical = 4.dp),
+                        ) {
+                            DayHeader(
+                                label = dayLabel(dayTransactions.first().createdAt),
+                                count = dayTransactions.size,
+                            )
+                        }
                     }
                     items(dayTransactions, key = { it.id }) { tx ->
                         val amounts = amountDisplay(
@@ -450,8 +481,8 @@ fun TransactionsScreen(
                             tx = tx,
                             accountLabel = viewModel.accountName(tx.accountId),
                             categoryLabel = viewModel.categoryName(tx.category),
-                            primaryAmount = amounts.first,
-                            secondaryAmount = amounts.second,
+                            primaryAmount = if (hideBalances) "••••" else amounts.first,
+                            secondaryAmount = if (hideBalances && amounts.second != null) "•••" else amounts.second,
                             onEdit = {
                                 editing = tx
                                 showEditor = true
@@ -461,6 +492,7 @@ fun TransactionsScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -1512,13 +1544,22 @@ private fun TransactionEditorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val amountFocusRequester = remember { FocusRequester() }
+                    LaunchedEffect(initial?.id) {
+                        if (initial == null) {
+                            kotlinx.coroutines.delay(140)
+                            runCatching { amountFocusRequester.requestFocus() }
+                        }
+                    }
                     BasicTextField(
                         value = amount,
                         onValueChange = { raw ->
                             amount = raw.filter { it.isDigit() || it == '.' }
                                 .let { if (it.count { c -> c == '.' } <= 1) it else it.dropLast(1) }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(amountFocusRequester),
                         singleLine = true,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(
                             fontWeight = FontWeight.Bold,

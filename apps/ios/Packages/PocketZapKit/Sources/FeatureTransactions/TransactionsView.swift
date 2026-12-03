@@ -18,6 +18,7 @@ public struct TransactionsView: View {
     @State private var pendingDelete: TransactionDTO?
     @AppStorage("pocketzap.ledgerUnit") private var ledgerUnit = "sats"
     @AppStorage("pocketzap.priceCurrency") private var priceCurrency = "USD"
+    @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     @State private var monthAnchor = Calendar.current.date(
         from: Calendar.current.dateComponents([.year, .month], from: Date())
     ) ?? Date()
@@ -966,14 +967,14 @@ public struct TransactionsView: View {
             }
             Spacer(minLength: PocketZapSpacing.xs)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(amounts.primary)
+                Text(hideBalances ? "••••" : amounts.primary)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(tint(for: type))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if let secondary = amounts.secondary {
                     let isSatsSecondary = secondary.localizedCaseInsensitiveContains("sats")
-                    Text(secondary)
+                    Text(hideBalances ? "•••" : secondary)
                         .font(.system(size: 10, weight: isSatsSecondary ? .semibold : .medium).monospacedDigit())
                         .foregroundStyle(isSatsSecondary ? PocketZapColors.zap : PocketZapColors.muted)
                         .lineLimit(1)
@@ -1228,6 +1229,7 @@ struct TransactionEditorView: View {
     @State private var sheet: EditorSheet?
     @State private var didEditUnit = false
     @AppStorage("pocketzap.priceCurrency") private var priceCurrency = "USD"
+    @FocusState private var amountFocused: Bool
 
     init(model: AppModel, existing: TransactionDTO?, initialType: TxType? = nil) {
         self.model = model
@@ -1270,9 +1272,11 @@ struct TransactionEditorView: View {
                         TextField("0", text: $amountText)
                             .font(.title2.weight(.bold).monospacedDigit())
                             .keyboardType(.decimalPad)
+                            .focused($amountFocused)
                         #else
                         TextField("0", text: $amountText)
                             .font(.title2.weight(.bold).monospacedDigit())
+                            .focused($amountFocused)
                         #endif
                         if canToggleEditorUnit {
                             editorUnitToggle
@@ -1702,6 +1706,9 @@ struct TransactionEditorView: View {
         if toAccountId.isEmpty, let second = model.accounts.dropFirst().first { toAccountId = second.id }
         if categoryId.isEmpty, let first = categoryOptions.first { categoryId = first.id }
         date = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            amountFocused = true
+        }
     }
 
     private func save() {

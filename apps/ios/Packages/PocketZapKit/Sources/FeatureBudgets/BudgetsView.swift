@@ -4,6 +4,7 @@ import CoreUI
 import RustBridge
 
 public struct BudgetsView: View {
+    @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
 
@@ -208,9 +209,9 @@ public struct BudgetsView: View {
                 }
 
                 HStack(spacing: PocketZapSpacing.sm) {
-                    overviewMetric(title: "Budgeted", value: PocketZapFormat.amount(budgeted, currency: model.primaryCurrency), tint: PocketZapColors.accent)
-                    overviewMetric(title: "Spent", value: PocketZapFormat.amount(spent, currency: model.primaryCurrency), tint: PocketZapColors.expense)
-                    overviewMetric(title: "Left", value: PocketZapFormat.amount(remaining, currency: model.primaryCurrency), tint: tint)
+                    overviewMetric(title: "Budgeted", value: hideBalances ? "••••" : PocketZapFormat.amount(budgeted, currency: model.primaryCurrency), tint: PocketZapColors.accent)
+                    overviewMetric(title: "Spent", value: hideBalances ? "••••" : PocketZapFormat.amount(spent, currency: model.primaryCurrency), tint: PocketZapColors.expense)
+                    overviewMetric(title: "Left", value: hideBalances ? "••••" : PocketZapFormat.amount(remaining, currency: model.primaryCurrency), tint: tint)
                 }
 
                 GeometryReader { proxy in
@@ -230,7 +231,7 @@ public struct BudgetsView: View {
                     Image(systemName: "calendar.badge.clock")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(tint)
-                    Text("Safe to spend: \(PocketZapFormat.amount(dailySafe, currency: model.primaryCurrency))/day")
+                    Text(hideBalances ? "Safe to spend: ••••/day" : "Safe to spend: \(PocketZapFormat.amount(dailySafe, currency: model.primaryCurrency))/day")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(PocketZapColors.text)
                     Spacer()

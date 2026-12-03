@@ -78,6 +78,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -131,6 +132,7 @@ private enum class EditorDrawer {
     Transaction,
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun JournalScreen(
     openCreate: Boolean = false,
@@ -238,10 +240,15 @@ fun JournalScreen(
         containerColor = PzColors.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = state.loading && state.entries.isNotEmpty(),
+            onRefresh = viewModel::load,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = PocketZapSpacing.lg.dp,
                 end = PocketZapSpacing.lg.dp,
@@ -455,8 +462,56 @@ fun JournalScreen(
                     }
                 }
             } else {
+                if (todayCount == 0 && !isCalendarMode) {
+                    item(key = "write-today-prompt") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(PzColors.accent.copy(alpha = 0.10f))
+                                .border(1.dp, PzColors.accent.copy(alpha = 0.24f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    editing = null
+                                    pendingMood = ""
+                                    pendingDateMs = System.currentTimeMillis()
+                                    showEditor = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = null,
+                                tint = PzColors.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Write today's note",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = PzColors.text,
+                                )
+                                Text(
+                                    text = "No entry logged today yet · encrypted with your Nostr key",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PzColors.muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                tint = PzColors.muted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
                 grouped.forEach { group ->
-                    item(key = "header-${group.dayStartMs}") {
+                    stickyHeader(key = "header-${group.dayStartMs}") {
                         Text(
                             text = group.label,
                             style = MaterialTheme.typography.labelMedium,
@@ -464,7 +519,8 @@ fun JournalScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp),
+                                .background(PzColors.bg)
+                                .padding(vertical = 6.dp),
                         )
                     }
                     items(group.entries, key = { it.id }) { entry ->
@@ -483,6 +539,7 @@ fun JournalScreen(
                     }
                 }
             }
+        }
         }
     }
 

@@ -436,6 +436,18 @@ private fun BudgetTab(
 @Composable
 private fun BudgetOverview(progress: List<BudgetProgress>) {
     if (progress.isEmpty()) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
+    }
+    var hideBalances by remember { mutableStateOf(uiPrefs.getBoolean("hide_balances", false)) }
+    androidx.compose.runtime.DisposableEffect(uiPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "hide_balances") hideBalances = prefs.getBoolean("hide_balances", false)
+        }
+        uiPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { uiPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val budgeted = progress.sumOf { it.limit }
     val spent = progress.sumOf { it.spent }
     val remaining = (budgeted - spent).coerceAtLeast(0.0)
@@ -454,9 +466,9 @@ private fun BudgetOverview(progress: List<BudgetProgress>) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         ) {
-            OverviewMetric("Budgeted", formatAmount(budgeted), PzColors.accent, Modifier.weight(1f))
-            OverviewMetric("Spent", formatAmount(spent), PzColors.expense, Modifier.weight(1f))
-            OverviewMetric("Remaining", formatAmount(remaining), tint, Modifier.weight(1f))
+            OverviewMetric("Budgeted", if (hideBalances) "••••" else formatAmount(budgeted), PzColors.accent, Modifier.weight(1f))
+            OverviewMetric("Spent", if (hideBalances) "••••" else formatAmount(spent), PzColors.expense, Modifier.weight(1f))
+            OverviewMetric("Remaining", if (hideBalances) "••••" else formatAmount(remaining), tint, Modifier.weight(1f))
         }
         PzProgressBar(progress = used.toFloat(), color = tint)
         Row(
@@ -469,7 +481,7 @@ private fun BudgetOverview(progress: List<BudgetProgress>) {
                 color = PzColors.muted,
             )
             Text(
-                "of ${formatAmount(budgeted)}",
+                if (hideBalances) "of ••••" else "of ${formatAmount(budgeted)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = PzColors.text2,
             )
@@ -491,7 +503,7 @@ private fun BudgetOverview(progress: List<BudgetProgress>) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Safe to spend: ${formatAmount(dailySafe)}/day",
+                text = if (hideBalances) "Safe to spend: ••••/day" else "Safe to spend: ${formatAmount(dailySafe)}/day",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = PzColors.text,

@@ -223,7 +223,7 @@ public struct JournalView: View {
             }
         } else {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
+                LazyVStack(alignment: .leading, spacing: PocketZapSpacing.lg, pinnedViews: [.sectionHeaders]) {
                     if let error = model.errorMessage {
                         PocketZapErrorBanner(message: error) { model.clearError() }
                             .padding(.horizontal, PocketZapSpacing.lg)
@@ -234,6 +234,10 @@ public struct JournalView: View {
                             .padding(.horizontal, PocketZapSpacing.lg)
                     } else {
                         storiesSection
+                        if !hasEntryToday {
+                            writeTodayPromptPill
+                                .padding(.horizontal, PocketZapSpacing.lg)
+                        }
                     }
 
                     entriesSectionHeader
@@ -262,32 +266,35 @@ public struct JournalView: View {
                         .padding(.horizontal, PocketZapSpacing.lg)
                     } else {
                         ForEach(groupedEntries) { group in
-                            VStack(spacing: PocketZapSpacing.sm) {
+                            Section {
+                                VStack(spacing: PocketZapSpacing.sm) {
+                                    ForEach(group.entries) { entry in
+                                        journalTimelineCard(entry)
+                                            .contentShape(Rectangle())
+                                            .onTapGesture { sheet = .edit(entry) }
+                                            .contextMenu {
+                                                Button {
+                                                    sheet = .edit(entry)
+                                                } label: {
+                                                    Label("Edit", systemImage: "pencil")
+                                                }
+                                                Button(role: .destructive) {
+                                                    pendingDelete = entry
+                                                } label: {
+                                                    Label("Delete", systemImage: "trash")
+                                                }
+                                            }
+                                    }
+                                }
+                                .padding(.horizontal, PocketZapSpacing.lg)
+                            } header: {
                                 Text(group.headerTitle)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(PocketZapColors.muted)
                                     .frame(maxWidth: .infinity, alignment: .center)
-                                    .padding(.top, 4)
-
-                                ForEach(group.entries) { entry in
-                                    journalTimelineCard(entry)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture { sheet = .edit(entry) }
-                                        .contextMenu {
-                                            Button {
-                                                sheet = .edit(entry)
-                                            } label: {
-                                                Label("Edit", systemImage: "pencil")
-                                            }
-                                            Button(role: .destructive) {
-                                                pendingDelete = entry
-                                            } label: {
-                                                Label("Delete", systemImage: "trash")
-                                            }
-                                        }
-                                }
+                                    .padding(.vertical, 6)
+                                    .background(PocketZapColors.bg)
                             }
-                            .padding(.horizontal, PocketZapSpacing.lg)
                         }
                     }
                 }
@@ -430,6 +437,50 @@ public struct JournalView: View {
     }
 
     // MARK: - Stories Section
+
+    private var hasEntryToday: Bool {
+        let cal = Calendar.current
+        return model.journal.contains { entry in
+            let date = Date(timeIntervalSince1970: TimeInterval(entry.createdAt) / 1000)
+            return cal.isDateInToday(date)
+        }
+    }
+
+    private var writeTodayPromptPill: some View {
+        Button {
+            sheet = .create(Date())
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "square.and.pencil")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Write today's note")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text("No entry logged today yet · encrypted with your Nostr key")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(PocketZapColors.accent.opacity(0.10))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(PocketZapColors.accent.opacity(0.24), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
 
     private var storiesSection: some View {
         VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {

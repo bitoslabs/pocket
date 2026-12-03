@@ -40,6 +40,8 @@ function shortInvoice(invoice) {
 export async function openTopupModal({ onPaid = null } = {}) {
     let controller = null;
     let closed = false;
+    let cachedPacks = null;
+    let currentBalance = null;
 
     const body = div({ class: 'ai-topup' });
     const title = van.state(t('ai.topupTitle'));
@@ -65,10 +67,10 @@ export async function openTopupModal({ onPaid = null } = {}) {
     };
 
     const renderInvoice = ({ order, invoice }) => {
-        const qr = makeQr(invoice);
+        const qr = makeQr(String(invoice || '').toUpperCase());
         const status = van.state(order.status || 'pending');
 
-        const statusEl = p({ class: 'ai-topup-status' }, t('ai.statusPending'));
+        const statusEl = p({ class: 'ai-topup-status is-pending' }, t('ai.statusPending'));
         const copy = async () => {
             try {
                 await navigator.clipboard.writeText(invoice);
@@ -78,9 +80,22 @@ export async function openTopupModal({ onPaid = null } = {}) {
             }
         };
 
+        const backToPacks = () => {
+            controller?.abort();
+            controller = null;
+            if (cachedPacks) {
+                renderPacks({ packs: cachedPacks });
+            } else {
+                loadPacks();
+            }
+        };
+
         const finish = async (next) => {
             if (closed) return;
             status.val = next;
+            statusEl.className = `ai-topup-status ${
+                next === 'paid' ? 'is-paid' : next === 'expired' || next === 'failed' ? 'is-error' : 'is-pending'
+            }`;
             statusEl.textContent =
                 next === 'paid'
                     ? t('ai.statusPaid')
@@ -93,6 +108,7 @@ export async function openTopupModal({ onPaid = null } = {}) {
 
             try {
                 const balance = await aiService.refreshBalance();
+                currentBalance = balance?.balanceUnits ?? currentBalance;
                 onPaid?.(balance);
                 toast(t('ai.topupPaid'));
             } catch (err) {
@@ -109,16 +125,20 @@ export async function openTopupModal({ onPaid = null } = {}) {
             qr
                 ? img({ class: 'ai-qr', src: qr, alt: t('ai.invoiceQr'), width: '220', height: '220' })
                 : p({ class: 'muted-p' }, t('ai.qrFailed')),
+            statusEl,
             div(
                 { class: 'ai-invoice' },
                 code({ class: 'ai-invoice-text' }, shortInvoice(invoice)),
                 button({ class: 'btn btn-ghost btn-sm', onclick: copy }, t('common.copy'))
             ),
             a(
-                { class: 'btn btn-secondary btn-block', href: `lightning:${invoice}` },
+                { class: 'btn btn-primary btn-block', href: `lightning:${invoice}` },
                 t('ai.openWallet')
             ),
-            statusEl,
+            button(
+                { class: 'btn btn-secondary btn-block', onclick: backToPacks },
+                t('common.back')
+            ),
             p({ class: 'muted-p ai-note' }, t('ai.invoiceExpiry'))
         );
 
@@ -159,8 +179,17 @@ export async function openTopupModal({ onPaid = null } = {}) {
             renderError(t('ai.noPacks'));
             return;
         }
+        cachedPacks = packs;
         body.replaceChildren(
-            p({ class: 'muted-p', style: 'text-align:left;padding:0 0 10px' }, t('ai.topupBody')),
+            ...(currentBalance !== null
+                ? [
+                      div(
+                          { class: 'ai-topup-balance' },
+                          span(t('ai.balanceUpdated', { n: fmtFull(currentBalance) }))
+                      ),
+                  ]
+                : []),
+            p({ class: 'muted-p', style: 'text-align:left;padding:0 0 6px' }, t('ai.topupBody')),
             ...packs.map((pack) =>
                 button(
                     { class: 'ai-pack', onclick: () => startPack(pack) },
@@ -179,7 +208,13 @@ export async function openTopupModal({ onPaid = null } = {}) {
     const loadPacks = async () => {
         renderLoading();
         try {
-            const data = await aiService.getPacks();
+            const [data, balance] = await Promise.all([
+                aiService.getPacks(),
+                aiService.getBalance().catch(() => null),
+            ]);
+            if (balance?.balanceUnits !== undefined) {
+                currentBalance = balance.balanceUnits;
+            }
             renderPacks(data);
         } catch (err) {
             if (err.isPaymentRequired) {

@@ -19,6 +19,7 @@ base64 = "0.22"
 cpal = "0.15"
 rfd = "0.15"
 whisper-rs = "0.16"
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.31", default-features = false, features = ["wayland", "x11"] }

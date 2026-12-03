@@ -1412,6 +1412,9 @@ struct DesktopApp {
     ai_show_topup: bool,
     ai_invoice: Option<String>,
     ai_topup_status: Option<String>,
+    ai_topup_pack: Option<(String, String, String)>,
+    ai_topup_cancel: Arc<AtomicBool>,
+    ai_invoice_copied_until: Option<Instant>,
     ai_error: Option<String>,
     ai_rx: Option<mpsc::Receiver<AiEvent>>,
     ai_topup_rx: Option<mpsc::Receiver<AiEvent>>,
@@ -1509,6 +1512,9 @@ impl DesktopApp {
             ai_show_topup: false,
             ai_invoice: None,
             ai_topup_status: None,
+            ai_topup_pack: None,
+            ai_topup_cancel: Arc::new(AtomicBool::new(false)),
+            ai_invoice_copied_until: None,
             ai_error: None,
             ai_rx: None,
             ai_topup_rx: None,
@@ -5679,13 +5685,35 @@ impl DesktopApp {
         }
     }
 
+    fn refresh_ai_balance(&mut self) {
+        let Some(access) = self.ai_access() else {
+            return;
+        };
+        match self.ai_client.balance(&access) {
+            Ok(balance) => {
+                self.ai_balance = Some(balance);
+                self.ai_error = None;
+            }
+            Err(error) => self.ai_error = Some(error),
+        }
+    }
+
+    fn cancel_ai_topup_polling(&mut self) {
+        self.ai_topup_cancel.store(true, Ordering::Relaxed);
+        self.ai_topup_rx = None;
+    }
+
     fn open_ai_topup(&mut self) {
         let Some(access) = self.ai_access() else {
             return;
         };
+        self.cancel_ai_topup_polling();
         self.ai_show_topup = true;
         self.ai_invoice = None;
         self.ai_topup_status = None;
+        self.ai_topup_pack = None;
+        self.ai_invoice_copied_until = None;
+        self.ai_error = None;
         match self.ai_client.packs(&access) {
             Ok(packs) => self.ai_packs = packs,
             Err(error) => self.ai_error = Some(error),
@@ -5695,18 +5723,23 @@ impl DesktopApp {
         }
     }
 
-    fn start_ai_topup(&mut self, pack_id: String) {
+    fn start_ai_topup(&mut self, pack_id: String, pack_meta: (String, String, String)) {
         let Some(access) = self.ai_access() else {
             return;
         };
+        self.cancel_ai_topup_polling();
         match self.ai_client.create_topup(&access, &pack_id) {
             Ok((order, invoice)) => {
+                self.ai_topup_pack = Some(pack_meta);
                 self.ai_invoice = Some(invoice);
+                self.ai_invoice_copied_until = None;
                 self.ai_topup_status = Some("Waiting for payment…".to_string());
+                self.ai_error = None;
                 let (sender, receiver) = mpsc::channel();
                 self.ai_topup_rx = Some(receiver);
                 let client = self.ai_client.clone();
-                let cancel = self.ai_cancel.clone();
+                let cancel = Arc::new(AtomicBool::new(false));
+                self.ai_topup_cancel = cancel.clone();
                 std::thread::spawn(move || {
                     match client.wait_for_payment(&access, &order, &cancel) {
                         Ok(status) => {
@@ -5735,63 +5768,256 @@ impl DesktopApp {
             return;
         }
         let packs = self.ai_packs.clone();
-        let mut buy: Option<String> = None;
+        let mut buy: Option<(String, (String, String, String))> = None;
+        let mut retry_packs = false;
+        let mut back_to_packs = false;
         let mut close = false;
-        egui::Window::new("Top up AI credits")
+        let mut copied_now = false;
+        let showing_invoice = self.ai_invoice.is_some();
+        let title = if showing_invoice {
+            "Pay with Lightning"
+        } else {
+            "Top up AI credits"
+        };
+
+        egui::Window::new(title)
             .collapsible(false)
             .resizable(false)
+            .default_width(360.0)
+            .max_height(560.0)
             .show(ctx, |ui| {
-                if let Some(balance) = &self.ai_balance {
-                    ui.label(format!("Balance: {balance} credits"));
-                }
-                ui.label(
-                    RichText::new(
-                        "Choose a pack. Credits are added after the Lightning invoice is paid.",
-                    )
-                    .size(10.5)
-                    .color(pz().muted),
-                );
-                for pack in &packs {
-                    let id = pack
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_string();
-                    let label = pack
-                        .get("label")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("Credit pack");
-                    let credits = pack
-                        .get("credits")
-                        .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
-                        .unwrap_or_default();
-                    let sats = pack
-                        .get("prices")
-                        .and_then(|p| p.get("SAT"))
-                        .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
-                        .unwrap_or_default();
-                    if ui
-                        .button(format!("{label} · {credits} credits · {sats} sats"))
-                        .clicked()
-                    {
-                        buy = Some(id);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    if let Some(balance) = &self.ai_balance {
+                        ui.label(
+                            RichText::new(format!(
+                                "Balance: {} credits",
+                                format_credit_str(balance)
+                            ))
+                            .size(12.0)
+                            .strong()
+                            .color(pz().text),
+                        );
                     }
-                }
-                if let Some(invoice) = &self.ai_invoice {
-                    ui.separator();
-                    ui.label(RichText::new(invoice).size(9.5).monospace());
-                }
-                if let Some(status) = &self.ai_topup_status {
-                    ui.label(RichText::new(status).size(10.5).color(pz().text2));
-                }
-                if ui.button("Close").clicked() {
-                    close = true;
-                }
+
+                    if let Some(invoice) = &self.ai_invoice {
+                        if let Some((label, credits, sats)) = &self.ai_topup_pack {
+                            ui.add_space(4.0);
+                            egui::Frame::NONE
+                                .fill(pz().surface2)
+                                .corner_radius(egui::CornerRadius::same(10))
+                                .inner_margin(egui::Margin::symmetric(10, 8))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(label).strong().color(pz().text));
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} credits",
+                                                    format_credit_str(credits)
+                                                ))
+                                                .size(10.5)
+                                                .color(pz().muted),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} sats",
+                                                        format_credit_str(sats)
+                                                    ))
+                                                    .strong()
+                                                    .color(pz().zap),
+                                                );
+                                            },
+                                        );
+                                    });
+                                });
+                        }
+
+                        ui.add_space(8.0);
+                        ui.vertical_centered(|ui| {
+                            draw_qr_code(ui, &invoice.to_uppercase(), 196.0);
+                        });
+                        ui.add_space(6.0);
+
+                        if let Some(status) = &self.ai_topup_status {
+                            let status_color = if status.starts_with("Paid") {
+                                pz().income
+                            } else if status.contains("expired") || status.contains("failed") {
+                                pz().expense
+                            } else {
+                                pz().zap
+                            };
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    RichText::new(status)
+                                        .size(11.5)
+                                        .strong()
+                                        .color(status_color),
+                                );
+                            });
+                        }
+
+                        ui.add_space(4.0);
+                        let short_inv = if invoice.len() > 38 {
+                            format!("{}…{}", &invoice[..20], &invoice[invoice.len() - 12..])
+                        } else {
+                            invoice.clone()
+                        };
+                        let is_copied = self
+                            .ai_invoice_copied_until
+                            .map(|until| Instant::now() < until)
+                            .unwrap_or(false);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(&short_inv)
+                                    .size(10.0)
+                                    .monospace()
+                                    .color(pz().text2),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let copy_label = if is_copied { "Copied" } else { "Copy" };
+                                    if ui.button(copy_label).clicked() {
+                                        ctx.copy_text(invoice.clone());
+                                        copied_now = true;
+                                    }
+                                },
+                            );
+                        });
+
+                        ui.add_space(6.0);
+                        let is_paid = self
+                            .ai_topup_status
+                            .as_deref()
+                            .map(|s| s.starts_with("Paid"))
+                            .unwrap_or(false);
+                        if is_paid {
+                            if ui.button("Done").clicked() {
+                                close = true;
+                            }
+                        } else {
+                            ui.horizontal(|ui| {
+                                if ui.button("Open Lightning wallet").clicked() {
+                                    ctx.open_url(egui::OpenUrl::new_tab(format!(
+                                        "lightning:{invoice}"
+                                    )));
+                                }
+                                if ui.button("Choose another pack").clicked() {
+                                    back_to_packs = true;
+                                }
+                                if ui.button("Close").clicked() {
+                                    close = true;
+                                }
+                            });
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new("Invoices expire after about 15 minutes.")
+                                    .size(10.0)
+                                    .color(pz().muted),
+                            );
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(
+                                "Choose a pack. Credits are added automatically after the Lightning invoice is paid.",
+                            )
+                            .size(10.5)
+                            .color(pz().muted),
+                        );
+                        ui.add_space(6.0);
+                        if let Some(error) = &self.ai_error {
+                            ui.label(RichText::new(error).size(10.5).color(pz().expense));
+                            ui.add_space(4.0);
+                        }
+                        if packs.is_empty() {
+                            ui.label(
+                                RichText::new("No credit packs available.")
+                                    .size(11.0)
+                                    .color(pz().muted),
+                            );
+                            if ui.button("Retry").clicked() {
+                                retry_packs = true;
+                            }
+                        } else {
+                            for pack in &packs {
+                                let id = pack
+                                    .get("id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string();
+                                let label = pack
+                                    .get("label")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("Credit pack")
+                                    .to_string();
+                                let credits = pack
+                                    .get("credits")
+                                    .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+                                    .unwrap_or_default();
+                                let sats = pack
+                                    .get("prices")
+                                    .and_then(|p| p.get("SAT"))
+                                    .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+                                    .unwrap_or_default();
+                                let btn_text = format!(
+                                    "{label}  ·  {} credits  ·  {} sats",
+                                    format_credit_str(&credits),
+                                    format_credit_str(&sats),
+                                );
+                                if ui
+                                    .add_sized(
+                                        [ui.available_width(), 36.0],
+                                        egui::Button::new(btn_text),
+                                    )
+                                    .clicked()
+                                {
+                                    buy = Some((id, (label, credits, sats)));
+                                }
+                                ui.add_space(4.0);
+                            }
+                        }
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Zero-retention · pay with any Lightning wallet")
+                                    .size(10.0)
+                                    .color(pz().muted),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Close").clicked() {
+                                        close = true;
+                                    }
+                                },
+                            );
+                        });
+                    }
+                });
             });
-        if let Some(id) = buy {
-            self.start_ai_topup(id);
+
+        if copied_now {
+            self.ai_invoice_copied_until = Some(Instant::now() + std::time::Duration::from_secs(2));
+        }
+        if retry_packs {
+            self.open_ai_topup();
+        }
+        if let Some((id, meta)) = buy {
+            self.start_ai_topup(id, meta);
+        }
+        if back_to_packs {
+            self.cancel_ai_topup_polling();
+            self.ai_invoice = None;
+            self.ai_topup_pack = None;
+            self.ai_topup_status = None;
+            self.ai_invoice_copied_until = None;
         }
         if close {
+            self.cancel_ai_topup_polling();
             self.ai_show_topup = false;
         }
     }
@@ -5830,7 +6056,7 @@ impl DesktopApp {
                     self.open_ai_topup();
                 }
                 if ui.button("Refresh balance").clicked() {
-                    self.open_ai_topup();
+                    self.refresh_ai_balance();
                 }
             });
         });
@@ -6730,6 +6956,53 @@ fn open_core() -> Result<(PocketZapCore, String), String> {
     match PocketZapCore::try_new(config) {
         Ok(core) => Ok((core, "in-memory".to_string())),
         Err(error) => Err(format!("could not initialize in-memory core: {error}")),
+    }
+}
+
+fn format_credit_str(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Ok(n) = trimmed.parse::<i64>() else {
+        return trimmed.to_string();
+    };
+    let sign = if n < 0 { "-" } else { "" };
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (idx, ch) in digits.chars().rev().enumerate() {
+        if idx > 0 && idx % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    format!("{sign}{}", out.chars().rev().collect::<String>())
+}
+
+fn draw_qr_code(ui: &mut egui::Ui, data: &str, size: f32) {
+    let Ok(code) = qrcode::QrCode::new(data.as_bytes()) else {
+        ui.label(
+            RichText::new("QR unavailable — copy the invoice below")
+                .size(10.5)
+                .color(pz().muted),
+        );
+        return;
+    };
+    let width = code.width();
+    let quiet = 2usize;
+    let total = width + quiet * 2;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, egui::CornerRadius::same(12), Color32::WHITE);
+    let cell = size / total as f32;
+    for y in 0..width {
+        for x in 0..width {
+            if code[(x, y)] == qrcode::Color::Dark {
+                let min = egui::pos2(
+                    rect.min.x + (x + quiet) as f32 * cell,
+                    rect.min.y + (y + quiet) as f32 * cell,
+                );
+                let max = egui::pos2(min.x + cell.ceil(), min.y + cell.ceil());
+                painter.rect_filled(egui::Rect::from_min_max(min, max), 0.0, Color32::BLACK);
+            }
+        }
     }
 }
 

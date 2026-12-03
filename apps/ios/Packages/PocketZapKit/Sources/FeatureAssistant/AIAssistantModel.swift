@@ -22,12 +22,20 @@ public final class AIAssistantModel {
         public var imageDataURL: String?
     }
 
+    public enum TopupPhase: Sendable {
+        case idle, creating, pending, paid, expired, failed
+    }
+
     public private(set) var messages: [ChatItem] = []
     public private(set) var isBusy = false
     public private(set) var balanceUnits: String?
     public private(set) var packs: [AICreditPack] = []
+    public private(set) var packsLoading = false
+    public private(set) var packsError: String?
+    public private(set) var selectedPack: AICreditPack?
     public private(set) var topupInvoice: String?
     public private(set) var topupStatus: String?
+    public private(set) var topupPhase: TopupPhase = .idle
     public var errorMessage: String?
     public var showTopup = false
 
@@ -149,20 +157,66 @@ public final class AIAssistantModel {
     // MARK: - Billing
 
     public func loadTopup() async {
+        paymentTask?.cancel()
         showTopup = true
+        selectedPack = nil
         topupInvoice = nil
         topupStatus = nil
+        topupPhase = .idle
+        errorMessage = nil
         if packs.isEmpty {
-            packs = (try? await client.packs()) ?? []
+            await fetchPacks()
         }
         await refreshBalance()
     }
 
-    public func createTopup(pack: AICreditPack) async {
+    public func retryLoadPacks() async {
+        await fetchPacks()
+        await refreshBalance()
+    }
+
+    private func fetchPacks() async {
+        packsLoading = true
+        packsError = nil
         do {
-            topupStatus = "Creating invoice…"
+            packs = try await client.packs()
+            packsLoading = false
+        } catch {
+            packsLoading = false
+            packsError = error.localizedDescription
+        }
+    }
+
+    public func backToPacks() {
+        paymentTask?.cancel()
+        paymentTask = nil
+        selectedPack = nil
+        topupInvoice = nil
+        topupStatus = nil
+        topupPhase = .idle
+        errorMessage = nil
+    }
+
+    public func cancelTopupPolling() {
+        paymentTask?.cancel()
+        paymentTask = nil
+    }
+
+    public func closeTopup() {
+        cancelTopupPolling()
+        showTopup = false
+    }
+
+    public func createTopup(pack: AICreditPack) async {
+        guard topupPhase != .creating else { return }
+        do {
+            selectedPack = pack
+            topupPhase = .creating
+            topupStatus = "Creating Lightning invoice…"
+            errorMessage = nil
             let result = try await client.createLightningTopup(packId: pack.id)
             topupInvoice = result.invoice
+            topupPhase = .pending
             topupStatus = "Waiting for payment…"
             paymentTask?.cancel()
             paymentTask = Task { [weak self] in
@@ -171,24 +225,37 @@ public final class AIAssistantModel {
                     let order = try await self.client.waitForPayment(orderId: result.order.id)
                     switch order.status {
                     case "paid":
+                        self.topupPhase = .paid
                         self.topupStatus = "Paid — credits added"
                         await self.refreshBalance()
                     case "expired":
+                        self.topupPhase = .expired
                         self.topupStatus = "Invoice expired"
                     default:
+                        self.topupPhase = .failed
                         self.topupStatus = "Payment failed"
                     }
                 } catch is CancellationError {
                     // Sheet dismissed.
                 } catch {
+                    self.topupPhase = .failed
                     self.topupStatus = error.localizedDescription
                 }
             }
-        } catch let error as AIError where error.isPaymentRequired {
-            await loadTopup()
         } catch {
-            topupStatus = error.localizedDescription
+            selectedPack = nil
+            topupPhase = .idle
+            topupStatus = nil
+            errorMessage = error.localizedDescription
         }
+    }
+
+    public static func formatCredits(_ raw: String?) -> String {
+        guard let raw, let number = Double(raw) else { return raw ?? "—" }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return formatter.string(from: NSNumber(value: number)) ?? raw
     }
 
     // MARK: - Chat loop

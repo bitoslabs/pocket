@@ -798,7 +798,7 @@ private fun SettingsHome(
         }
 
         item {
-            PzCard {
+            PzCard(modifier = Modifier.clickable(onClick = onOpenAssistant)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -816,8 +816,8 @@ private fun SettingsHome(
                     Column(Modifier.weight(1f)) {
                         Text("AI assistant", fontWeight = FontWeight.SemiBold, color = PzColors.text)
                         Text(
-                            state.aiBalance?.let { "$it credits · open the Assistant tab to top up" }
-                                ?: "Open the Assistant tab to connect and check credits",
+                            state.aiBalance?.let { "${formatAmount(it.toDoubleOrNull() ?: 0.0)} credits · tap to open & top up" }
+                                ?: "Tap to open Assistant & check credits",
                             fontSize = 11.sp,
                             color = PzColors.muted,
                         )
@@ -827,6 +827,12 @@ private fun SettingsHome(
                             color = PzColors.muted,
                         )
                     }
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = PzColors.muted,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }

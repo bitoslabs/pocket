@@ -55,7 +55,7 @@ public struct AIAssistantView: View {
             Task { await loadPhoto(item) }
         }
         .sheet(isPresented: $assistant.showTopup) {
-            topupSheet
+            AITopupSheet(assistant: assistant)
         }
     }
 
@@ -63,7 +63,7 @@ public struct AIAssistantView: View {
         PocketZapPageHeader(
             systemImage: "sparkles",
             title: "PocketZap AI",
-            subtitle: assistant.balanceUnits.map { "\($0) credits · private" }
+            subtitle: assistant.balanceUnits.map { "\(AIAssistantModel.formatCredits($0)) credits · private" }
                 ?? "Local data in, private answers out"
         ) {
             PocketZapHeaderIconButton(
@@ -480,92 +480,6 @@ public struct AIAssistantView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var topupSheet: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let balance = assistant.balanceUnits {
-                        Text("Balance: \(balance) credits")
-                            .font(.headline)
-                            .foregroundStyle(PocketZapColors.text)
-                    }
-                    Text("Choose a pack. Credits are added after the Lightning invoice is paid.")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-
-                    ForEach(assistant.packs) { pack in
-                        Button {
-                            Task { await assistant.createTopup(pack: pack) }
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(pack.label)
-                                        .font(.headline)
-                                        .foregroundStyle(PocketZapColors.text)
-                                    Text("\(pack.credits) credits")
-                                        .font(.caption)
-                                        .foregroundStyle(PocketZapColors.muted)
-                                }
-                                Spacer()
-                                Text("\(pack.prices["SAT"] ?? "—") sats")
-                                    .font(.caption.monospaced().weight(.bold))
-                                    .foregroundStyle(PocketZapColors.zap)
-                            }
-                            .padding(12)
-                            .background(PocketZapColors.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    if let invoice = assistant.topupInvoice {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(invoice)
-                                .font(.caption2.monospaced())
-                                .foregroundStyle(PocketZapColors.text2)
-                                .textSelection(.enabled)
-                            Button("Copy invoice") { copy(invoice) }
-                                .buttonStyle(.bordered)
-                        }
-                        .padding(12)
-                        .background(PocketZapColors.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    if let status = assistant.topupStatus {
-                        Text(status)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(PocketZapColors.text2)
-                    }
-                    if let error = assistant.errorMessage {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(PocketZapColors.expense)
-                    }
-                }
-                .padding(PocketZapSpacing.lg)
-            }
-            .background(PocketZapColors.bg)
-            .navigationTitle("Top up AI credits")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { assistant.showTopup = false }
-                }
-            }
-        }
-    }
-
-    private func copy(_ value: String) {
-        #if os(iOS)
-        UIPasteboard.general.string = value
-        #elseif os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(value, forType: .string)
-        #endif
     }
 
     private func toolLabel(_ name: String?) -> String {

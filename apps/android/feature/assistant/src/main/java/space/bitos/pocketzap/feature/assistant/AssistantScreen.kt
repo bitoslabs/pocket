@@ -53,14 +53,12 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -207,7 +205,7 @@ fun AssistantScreen(
                     maxLines = 1,
                 )
                 Text(
-                    state.balance?.let { "$it credits · private" }
+                    state.balance?.let { "${viewModel.formatCredits(it)} credits · private" }
                         ?: "Local data in, private answers out",
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
@@ -423,7 +421,7 @@ fun AssistantScreen(
     }
 
     if (state.showTopup) {
-        TopupDialog(viewModel = viewModel)
+        AssistantTopupSheet(viewModel = viewModel)
     }
 }
 
@@ -671,46 +669,6 @@ private fun ProposalCard(message: AssistantMessage, onSave: () -> Unit, onDiscar
             }
         }
     }
-}
-
-@Composable
-private fun TopupDialog(viewModel: AssistantViewModel) {
-    val state = viewModel.state
-    AlertDialog(
-        onDismissRequest = viewModel::closeTopup,
-        title = { Text("Top up AI credits") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                state.balance?.let { Text("Balance: $it credits", fontWeight = FontWeight.SemiBold) }
-                Text("Choose a pack. Credits are added after the Lightning invoice is paid.", fontSize = 12.sp, color = PzColors.muted)
-                state.packs.forEach { pack ->
-                    PzCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(pack.label, fontWeight = FontWeight.SemiBold, color = PzColors.text)
-                                Text("${pack.credits} credits", fontSize = 12.sp, color = PzColors.muted)
-                            }
-                            Text("${pack.prices["SAT"] ?: "—"} sats", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PzColors.zap)
-                        }
-                        PzSecondaryButton("Buy with Lightning", onClick = { viewModel.createTopup(pack) })
-                    }
-                }
-                state.invoice?.let {
-                    Text(it, fontSize = 10.sp, color = PzColors.text2)
-                }
-                state.topupStatus?.let {
-                    Text(it, fontSize = 12.sp, color = PzColors.text2, fontWeight = FontWeight.SemiBold)
-                }
-                state.error?.let { Text(it, fontSize = 12.sp, color = PzColors.expense) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = viewModel::closeTopup) { Text("Done") }
-        },
-    )
 }
 
 private fun toolLabel(name: String?): String = when (name) {

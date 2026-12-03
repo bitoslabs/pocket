@@ -39,6 +39,8 @@ data class AssistantMessage(
     enum class Role { USER, ASSISTANT, TOOL, PROPOSAL }
 }
 
+enum class TopupPhase { IDLE, CREATING, PENDING, PAID, EXPIRED, FAILED }
+
 data class AssistantUiState(
     val authenticated: Boolean = false,
     val loading: Boolean = true,
@@ -47,9 +49,13 @@ data class AssistantUiState(
     val messages: List<AssistantMessage> = emptyList(),
     val balance: String? = null,
     val packs: List<AiCreditPack> = emptyList(),
+    val packsLoading: Boolean = false,
+    val packsError: String? = null,
     val showTopup: Boolean = false,
+    val selectedPack: AiCreditPack? = null,
     val invoice: String? = null,
     val topupStatus: String? = null,
+    val topupPhase: TopupPhase = TopupPhase.IDLE,
     val error: String? = null,
 )
 
@@ -105,7 +111,23 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun loadPacks() {
-        runCatching { client.packs() }.getOrNull()?.let { state = state.copy(packs = it) }
+        state = state.copy(packsLoading = true, packsError = null)
+        try {
+            val loaded = client.packs()
+            state = state.copy(packs = loaded, packsLoading = false, packsError = null)
+        } catch (t: Throwable) {
+            state = state.copy(
+                packsLoading = false,
+                packsError = t.message ?: "Could not load credit packs",
+            )
+        }
+    }
+
+    fun retryLoadPacks() {
+        viewModelScope.launch {
+            loadPacks()
+            refreshBalance()
+        }
     }
 
     fun send(text: String, imageDataUrl: String? = null) {
@@ -178,25 +200,57 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun openTopup() {
-        state = state.copy(showTopup = true, invoice = null, topupStatus = null)
+        paymentJob?.cancel()
+        state = state.copy(
+            showTopup = true,
+            selectedPack = null,
+            invoice = null,
+            topupStatus = null,
+            topupPhase = TopupPhase.IDLE,
+            error = null,
+        )
         viewModelScope.launch {
             if (state.packs.isEmpty()) loadPacks()
             refreshBalance()
         }
     }
 
+    fun backToPacks() {
+        paymentJob?.cancel()
+        state = state.copy(
+            selectedPack = null,
+            invoice = null,
+            topupStatus = null,
+            topupPhase = TopupPhase.IDLE,
+            error = null,
+        )
+    }
+
     fun closeTopup() {
         paymentJob?.cancel()
-        state = state.copy(showTopup = false)
+        state = state.copy(
+            showTopup = false,
+            selectedPack = null,
+            invoice = null,
+            topupStatus = null,
+            topupPhase = TopupPhase.IDLE,
+        )
     }
 
     fun createTopup(pack: AiCreditPack) {
+        if (state.topupPhase == TopupPhase.CREATING) return
         viewModelScope.launch {
             try {
-                state = state.copy(topupStatus = "Creating invoice…", error = null)
+                state = state.copy(
+                    selectedPack = pack,
+                    topupPhase = TopupPhase.CREATING,
+                    topupStatus = "Creating Lightning invoice…",
+                    error = null,
+                )
                 val result = client.createLightningTopup(pack.id)
                 state = state.copy(
                     invoice = result.invoice,
+                    topupPhase = TopupPhase.PENDING,
                     topupStatus = "Waiting for payment…",
                     connected = true,
                 )
@@ -204,25 +258,36 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 paymentJob = viewModelScope.launch {
                     try {
                         val order = client.waitForPayment(result.order.id)
-                        state = state.copy(
-                            topupStatus = when (order.status) {
-                                "paid" -> "Paid — credits added"
-                                "expired" -> "Invoice expired"
-                                else -> "Payment failed"
-                            }
-                        )
+                        val (phase, label) = when (order.status) {
+                            "paid" -> TopupPhase.PAID to "Paid — credits added"
+                            "expired" -> TopupPhase.EXPIRED to "Invoice expired"
+                            else -> TopupPhase.FAILED to "Payment failed"
+                        }
+                        state = state.copy(topupPhase = phase, topupStatus = label)
                         if (order.status == "paid") refreshBalance()
                     } catch (t: Throwable) {
                         if (t !is CancellationException) {
-                            state = state.copy(topupStatus = t.message ?: "Payment check failed")
+                            state = state.copy(
+                                topupPhase = TopupPhase.FAILED,
+                                topupStatus = t.message ?: "Payment check failed",
+                            )
                         }
                     }
                 }
             } catch (t: AiException) {
-                if (t.isPaymentRequired) openTopup()
-                else state = state.copy(error = t.message)
+                state = state.copy(
+                    selectedPack = null,
+                    topupPhase = TopupPhase.IDLE,
+                    topupStatus = null,
+                    error = t.message,
+                )
             } catch (t: Throwable) {
-                state = state.copy(error = t.message ?: "Could not create invoice")
+                state = state.copy(
+                    selectedPack = null,
+                    topupPhase = TopupPhase.IDLE,
+                    topupStatus = null,
+                    error = t.message ?: "Could not create invoice",
+                )
             }
         }
     }

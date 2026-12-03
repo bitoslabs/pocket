@@ -1849,43 +1849,46 @@ public struct SettingsView: View {
         .accessibilityAddTraits(theme.mode == mode ? .isSelected : [])
     }
 
+    private var accentPresetName: String {
+        PocketZapAccents.presets.first {
+            $0.hex.caseInsensitiveCompare(theme.accentHex) == .orderedSame
+        }?.name ?? "Custom"
+    }
+
     private var themeColorSection: some View {
         VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: PocketZapSpacing.sm) {
+                Text("Accent color")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Spacer(minLength: 0)
+                Text("\(accentPresetName) · \(theme.accentHex.uppercased())")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(theme.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+
             Text("Used for buttons, selected tabs, switches, and highlights.")
                 .font(.caption2)
                 .foregroundStyle(PocketZapColors.muted)
 
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: PocketZapSpacing.sm), count: 5),
+                columns: [GridItem(.adaptive(minimum: 46, maximum: 54), spacing: 8)],
+                alignment: .leading,
                 spacing: 8
             ) {
                 ForEach(PocketZapAccents.presets) { preset in
-                    let selected = theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { theme.accentHex = preset.hex }
-                    } label: {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(hex: preset.hex) ?? theme.accent)
-                            .aspectRatio(1, contentMode: .fit)
-                            .overlay {
-                                if selected {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(.white)
-                                }
-                            }
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(selected ? Color.white : Color.clear, lineWidth: 2)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(preset.name)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    accentSwatch(preset)
                 }
             }
 
             HStack(spacing: PocketZapSpacing.sm) {
+                Circle()
+                    .fill(Color(hex: accentDraft) ?? PocketZapColors.surface2)
+                    .frame(width: 28, height: 28)
+                    .overlay(Circle().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
+
                 TextField("#RRGGBB", text: $accentDraft)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption.monospaced())
@@ -1893,14 +1896,15 @@ public struct SettingsView: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.characters)
                     #endif
+
                 Button("Apply") {
-                    if let color = Color(hex: accentDraft) {
-                        theme.accentHex = color.pocketZapHex ?? accentDraft.uppercased()
-                    }
+                    guard let color = Color(hex: accentDraft) else { return }
+                    theme.accentHex = color.pocketZapHex ?? accentDraft.uppercased()
                 }
                 .font(.caption.weight(.semibold))
                 .buttonStyle(.bordered)
                 .tint(theme.accent)
+                .disabled(Color(hex: accentDraft) == nil)
             }
 
             Button {
@@ -1912,13 +1916,44 @@ public struct SettingsView: View {
                     theme.compact = false
                 }
             } label: {
-                Text("Reset to reference")
+                Label("Reset to reference", systemImage: "arrow.counterclockwise")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.accent)
             }
             .buttonStyle(.plain)
         }
         .padding(PocketZapSpacing.lg)
+    }
+
+    private func accentSwatch(_ preset: PocketZapAccentPreset) -> some View {
+        let color = Color(hex: preset.hex) ?? theme.accent
+        let selected = theme.accentHex.caseInsensitiveCompare(preset.hex) == .orderedSame
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) { theme.accentHex = preset.hex }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(color)
+                    .frame(width: 34, height: 34)
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.10), lineWidth: 0.5))
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(color.pocketZapOnColor)
+                }
+            }
+            .frame(width: 46, height: 46)
+            .overlay {
+                Circle()
+                    .strokeBorder(selected ? PocketZapColors.text : Color.clear, lineWidth: 2)
+                    .frame(width: 44, height: 44)
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(preset.name) accent")
+        .accessibilityValue(selected ? "Selected" : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var fontSizeRow: some View {
@@ -1942,10 +1977,12 @@ public struct SettingsView: View {
                         Text(size.title)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(selected ? theme.accent : PocketZapColors.text2)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 34, height: 34)
                             .background(selected ? theme.accent.opacity(0.16) : Color.clear)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Font size \(size.title)")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }

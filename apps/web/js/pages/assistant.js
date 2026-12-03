@@ -8,6 +8,7 @@
  */
 
 import { Component } from '../core/component.js';
+import { router } from '../router.js';
 import { store } from '../core/state.js';
 import { t, getLanguage } from '../core/i18n.js';
 import { authService } from '../services/auth-service.js';
@@ -15,7 +16,7 @@ import { aiService, buildUserContent } from '../services/ai-service.js';
 import { executeTool, buildContext, POCKETZAP_TOOL_NAMES } from '../services/ai-tools.js';
 import { openTopupModal } from '../components/topup-modal.js';
 import { openTxModal } from '../components/tx-modal.js';
-import { Icons } from '../utils/icons.js';
+import { Icons, SolarIcons } from '../utils/icons.js';
 import { toast } from '../utils/ui.js';
 import van from '../vendor/van.js';
 
@@ -54,10 +55,12 @@ export class AssistantPage extends Component {
     }
 
     mounted() {
+        document.body.classList.add('route-assistant');
         this.watchStore('isAuthenticated', () => this.render());
     }
 
     beforeUnmount() {
+        document.body.classList.remove('route-assistant');
         this._controller?.abort();
         this._recognition?.abort();
         this._recognition = null;
@@ -65,6 +68,7 @@ export class AssistantPage extends Component {
     }
 
     afterRender() {
+        this._resizeInput();
         this._scrollToEnd();
     }
 
@@ -74,9 +78,16 @@ export class AssistantPage extends Component {
         van.add(
             frag,
             div(
-                { class: 'view-title' },
-                t('ai.title'),
-                ' ',
+                { class: 'view-title ai-view-title' },
+                button({
+                    class: 'ai-back-btn',
+                    type: 'button',
+                    'data-action': 'ai-back',
+                    'aria-label': t('common.back'),
+                    title: t('common.back'),
+                    innerHTML: SolarIcons.arrowLeft,
+                }),
+                span(t('ai.title')),
                 span(
                     { class: 'priv-pill' },
                     span({ innerHTML: Icons.eyeOff }),
@@ -135,6 +146,7 @@ export class AssistantPage extends Component {
         inputEl.value = this._draft;
         inputEl.oninput = () => {
             this._draft = inputEl.value;
+            this._resizeInput(inputEl);
             this._updateSendState();
         };
         inputEl.onkeydown = (e) => {
@@ -189,6 +201,7 @@ export class AssistantPage extends Component {
                     this._attachment = null;
                     this._draft = '';
                     inputEl.value = '';
+                    this._resizeInput(inputEl);
                     this._send(text, attachment);
                 },
             },
@@ -243,6 +256,15 @@ export class AssistantPage extends Component {
                 }
             ),
         ];
+    }
+
+    _resizeInput(el = this.$('#aiInput')) {
+        if (!el) return;
+        el.style.height = 'auto';
+        const max = 144;
+        const next = Math.min(el.scrollHeight, max);
+        el.style.height = `${Math.max(next, 24)}px`;
+        el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
     }
 
     _updateSendState() {
@@ -321,7 +343,10 @@ export class AssistantPage extends Component {
             }
             const value = `${this._voiceBase}${this._voiceBase && transcript ? ' ' : ''}${transcript}`;
             this._draft = value;
-            if (inputEl) inputEl.value = value;
+            if (inputEl) {
+                inputEl.value = value;
+                this._resizeInput(inputEl);
+            }
             this._updateSendState();
         };
         recognition.onerror = (event) => {
@@ -582,7 +607,13 @@ export class AssistantPage extends Component {
             if (!el || !this.container.contains(el)) return;
             const action = el.dataset.action;
 
-            if (action === 'ai-attach') {
+            if (action === 'ai-back') {
+                if (window.history.length > 1) {
+                    window.history.back();
+                } else {
+                    router.navigate('home');
+                }
+            } else if (action === 'ai-attach') {
                 this._fileInput?.click();
             } else if (action === 'ai-voice') {
                 this._toggleVoice();

@@ -72,21 +72,20 @@ enum class PzTextSize(val key: String, val label: String, val scale: Float) {
 data class PzAccentPreset(val name: String, val hex: String)
 
 object PzAccents {
-    const val DEFAULT_HEX = "#16A34A"
+    const val DEFAULT_HEX = "#22D3EE"
 
     val presets = listOf(
         PzAccentPreset("Violet", "#8B5CF6"),
         PzAccentPreset("Indigo", "#6366F1"),
         PzAccentPreset("Blue", "#3B82F6"),
         PzAccentPreset("Cyan", "#22D3EE"),
-        PzAccentPreset("Emerald", "#16A34A"),
+        PzAccentPreset("Teal", "#14B8A6"),
+        PzAccentPreset("Emerald", "#22C55E"),
+        PzAccentPreset("Lime", "#84CC16"),
         PzAccentPreset("Amber", "#F59E0B"),
         PzAccentPreset("Orange", "#F97316"),
         PzAccentPreset("Rose", "#F43F5E"),
         PzAccentPreset("Pink", "#EC4899"),
-        PzAccentPreset("Teal", "#14B8A6"),
-        PzAccentPreset("Green", "#22C55E"),
-        PzAccentPreset("Lime", "#84CC16"),
         PzAccentPreset("Red", "#EF4444"),
         PzAccentPreset("Brown", "#A16207"),
         PzAccentPreset("Slate", "#64748B"),

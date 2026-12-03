@@ -46,6 +46,7 @@ apps/ios/*.xcodeproj/
 apps/ios/Packages/PocketZapKit/.build/
 apps/macos/.build/
 apps/android/.gradle/
+apps/android/.kotlin/
 apps/android/local.properties
 apps/android/**/build/
 

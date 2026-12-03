@@ -96,22 +96,21 @@ public struct PocketZapAccentPreset: Identifiable, Hashable, Sendable {
 }
 
 public enum PocketZapAccents {
-    public static let defaultHex = "#16A34A"
+    public static let defaultHex = "#22D3EE"
 
-    /// Mirrors the web accent presets.
+    /// Curated, hue-ordered palette shared with the Android theme picker.
     public static let presets: [PocketZapAccentPreset] = [
         PocketZapAccentPreset(name: "Violet", hex: "#8B5CF6"),
         PocketZapAccentPreset(name: "Indigo", hex: "#6366F1"),
         PocketZapAccentPreset(name: "Blue", hex: "#3B82F6"),
         PocketZapAccentPreset(name: "Cyan", hex: "#22D3EE"),
-        PocketZapAccentPreset(name: "Emerald", hex: "#16A34A"),
+        PocketZapAccentPreset(name: "Teal", hex: "#14B8A6"),
+        PocketZapAccentPreset(name: "Emerald", hex: "#22C55E"),
+        PocketZapAccentPreset(name: "Lime", hex: "#84CC16"),
         PocketZapAccentPreset(name: "Amber", hex: "#F59E0B"),
         PocketZapAccentPreset(name: "Orange", hex: "#F97316"),
         PocketZapAccentPreset(name: "Rose", hex: "#F43F5E"),
         PocketZapAccentPreset(name: "Pink", hex: "#EC4899"),
-        PocketZapAccentPreset(name: "Teal", hex: "#14B8A6"),
-        PocketZapAccentPreset(name: "Green", hex: "#22C55E"),
-        PocketZapAccentPreset(name: "Lime", hex: "#84CC16"),
         PocketZapAccentPreset(name: "Red", hex: "#EF4444"),
         PocketZapAccentPreset(name: "Brown", hex: "#A16207"),
         PocketZapAccentPreset(name: "Slate", hex: "#64748B"),
@@ -245,6 +244,19 @@ public extension Color {
             green: Double((rgb >> 8) & 0xFF) / 255.0,
             blue: Double(rgb & 0xFF) / 255.0
         )
+    }
+
+    /// Foreground color that stays legible when drawn on top of this fill.
+    var pocketZapOnColor: Color {
+        guard let hex = pocketZapHex,
+              let rgb = UInt64(hex.dropFirst(), radix: 16) else {
+            return .white
+        }
+        let red = Double((rgb >> 16) & 0xFF) / 255
+        let green = Double((rgb >> 8) & 0xFF) / 255
+        let blue = Double(rgb & 0xFF) / 255
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        return luminance > 0.45 ? Color.black.opacity(0.78) : .white
     }
 
     var pocketZapHex: String? {

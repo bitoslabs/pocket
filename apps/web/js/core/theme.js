@@ -15,7 +15,7 @@ const THEME_KEY = config.storage.keys.THEME; // 'app_theme'
 const ACCENT_KEY = 'app_accent';
 const FONT_KEY = config.storage.keys.FONT || 'app_font';
 
-export const DEFAULT_ACCENT = '#8B5CF6';
+export const DEFAULT_ACCENT = '#22D3EE';
 export const DEFAULT_FONT = 'default';
 
 export const ACCENT_PRESETS = [

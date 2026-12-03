@@ -203,7 +203,7 @@ impl Default for PzAppearance {
     fn default() -> Self {
         Self {
             mode: PzMode::Light,
-            accent_hex: "#16A34A".to_string(),
+            accent_hex: "#22D3EE".to_string(),
             font: PzFont::System,
             compact: false,
         }

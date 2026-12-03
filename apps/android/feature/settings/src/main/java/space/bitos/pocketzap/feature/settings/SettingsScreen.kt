@@ -16,7 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -33,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -96,10 +96,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -1033,6 +1037,7 @@ private fun SettingsRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceSection() {
     val controller = LocalPocketZapThemeController.current ?: return
@@ -1062,36 +1067,53 @@ private fun AppearanceSection() {
         }
 
         SettingsGroup("Theme Color") {
+            val selectedName = PzAccents.presets.firstOrNull {
+                it.hex.equals(state.accentHex, ignoreCase = true)
+            }?.name
+            val draftColor = remember(accentInput) {
+                runCatching { Color(android.graphics.Color.parseColor(accentInput)) }.getOrNull()
+            }
+
             Column(
                 modifier = Modifier.padding(vertical = PocketZapSpacing.xs.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Accent color",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${selectedName ?: "Custom"} · ${state.accentHex.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = PzColors.accent,
+                        maxLines = 1,
+                    )
+                }
+
                 Text(
                     "Used for buttons, selected tabs, switches, and highlights.",
                     style = MaterialTheme.typography.bodySmall,
                     color = PzColors.muted,
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
-                    PzAccents.presets.chunked(5).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-                        ) {
-                            repeat(5) { index ->
-                                val preset = row.getOrNull(index)
-                                if (preset == null) {
-                                    Spacer(Modifier.weight(1f).aspectRatio(1f))
-                                } else {
-                                    AccentSwatch(
-                                        preset = preset,
-                                        selected = state.accentHex.equals(preset.hex, ignoreCase = true),
-                                        modifier = Modifier.weight(1f).aspectRatio(1f),
-                                        onClick = { controller.setAccent(preset.hex) },
-                                    )
-                                }
-                            }
-                        }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PzAccents.presets.forEach { preset ->
+                        AccentSwatch(
+                            preset = preset,
+                            selected = state.accentHex.equals(preset.hex, ignoreCase = true),
+                            onClick = { controller.setAccent(preset.hex) },
+                        )
                     }
                 }
 
@@ -1100,14 +1122,27 @@ private fun AppearanceSection() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(draftColor ?: PzColors.surface2)
+                            .border(1.dp, PzColors.borderSoft, CircleShape),
+                    )
                     PzField(
                         value = accentInput,
                         onValueChange = { accentInput = it },
                         label = "Custom color (#RRGGBB)",
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { controller.setAccent(accentInput) }) {
-                        Text("Apply", color = PzColors.accent)
+                    TextButton(
+                        enabled = draftColor != null,
+                        onClick = { controller.setAccent(accentInput) },
+                    ) {
+                        Text(
+                            "Apply",
+                            color = if (draftColor != null) PzColors.accent else PzColors.muted,
+                        )
                     }
                 }
 
@@ -1147,7 +1182,8 @@ private fun AppearanceSection() {
                                     if (selected) PzColors.accent.copy(alpha = 0.16f) else Color.Transparent,
                                 )
                                 .clickable { controller.setTextSize(size) }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -1309,31 +1345,47 @@ private fun IconChip(icon: ImageVector) {
 private fun AccentSwatch(
     preset: PzAccentPreset,
     selected: Boolean,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val color = runCatching {
         Color(android.graphics.Color.parseColor(preset.hex))
     }.getOrDefault(PzColors.accent)
-    val shape = RoundedCornerShape(12.dp)
+    val checkColor = if (color.luminance() > 0.45f) {
+        Color.Black.copy(alpha = 0.78f)
+    } else {
+        Color.White
+    }
+
     Box(
-        modifier = modifier
-            .clip(shape)
-            .background(color)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) Color.White else PzColors.borderSoft,
-                shape = shape,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
             )
-            .clickable(onClick = onClick),
+            .semantics { contentDescription = "${preset.name} accent" },
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(color)
+                .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape),
+        )
         if (selected) {
             Icon(
                 Icons.Filled.Check,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
+                tint = checkColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .border(2.dp, PzColors.text, CircleShape),
             )
         }
     }

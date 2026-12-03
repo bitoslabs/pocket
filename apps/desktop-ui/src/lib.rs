@@ -2250,7 +2250,7 @@ impl DesktopApp {
 
     fn save_tx_form(&mut self) {
         let form = self.tx_form.clone();
-        let amount = match form.amount.trim().parse::<f64>() {
+        let amount = match form.amount.replace(',', "").trim().parse::<f64>() {
             Ok(value) if value.is_finite() && value > 0.0 => value,
             _ => {
                 self.error = "Amount must be a positive number".to_string();
@@ -2286,15 +2286,43 @@ impl DesktopApp {
             .editing_id
             .clone()
             .unwrap_or_else(|| self.next_id("tx"));
+        let unit_code = form.unit.trim().to_uppercase();
+        let is_sats_unit = unit_code.is_empty() || unit_code == "SATS";
+        let price_code = self.price_currency.trim().to_uppercase();
+        let fiat_code = if is_sats_unit || unit_code == "BTC" {
+            price_code
+        } else {
+            unit_code.clone()
+        };
+        let rate = self.rate_for(&fiat_code);
+        let fiat_currency_code = CurrencyCode::parse(&fiat_code);
+        let (sats_amount, fiat_amount, fiat_currency) = if is_sats_unit {
+            let sats = Some(amount.round() as i64);
+            let fiat = if rate > 0.0 {
+                Some((amount / 100_000_000.0) * rate)
+            } else {
+                None
+            };
+            (sats, fiat, fiat.map(|_| fiat_currency_code.clone()))
+        } else if unit_code == "BTC" {
+            let sats = Some((amount * 100_000_000.0).round() as i64);
+            let fiat = if rate > 0.0 { Some(amount * rate) } else { None };
+            (sats, fiat, fiat.map(|_| fiat_currency_code.clone()))
+        } else if rate > 0.0 {
+            let sats = Some(((amount / rate) * 100_000_000.0).round() as i64);
+            (sats, Some(amount), Some(fiat_currency_code))
+        } else {
+            (None, Some(amount), Some(fiat_currency_code))
+        };
         let mut tx = Transaction {
             id,
             owner: String::new(),
             tx_type: form.tx_type,
             amount,
             unit: CurrencyCode::parse(&form.unit),
-            fiat_amount: None,
-            fiat_currency: None,
-            sats_amount: None,
+            fiat_amount,
+            fiat_currency,
+            sats_amount,
             description: nonempty(&form.description),
             category: nonempty(&form.category),
             direction: None,
@@ -3376,7 +3404,6 @@ impl DesktopApp {
             TxType::Transfer => "",
         };
         let unit = tx.unit.code().to_uppercase();
-        let price_code = self.price_currency.trim().to_uppercase();
         let amount = tx.amount.abs();
         let is_sats_unit = unit.is_empty() || unit == "SATS";
 
@@ -3386,20 +3413,19 @@ impl DesktopApp {
             Some(sats as f64)
         } else if unit == "BTC" {
             Some(amount * 100_000_000.0)
-        } else if unit == price_code {
-            let rate = self.fiat_rate();
+        } else {
+            let rate = self.rate_for(&unit);
             if rate > 0.0 {
                 Some((amount / rate) * 100_000_000.0)
             } else {
                 None
             }
-        } else {
-            None
         };
 
-        let sats_text = sats.map(|sats| format!("{} SATS", fmt_num(sats)));
+        let sats_secondary = sats.map(|sats| format!("⚡ {} sats", fmt_num(sats)));
+        let sats_primary = sats.map(|sats| format!("{} sats", fmt_num(sats)));
         let own_text = if is_sats_unit {
-            sats_text.clone()
+            sats_primary.clone()
         } else {
             Some(format!("{} {}", fmt_num(amount), unit))
         };
@@ -3408,25 +3434,29 @@ impl DesktopApp {
         if self.tx_display_unit == "fiat" {
             if is_sats_unit {
                 if let Some(fiat) = fiat.clone() {
-                    return (format!("{sign}{fiat}"), sats_text);
+                    return (format!("{sign}{fiat}"), sats_secondary);
                 }
                 return (
-                    format!("{sign}{}", sats_text.or(own_text).unwrap_or_default()),
+                    format!("{sign}{}", sats_primary.or(own_text).unwrap_or_default()),
                     None,
                 );
             }
             if let Some(own) = own_text.clone() {
-                return (format!("{sign}{own}"), sats_text);
+                return (format!("{sign}{own}"), sats_secondary);
             }
             if let Some(fiat) = fiat {
-                return (format!("{sign}{fiat}"), sats_text);
+                return (format!("{sign}{fiat}"), sats_secondary);
             }
             return (format!("{sign}{}", own_text.unwrap_or_default()), None);
         }
 
-        if let Some(sats_text) = sats_text {
-            let secondary = if is_sats_unit { fiat } else { own_text };
-            return (format!("{sign}{sats_text}"), secondary);
+        if let Some(sats_primary) = sats_primary {
+            let secondary = if is_sats_unit {
+                fiat.map(|f| format!("≈ {f}"))
+            } else {
+                own_text
+            };
+            return (format!("{sign}{sats_primary}"), secondary);
         }
         (format!("{sign}{}", own_text.unwrap_or_default()), None)
     }
@@ -4048,8 +4078,15 @@ impl DesktopApp {
         let accounts = self.accounts.clone();
         let assets = self.assets.clone();
         let categories = self.categories.clone();
-        let fiat_rate = self.fiat_rate();
         let price_currency = self.price_currency.trim().to_uppercase();
+        let selected_acct_currency = accounts
+            .iter()
+            .find(|a| a.id == self.tx_form.account_id)
+            .map(|a| a.currency.code().to_uppercase())
+            .filter(|c| !c.is_empty() && c != "SATS" && c != "BTC");
+        let editor_fiat_code = selected_acct_currency.unwrap_or_else(|| price_currency.clone());
+        let fiat_rate = self.rate_for(&editor_fiat_code);
+        let palette = pz();
         let form = &mut self.tx_form;
         egui::Grid::new("tx_form_grid")
             .num_columns(2)
@@ -4066,29 +4103,56 @@ impl DesktopApp {
                 ui.end_row();
 
                 let show_unit_toggle = matches!(form.tx_type, TxType::Income | TxType::Expense)
-                    && fiat_rate > 0.0
-                    && (form.unit.eq_ignore_ascii_case("SATS")
-                        || form.unit.eq_ignore_ascii_case(price_currency.as_str()));
+                    && fiat_rate > 0.0;
                 ui.label("Amount");
-                ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut form.amount);
-                    if show_unit_toggle {
-                        let is_fiat = !form.unit.eq_ignore_ascii_case("SATS");
-                        if pz_unit_button(ui, "SATS", !is_fiat).clicked() {
-                            let value = form.amount.trim().parse::<f64>().unwrap_or(0.0);
-                            if value > 0.0 {
-                                form.amount =
-                                    format!("{:.0}", value / fiat_rate * 100_000_000.0);
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.text_edit_singleline(&mut form.amount);
+                        if show_unit_toggle {
+                            let is_fiat = !form.unit.eq_ignore_ascii_case("SATS");
+                            if pz_unit_button(ui, "sats", !is_fiat).clicked() && is_fiat {
+                                let value = form.amount.replace(',', "").trim().parse::<f64>().unwrap_or(0.0);
+                                if value > 0.0 {
+                                    form.amount =
+                                        format!("{:.0}", value / fiat_rate * 100_000_000.0);
+                                }
+                                form.unit = "SATS".to_string();
                             }
-                            form.unit = "SATS".to_string();
+                            if pz_unit_button(ui, &editor_fiat_code, is_fiat).clicked() && !is_fiat {
+                                let value = form.amount.replace(',', "").trim().parse::<f64>().unwrap_or(0.0);
+                                if value > 0.0 {
+                                    form.amount =
+                                        fmt_fiat(value / 100_000_000.0 * fiat_rate, &editor_fiat_code);
+                                }
+                                form.unit = editor_fiat_code.clone();
+                            }
                         }
-                        if pz_unit_button(ui, &price_currency, is_fiat).clicked() {
-                            let value = form.amount.trim().parse::<f64>().unwrap_or(0.0);
-                            if value > 0.0 {
-                                form.amount =
-                                    fmt_fiat(value / 100_000_000.0 * fiat_rate, &price_currency);
-                            }
-                            form.unit = price_currency.clone();
+                    });
+                    if show_unit_toggle {
+                        let parsed = form.amount.replace(',', "").trim().parse::<f64>().unwrap_or(0.0);
+                        if parsed > 0.0 {
+                            let is_fiat = !form.unit.eq_ignore_ascii_case("SATS");
+                            let sats = if is_fiat {
+                                (parsed / fiat_rate) * 100_000_000.0
+                            } else {
+                                parsed
+                            };
+                            let fiat = if is_fiat {
+                                parsed
+                            } else {
+                                (parsed / 100_000_000.0) * fiat_rate
+                            };
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} sats ~ {} {}",
+                                    fmt_num(sats),
+                                    fmt_fiat(fiat, &editor_fiat_code),
+                                    editor_fiat_code
+                                ))
+                                .monospace()
+                                .size(11.5)
+                                .color(palette.zap),
+                            );
                         }
                     }
                 });
@@ -4115,18 +4179,21 @@ impl DesktopApp {
                 ui.end_row();
 
                 ui.label("Category");
-                egui::ComboBox::from_id_salt("tx_form_category")
-                    .selected_text(category_label(&categories, &form.category))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut form.category, String::new(), "—");
-                        for category in &categories {
-                            ui.selectable_value(
-                                &mut form.category,
-                                category.id.clone(),
-                                format!("{} {}", category.icon, category.name),
-                            );
+                ui.horizontal_wrapped(|ui| {
+                    if pz_unit_button(ui, "None", form.category.is_empty()).clicked() {
+                        form.category.clear();
+                    }
+                    for category in &categories {
+                        let label = if category.icon.is_empty() {
+                            category.name.clone()
+                        } else {
+                            format!("{} {}", category.icon, category.name)
+                        };
+                        if pz_unit_button(ui, &label, form.category == category.id).clicked() {
+                            form.category = category.id.clone();
                         }
-                    });
+                    }
+                });
                 ui.end_row();
 
                 match form.tx_type {

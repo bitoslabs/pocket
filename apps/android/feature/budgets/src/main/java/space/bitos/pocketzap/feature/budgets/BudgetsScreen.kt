@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +96,7 @@ import space.bitos.pocketzap.core.ui.formatAmount
 import space.bitos.pocketzap.core.ui.formatDate
 import space.bitos.pocketzap.core.ui.txTypeLabel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetsScreen(
     openCreate: Boolean = false,
@@ -133,12 +135,19 @@ fun BudgetsScreen(
         }
     }
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+
     Scaffold(
         containerColor = PzColors.bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
-        LazyColumn(
+        PullToRefreshBox(
+            isRefreshing = state.loading && (state.budgets.isNotEmpty() || state.recurring.isNotEmpty()),
+            onRefresh = viewModel::load,
             modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = PocketZapSpacing.lg.dp,
                 end = PocketZapSpacing.lg.dp,
@@ -321,6 +330,7 @@ fun BudgetsScreen(
                 }
             }
         }
+        }
     }
 
     if (showBudgetEditor) {
@@ -332,6 +342,7 @@ fun BudgetsScreen(
                 editingBudget = null
             },
             onSave = { budget ->
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 viewModel.saveBudget(budget)
                 showBudgetEditor = false
                 editingBudget = null

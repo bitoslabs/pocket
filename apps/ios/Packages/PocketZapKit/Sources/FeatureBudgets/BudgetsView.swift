@@ -2,6 +2,9 @@ import SwiftUI
 import DesignSystem
 import CoreUI
 import RustBridge
+#if os(iOS)
+import UIKit
+#endif
 
 public struct BudgetsView: View {
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
@@ -588,7 +591,12 @@ struct BudgetEditorView: View {
         Task {
             let saved = await model.saveBudget(budget)
             isSaving = false
-            if saved { dismiss() }
+            if saved {
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                dismiss()
+            }
         }
     }
 }
@@ -693,7 +701,12 @@ struct RecurringEditorView: View {
         Task {
             let saved = await model.saveRecurring(rule)
             isSaving = false
-            if saved { dismiss() }
+            if saved {
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                dismiss()
+            }
         }
     }
 }

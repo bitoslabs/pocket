@@ -3,6 +3,9 @@ import SwiftUI
 import DesignSystem
 import CoreUI
 import RustBridge
+#if os(iOS)
+import UIKit
+#endif
 
 public struct TransactionsView: View {
     @Environment(\.pocketZapCompact) private var compact
@@ -64,6 +67,8 @@ public struct TransactionsView: View {
                 TransactionEditorView(model: model, existing: nil, initialType: type)
             case .edit(let transaction):
                 TransactionEditorView(model: model, existing: transaction)
+            case .duplicate(let transaction):
+                TransactionEditorView(model: model, existing: nil, duplicateFrom: transaction)
             case .quickAdd:
                 QuickAddView(
                     onSelect: { type in sheet = .create(type: type) },
@@ -97,7 +102,8 @@ public struct TransactionsView: View {
     private var header: some View {
         let subtitle: String = {
             if let stats = model.stats {
-                return "\(stats.transactionCount) transactions · \(PocketZapFormat.amount(stats.balance, currency: model.primaryCurrency))"
+                let bal = hideBalances ? "••••" : PocketZapFormat.amount(stats.balance, currency: model.primaryCurrency)
+                return "\(stats.transactionCount) transactions · \(bal)"
             }
             return "\(model.transactions.count) transactions"
         }()
@@ -336,30 +342,30 @@ public struct TransactionsView: View {
             ) {
                 statTile(
                     icon: "arrow.down.left",
-                    value: fmtSats(totals.income),
+                    value: hideBalances ? "••••" : fmtSats(totals.income),
                     label: "in · this month",
-                    secondary: isSatsLedger ? fiatText(sats: totals.income) : nil,
+                    secondary: hideBalances ? nil : (isSatsLedger ? fiatText(sats: totals.income) : nil),
                     tint: PocketZapColors.income
                 )
                 statTile(
                     icon: "arrow.up.right",
-                    value: fmtSats(totals.spending),
+                    value: hideBalances ? "••••" : fmtSats(totals.spending),
                     label: "out · this month",
-                    secondary: isSatsLedger ? fiatText(sats: totals.spending) : nil,
+                    secondary: hideBalances ? nil : (isSatsLedger ? fiatText(sats: totals.spending) : nil),
                     tint: PocketZapColors.expense
                 )
                 statTile(
                     icon: "chart.line.uptrend.xyaxis",
-                    value: fmtSats(totals.invested),
+                    value: hideBalances ? "••••" : fmtSats(totals.invested),
                     label: "invested · this month",
                     secondary: nil,
                     tint: PocketZapColors.income
                 )
                 statTile(
                     icon: "arrow.left.arrow.right",
-                    value: "\(totals.net >= 0 ? "+" : "−")\(fmtSats(abs(totals.net)))",
+                    value: hideBalances ? "••••" : "\(totals.net >= 0 ? "+" : "−")\(fmtSats(abs(totals.net)))",
                     label: "net cash flow",
-                    secondary: totals.returned > 0 ? "returned \(fmtSats(totals.returned))" : nil,
+                    secondary: hideBalances ? nil : (totals.returned > 0 ? "returned \(fmtSats(totals.returned))" : nil),
                     tint: totals.net >= 0 ? PocketZapColors.income : PocketZapColors.expense
                 )
             }
@@ -600,6 +606,11 @@ public struct TransactionsView: View {
                                         sheet = .edit(transaction)
                                     } label: {
                                         Label("Edit", systemImage: "pencil")
+                                    }
+                                    Button {
+                                        sheet = .duplicate(transaction)
+                                    } label: {
+                                        Label("Duplicate", systemImage: "doc.on.doc")
                                     }
                                     Button(role: .destructive) {
                                         pendingDelete = transaction
@@ -987,6 +998,11 @@ public struct TransactionsView: View {
                 } label: {
                     Label("Edit", systemImage: "pencil")
                 }
+                Button {
+                    sheet = .duplicate(transaction)
+                } label: {
+                    Label("Duplicate", systemImage: "doc.on.doc")
+                }
                 Button(role: .destructive) {
                     pendingDelete = transaction
                 } label: {
@@ -1195,12 +1211,14 @@ private enum TxSheet: Identifiable {
     case quickAdd
     case create(type: TxType?)
     case edit(TransactionDTO)
+    case duplicate(TransactionDTO)
 
     var id: String {
         switch self {
         case .quickAdd: return "quickAdd"
         case .create(let type): return "create-\(type?.title ?? "any")"
         case .edit(let transaction): return "edit-\(transaction.id)"
+        case .duplicate(let transaction): return "duplicate-\(transaction.id)"
         }
     }
 }
@@ -1231,25 +1249,34 @@ struct TransactionEditorView: View {
     @AppStorage("pocketzap.priceCurrency") private var priceCurrency = "USD"
     @FocusState private var amountFocused: Bool
 
-    init(model: AppModel, existing: TransactionDTO?, initialType: TxType? = nil) {
+    init(
+        model: AppModel,
+        existing: TransactionDTO?,
+        initialType: TxType? = nil,
+        duplicateFrom: TransactionDTO? = nil
+    ) {
         self.model = model
         self.existing = existing
-        if let initialType, existing == nil {
+        if let initialType, existing == nil, duplicateFrom == nil {
             _type = State(initialValue: initialType)
         }
-        if let existing {
-            _type = State(initialValue: existing.txType ?? .expense)
-            _amountText = State(initialValue: String(existing.amount))
-            _currency = State(initialValue: existing.unit)
-            _descriptionText = State(initialValue: existing.description ?? "")
-            _categoryId = State(initialValue: existing.category ?? "")
-            _accountId = State(initialValue: existing.accountId ?? "")
-            _fromAccountId = State(initialValue: existing.fromAccountId ?? "")
-            _toAccountId = State(initialValue: existing.toAccountId ?? "")
-            _assetId = State(initialValue: existing.assetId ?? "")
-            _quantityText = State(initialValue: existing.assetQuantity.map { String($0) } ?? "")
-            _direction = State(initialValue: AdjustmentDirection(rawValue: existing.direction ?? "") ?? .in)
-            _date = State(initialValue: Date(timeIntervalSince1970: TimeInterval(existing.createdAt) / 1000))
+        if let source = existing ?? duplicateFrom {
+            _type = State(initialValue: source.txType ?? .expense)
+            _amountText = State(initialValue: String(source.amount))
+            _currency = State(initialValue: source.unit)
+            _descriptionText = State(initialValue: source.description ?? "")
+            _categoryId = State(initialValue: source.category ?? "")
+            _accountId = State(initialValue: source.accountId ?? "")
+            _fromAccountId = State(initialValue: source.fromAccountId ?? "")
+            _toAccountId = State(initialValue: source.toAccountId ?? "")
+            _assetId = State(initialValue: source.assetId ?? "")
+            _quantityText = State(initialValue: source.assetQuantity.map { String($0) } ?? "")
+            _direction = State(initialValue: AdjustmentDirection(rawValue: source.direction ?? "") ?? .in)
+            if existing != nil {
+                _date = State(initialValue: Date(timeIntervalSince1970: TimeInterval(source.createdAt) / 1000))
+            } else {
+                _date = State(initialValue: Date())
+            }
         }
     }
 
@@ -1768,7 +1795,12 @@ struct TransactionEditorView: View {
         Task {
             let saved = await model.saveTransaction(transaction)
             isSaving = false
-            if saved { dismiss() }
+            if saved {
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                dismiss()
+            }
         }
     }
 }
@@ -1819,7 +1851,12 @@ struct AccountEditorView: View {
                 _ = await model.setDefaultAccount(account)
             }
             isSaving = false
-            if saved { dismiss() }
+            if saved {
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                dismiss()
+            }
         }
     }
 }
@@ -1864,7 +1901,12 @@ struct AssetEditorView: View {
         Task {
             let saved = await model.saveAsset(asset)
             isSaving = false
-            if saved { dismiss() }
+            if saved {
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                dismiss()
+            }
         }
     }
 }

@@ -213,6 +213,7 @@ fun JournalScreen(
         }
     }
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     if (showEditor) {
         JournalFullScreenEditor(
             initial = editing,
@@ -226,6 +227,7 @@ fun JournalScreen(
                 pendingDateMs = null
             },
             onSave = { entry ->
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 viewModel.saveEntry(entry)
                 showEditor = false
                 editing = null

@@ -2,6 +2,9 @@ import SwiftUI
 import DesignSystem
 import CoreUI
 import RustBridge
+#if os(iOS)
+import UIKit
+#endif
 
 public struct JournalView: View {
     @Environment(\.pocketZapCompact) private var compact
@@ -1559,7 +1562,12 @@ struct JournalEditorView: View {
         Task {
             let saved = await model.saveJournal(entry)
             isSaving = false
-            if saved { dismiss() }
+            if saved {
+                #if os(iOS)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                #endif
+                dismiss()
+            }
         }
     }
 

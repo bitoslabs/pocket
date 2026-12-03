@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -196,6 +197,7 @@ fun TransactionsScreen(
         }
     }
 
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val uiPrefs = remember(context) {
         context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
@@ -279,6 +281,7 @@ fun TransactionsScreen(
                         accounts = state.accounts,
                         fiatRate = fiatRate,
                         priceCurrency = state.priceCurrency,
+                        hideBalances = hideBalances,
                     )
                 }
                 item {
@@ -487,6 +490,15 @@ fun TransactionsScreen(
                                 editing = tx
                                 showEditor = true
                             },
+                            onDuplicate = {
+                                val now = System.currentTimeMillis()
+                                editing = tx.copy(
+                                    id = newRecordId("tx"),
+                                    createdAt = now,
+                                    updatedAt = now,
+                                )
+                                showEditor = true
+                            },
                             onDelete = { pendingDelete = tx },
                         )
                     }
@@ -513,6 +525,7 @@ fun TransactionsScreen(
                 createType = null
             },
             onSave = { tx ->
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                 viewModel.saveTransaction(tx)
                 showEditor = false
                 editing = null
@@ -586,6 +599,7 @@ private fun MonthOverview(
     accounts: List<LedgerAccount>,
     fiatRate: Double,
     priceCurrency: String,
+    hideBalances: Boolean = false,
 ) {
     val primary = primaryCurrency(accounts)
     val isSatsLedger = primary.equals("SATS", ignoreCase = true)
@@ -604,16 +618,16 @@ private fun MonthOverview(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Filled.ArrowDownward,
                 label = "in · this month",
-                value = formatAmount(income, primary),
-                secondary = if (isSatsLedger) fiatText(income, fiatRate, priceCurrency) else null,
+                value = if (hideBalances) "••••" else formatAmount(income, primary),
+                secondary = if (hideBalances) null else if (isSatsLedger) fiatText(income, fiatRate, priceCurrency) else null,
                 tint = PzColors.income,
             )
             MonthStatCard(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Filled.ArrowUpward,
                 label = "out · this month",
-                value = formatAmount(spending, primary),
-                secondary = if (isSatsLedger) fiatText(spending, fiatRate, priceCurrency) else null,
+                value = if (hideBalances) "••••" else formatAmount(spending, primary),
+                secondary = if (hideBalances) null else if (isSatsLedger) fiatText(spending, fiatRate, priceCurrency) else null,
                 tint = PzColors.expense,
             )
         }
@@ -625,7 +639,7 @@ private fun MonthOverview(
                 modifier = Modifier.weight(1f),
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                 label = "invested · this month",
-                value = formatAmount(invested, primary),
+                value = if (hideBalances) "••••" else formatAmount(invested, primary),
                 secondary = null,
                 tint = PzColors.income,
             )
@@ -633,7 +647,7 @@ private fun MonthOverview(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Filled.SwapHoriz,
                 label = "net cash flow",
-                value = "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net), primary)}",
+                value = if (hideBalances) "••••" else "${if (net >= 0) "+" else "-"}${formatAmount(kotlin.math.abs(net), primary)}",
                 secondary = null,
                 tint = if (net >= 0) PzColors.income else PzColors.expense,
             )
@@ -1046,6 +1060,7 @@ private fun TransactionListItem(
     primaryAmount: String,
     secondaryAmount: String?,
     onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -1140,6 +1155,16 @@ private fun TransactionListItem(
                             onClick = {
                                 menuExpanded = false
                                 onEdit()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Duplicate") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = null)
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDuplicate()
                             },
                         )
                         DropdownMenuItem(

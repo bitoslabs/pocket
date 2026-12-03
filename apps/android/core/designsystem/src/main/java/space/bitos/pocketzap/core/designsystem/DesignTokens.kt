@@ -37,10 +37,10 @@ object PocketZapSpacing {
     const val xs: Int = 4
     const val sm: Int = 8
     const val md: Int = 12
-    const val base: Int = 16
-    const val lg: Int = 20
+    const val lg: Int = 16
     const val xl: Int = 24
     const val xxl: Int = 32
+    const val xxxl: Int = 40
 }
 
 object PocketZapRadius {

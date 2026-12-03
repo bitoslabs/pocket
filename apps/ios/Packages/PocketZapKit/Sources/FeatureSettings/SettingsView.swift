@@ -142,7 +142,7 @@ public struct SettingsView: View {
 
     public var body: some View {
         ScrollView {
-                VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.base) {
+                VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.xs : PocketZapSpacing.sm) {
                     if !model.isAvailable {
                         PocketZapUnavailableBanner()
                     }
@@ -246,7 +246,7 @@ public struct SettingsView: View {
 
                     aboutCard
                 }
-                .padding(PocketZapSpacing.base)
+                .padding(PocketZapSpacing.lg)
                 .frame(maxWidth: 900, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -421,7 +421,7 @@ public struct SettingsView: View {
                     .foregroundStyle(PocketZapColors.zap)
             }
         }
-        .padding(16)
+        .padding(PocketZapSpacing.lg)
         .background(PocketZapColors.surface)
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
@@ -447,7 +447,9 @@ public struct SettingsView: View {
     }
 
     private var rowDivider: some View {
-        Divider().overlay(PocketZapColors.borderSoft)
+        Divider()
+            .overlay(PocketZapColors.borderSoft)
+            .padding(.leading, 60)
     }
 
     private var profileCard: some View {
@@ -458,7 +460,7 @@ public struct SettingsView: View {
                 dangerCard
             }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: PocketZapSpacing.md) {
                 PocketZapProfileAvatar(
                     name: profileName.isEmpty ? (model.npub ?? model.owner) : profileName,
                     pictureURL: profilePicture,
@@ -486,7 +488,7 @@ public struct SettingsView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(PocketZapColors.muted)
             }
-            .padding(16)
+            .padding(PocketZapSpacing.lg)
             .background(PocketZapColors.surface)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
@@ -501,16 +503,19 @@ public struct SettingsView: View {
         _ title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(PocketZapColors.text2)
-                .padding(.leading, 4)
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(PocketZapColors.muted)
+                .padding(.leading, PocketZapSpacing.sm)
+                .padding(.top, PocketZapSpacing.sm)
+                .padding(.bottom, 2)
             VStack(spacing: 0) { content() }
                 .background(PocketZapColors.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous)
                         .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
                 )
         }
@@ -523,29 +528,30 @@ public struct SettingsView: View {
         @ViewBuilder destination: () -> Destination
     ) -> some View {
         NavigationLink(destination: destination()) {
-            HStack(spacing: 12) {
+            HStack(spacing: PocketZapSpacing.md) {
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(theme.accent)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
                     .background(theme.accent.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(PocketZapColors.text)
+                        .lineLimit(1)
                     Text(subtitle)
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(PocketZapColors.muted)
                         .lineLimit(1)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(PocketZapColors.muted)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, PocketZapSpacing.lg)
+            .padding(.vertical, PocketZapSpacing.sm + 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -556,7 +562,7 @@ public struct SettingsView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.base) {
+            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.lg) {
                 if !model.isAvailable {
                     PocketZapUnavailableBanner()
                 }
@@ -565,7 +571,7 @@ public struct SettingsView: View {
                 }
                 content()
             }
-            .padding(PocketZapSpacing.base)
+            .padding(PocketZapSpacing.lg)
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -588,7 +594,7 @@ public struct SettingsView: View {
             Button {
                 showProfileEditor = true
             } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: PocketZapSpacing.md) {
                     Image(systemName: "person.crop.circle.badge.pencil")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(theme.accent)
@@ -614,7 +620,7 @@ public struct SettingsView: View {
 
             rowDivider
 
-            HStack(spacing: 12) {
+            HStack(spacing: PocketZapSpacing.md) {
                 Circle()
                     .fill(theme.accent.opacity(0.14))
                     .frame(width: 48, height: 48)
@@ -1561,7 +1567,7 @@ public struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, PocketZapSpacing.md)
             .padding(.vertical, 10)
             .background(PocketZapColors.surface2)
             .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
@@ -1604,7 +1610,7 @@ public struct SettingsView: View {
             let usage = categoryUsage
             let visible = filteredCategories
             if visible.isEmpty {
-                VStack(spacing: 4) {
+                VStack(spacing: PocketZapSpacing.xs) {
                     Text("No categories match")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(PocketZapColors.text)
@@ -1618,7 +1624,7 @@ public struct SettingsView: View {
                 ForEach([CategoryFilter.expense, .income, .both]) { group in
                     let items = visible.filter { $0.type == group.rawValue }
                     if !items.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: PocketZapSpacing.xs) {
                             HStack {
                                 Text(group.title.uppercased())
                                     .font(.caption2.weight(.bold))
@@ -1632,8 +1638,8 @@ public struct SettingsView: View {
                                     .background(PocketZapColors.surface2)
                                     .clipShape(Capsule())
                             }
-                            .padding(.horizontal, 4)
-                            .padding(.top, 4)
+                            .padding(.horizontal, PocketZapSpacing.xs)
+                            .padding(.top, PocketZapSpacing.xs)
 
                             VStack(spacing: 0) {
                                 ForEach(items) { category in
@@ -1691,12 +1697,12 @@ public struct SettingsView: View {
                 .lineLimit(1)
         }
 
-        HStack(spacing: 8) {
+        HStack(spacing: PocketZapSpacing.sm) {
             if category.isCustom {
                 Button {
                     categoryDraft = CategoryEditorDraft(category: category)
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: PocketZapSpacing.md) {
                         iconView
                         copyView
                         Spacer(minLength: 8)
@@ -1715,7 +1721,7 @@ public struct SettingsView: View {
                 }
                 .buttonStyle(.borderless)
             } else {
-                HStack(spacing: 12) {
+                HStack(spacing: PocketZapSpacing.md) {
                     iconView
                     copyView
                     Spacer(minLength: 8)
@@ -1792,7 +1798,7 @@ public struct SettingsView: View {
     // MARK: - Preferences
 
     private var preferencesCard: some View {
-        VStack(alignment: .leading, spacing: PocketZapSpacing.base) {
+        VStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
             settingsGroup("Theme Mode") {
                 ForEach(Array(PocketZapThemeMode.allCases.enumerated()), id: \.offset) { index, mode in
                     themeModeRow(mode)
@@ -1820,7 +1826,7 @@ public struct SettingsView: View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { theme.mode = mode }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: PocketZapSpacing.md) {
                 appearanceIcon(mode.systemImage)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(mode.title)
@@ -1835,8 +1841,8 @@ public struct SettingsView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(theme.mode == mode ? theme.accent : PocketZapColors.muted)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, PocketZapSpacing.lg)
+            .padding(.vertical, PocketZapSpacing.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1850,7 +1856,7 @@ public struct SettingsView: View {
                 .foregroundStyle(PocketZapColors.muted)
 
             LazyVGrid(
-                columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5),
+                columns: Array(repeating: GridItem(.flexible(), spacing: PocketZapSpacing.sm), count: 5),
                 spacing: 8
             ) {
                 ForEach(PocketZapAccents.presets) { preset in
@@ -1879,7 +1885,7 @@ public struct SettingsView: View {
                 }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: PocketZapSpacing.sm) {
                 TextField("#RRGGBB", text: $accentDraft)
                     .textFieldStyle(.roundedBorder)
                     .font(.caption.monospaced())
@@ -1912,11 +1918,11 @@ public struct SettingsView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(16)
+        .padding(PocketZapSpacing.lg)
     }
 
     private var fontSizeRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: PocketZapSpacing.md) {
             appearanceIcon("textformat")
             VStack(alignment: .leading, spacing: 2) {
                 Text("Font Size")
@@ -1950,11 +1956,11 @@ public struct SettingsView: View {
                     .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
             )
         }
-        .padding(16)
+        .padding(PocketZapSpacing.lg)
     }
 
     private var compactRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: PocketZapSpacing.md) {
             appearanceIcon("rectangle.compress.vertical")
             VStack(alignment: .leading, spacing: 2) {
                 Text("Compact Mode")
@@ -1976,12 +1982,12 @@ public struct SettingsView: View {
             .labelsHidden()
             .tint(theme.accent)
         }
-        .padding(16)
+        .padding(PocketZapSpacing.lg)
     }
 
     private var typefaceRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
+            HStack(spacing: PocketZapSpacing.md) {
                 appearanceIcon("character")
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Typeface")
@@ -2022,7 +2028,7 @@ public struct SettingsView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(PocketZapSpacing.lg)
     }
 
     private func appearanceIcon(_ name: String) -> some View {
@@ -2080,7 +2086,7 @@ private struct CategoryEditorSheet: View {
             onSave: { save() }
         ) {
             Section {
-                HStack(spacing: 12) {
+                HStack(spacing: PocketZapSpacing.md) {
                     Text(icon)
                         .font(.system(size: 24))
                         .frame(width: 46, height: 46)
@@ -2115,7 +2121,7 @@ private struct CategoryEditorSheet: View {
 
             Section("Icon") {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 40), spacing: 8)],
+                    columns: [GridItem(.adaptive(minimum: 40), spacing: PocketZapSpacing.sm)],
                     spacing: 8
                 ) {
                     ForEach(categoryIcons, id: \.self) { emoji in
@@ -2150,7 +2156,7 @@ private struct CategoryEditorSheet: View {
 
             Section("Color") {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 36), spacing: 12)],
+                    columns: [GridItem(.adaptive(minimum: 36), spacing: PocketZapSpacing.md)],
                     spacing: 12
                 ) {
                     ForEach(categoryColors, id: \.self) { hex in
@@ -2518,7 +2524,7 @@ private struct SettingsCard<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .pocketZapCard(padding: compact ? 14 : 18)
+        .pocketZapCard(padding: compact ? PocketZapSpacing.md : PocketZapSpacing.lg)
     }
 }
 
@@ -2550,12 +2556,12 @@ private struct IdentityBackupSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: PocketZapSpacing.base) {
+                VStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
                     Text("Anyone with this key controls your identity. Store the backup offline and never share it.")
                         .font(.subheadline)
                         .foregroundStyle(PocketZapColors.zap)
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
                         Text("Secret key")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(PocketZapColors.muted)
@@ -2564,7 +2570,7 @@ private struct IdentityBackupSheet: View {
                             .foregroundStyle(PocketZapColors.text)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
+                            .padding(PocketZapSpacing.md)
                             .background(PocketZapColors.surface2)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
@@ -2594,7 +2600,7 @@ private struct IdentityBackupSheet: View {
                         .font(.caption2)
                         .foregroundStyle(PocketZapColors.muted)
                 }
-                .padding(PocketZapSpacing.base)
+                .padding(PocketZapSpacing.lg)
                 .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }

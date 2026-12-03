@@ -10,7 +10,7 @@ public struct PocketZapCard<Content: View>: View {
     }
 
     public var body: some View {
-        content.pocketZapCard(padding: compact ? 14 : 18)
+        content.pocketZapCard(padding: compact ? PocketZapSpacing.md : PocketZapSpacing.lg)
     }
 }
 
@@ -25,7 +25,7 @@ public struct PocketZapHeroCard<Content: View>: View {
 
     public var body: some View {
         content
-            .padding(compact ? 16 : 20)
+            .padding(compact ? PocketZapSpacing.md : PocketZapSpacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 ZStack {

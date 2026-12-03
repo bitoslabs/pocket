@@ -24,12 +24,12 @@ public struct BudgetsView: View {
                 Text("Recurring").tag(BudgetTab.recurring)
             }
             .pickerStyle(.segmented)
-            .padding(.horizontal, PocketZapSpacing.base)
+            .padding(.horizontal, PocketZapSpacing.lg)
             .padding(.bottom, PocketZapSpacing.sm)
 
             if !model.isAvailable {
                 ScrollView {
-                    VStack(spacing: PocketZapSpacing.base) {
+                    VStack(spacing: PocketZapSpacing.lg) {
                         PocketZapUnavailableBanner()
                         PocketZapEmptyState(
                             title: "No budget data",
@@ -37,7 +37,7 @@ public struct BudgetsView: View {
                             systemImage: "chart.pie"
                         )
                     }
-                    .padding(PocketZapSpacing.base)
+                    .padding(PocketZapSpacing.lg)
                 }
             } else {
                 switch tab {
@@ -131,7 +131,7 @@ public struct BudgetsView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(PocketZapSpacing.base)
+        .padding(PocketZapSpacing.lg)
     }
 
     @ViewBuilder
@@ -165,7 +165,7 @@ public struct BudgetsView: View {
                         .onTapGesture { sheet = .budget(budget) }
                 }
             }
-            .padding(.horizontal, PocketZapSpacing.base)
+            .padding(.horizontal, PocketZapSpacing.lg)
             .padding(.bottom, PocketZapSpacing.xl)
         }
         .refreshable { await model.refreshAll() }
@@ -228,7 +228,7 @@ public struct BudgetsView: View {
                     PocketZapErrorBanner(message: error) { model.clearError() }
                 }
                 if let stats = model.recurringStats {
-                    HStack(spacing: PocketZapSpacing.base) {
+                    HStack(spacing: PocketZapSpacing.lg) {
                         PocketZapStatTile(title: "Active", value: "\(stats.active)")
                         PocketZapStatTile(title: "Monthly", value: PocketZapFormat.amount(stats.monthlyTotal, currency: model.primaryCurrency))
                         PocketZapStatTile(title: "Generated", value: "\(stats.totalGenerated)")
@@ -273,7 +273,7 @@ public struct BudgetsView: View {
                         .onTapGesture { sheet = .recurring(rule) }
                 }
             }
-            .padding(.horizontal, PocketZapSpacing.base)
+            .padding(.horizontal, PocketZapSpacing.lg)
             .padding(.bottom, PocketZapSpacing.xl)
         }
         .refreshable { await model.refreshAll() }

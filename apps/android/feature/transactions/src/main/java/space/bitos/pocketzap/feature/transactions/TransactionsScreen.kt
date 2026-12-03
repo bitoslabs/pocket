@@ -177,10 +177,10 @@ fun TransactionsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(
-                start = PocketZapSpacing.base.dp,
-                end = PocketZapSpacing.base.dp,
+                start = PocketZapSpacing.lg.dp,
+                end = PocketZapSpacing.lg.dp,
                 top = PocketZapSpacing.lg.dp,
-                bottom = 28.dp,
+                bottom = PocketZapSpacing.xxl.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
@@ -1325,8 +1325,8 @@ private fun TransactionEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xl.dp)
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1615,8 +1615,8 @@ private fun QuickAddSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xl.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

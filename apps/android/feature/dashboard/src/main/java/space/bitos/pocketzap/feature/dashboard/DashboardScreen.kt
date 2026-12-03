@@ -156,13 +156,13 @@ fun DashboardScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-            start = PocketZapSpacing.base.dp,
-            end = PocketZapSpacing.base.dp,
+            start = PocketZapSpacing.lg.dp,
+            end = PocketZapSpacing.lg.dp,
             top = if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp,
             bottom = if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xxl.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(
-            if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.base.dp,
+            if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.xl.dp,
         ),
     ) {
         item {
@@ -1133,7 +1133,7 @@ private fun BudgetGoalCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.base.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp),
         ) {
             Box(modifier = Modifier.size(74.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(

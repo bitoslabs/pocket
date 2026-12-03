@@ -82,6 +82,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import space.bitos.pocketzap.core.ai.AiTransactionDraft
+import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -171,7 +172,7 @@ fun AssistantScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = PocketZapSpacing.lg.dp, vertical = PocketZapSpacing.md.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -206,7 +207,7 @@ fun AssistantScreen(
         }
 
         state.error?.let {
-            PzBanner(message = it, isError = true, modifier = Modifier.padding(horizontal = 16.dp))
+            PzBanner(message = it, isError = true, modifier = Modifier.padding(horizontal = PocketZapSpacing.lg.dp))
             Spacer(Modifier.height(8.dp))
         }
 
@@ -224,8 +225,11 @@ fun AssistantScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(
+                    horizontal = PocketZapSpacing.lg.dp,
+                    vertical = PocketZapSpacing.sm.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
                     MessageRow(

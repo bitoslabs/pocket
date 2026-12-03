@@ -110,10 +110,10 @@ fun JournalScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(
-                start = PocketZapSpacing.base.dp,
-                end = PocketZapSpacing.base.dp,
+                start = PocketZapSpacing.lg.dp,
+                end = PocketZapSpacing.lg.dp,
                 top = PocketZapSpacing.lg.dp,
-                bottom = 28.dp,
+                bottom = PocketZapSpacing.xxl.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
@@ -386,8 +386,8 @@ private fun JournalEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xl.dp)
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -246,7 +246,7 @@ public struct LoginView: View {
                     .foregroundStyle(PocketZapColors.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(PocketZapSpacing.base)
+            .padding(PocketZapSpacing.lg)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
@@ -623,7 +623,7 @@ public struct LockScreen: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .pocketZapCard(padding: 18)
+                .pocketZapCard(padding: PocketZapSpacing.lg)
 
                 Text("PocketZap is non-custodial.\nYour keys and ledger stay on this device.")
                     .font(.caption2)
@@ -631,7 +631,7 @@ public struct LockScreen: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
-            .padding(20)
+            .padding(PocketZapSpacing.lg)
             .frame(maxWidth: 520, alignment: .leading)
             .frame(maxWidth: .infinity)
         }

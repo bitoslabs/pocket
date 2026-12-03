@@ -123,7 +123,7 @@ public struct TransactionsView: View {
                 .accessibilityLabel("Quick add")
             }
         }
-        .padding(PocketZapSpacing.base)
+        .padding(PocketZapSpacing.lg)
     }
 
     private var filterBar: some View {
@@ -134,7 +134,7 @@ public struct TransactionsView: View {
                     filterChip(title: type.title, active: filter == type) { filter = type }
                 }
             }
-            .padding(.horizontal, PocketZapSpacing.base)
+            .padding(.horizontal, PocketZapSpacing.lg)
         }
         .padding(.bottom, PocketZapSpacing.sm)
     }
@@ -190,7 +190,7 @@ public struct TransactionsView: View {
                 .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous))
-        .padding(.horizontal, PocketZapSpacing.base)
+        .padding(.horizontal, PocketZapSpacing.lg)
         .padding(.bottom, PocketZapSpacing.sm)
     }
 
@@ -198,7 +198,7 @@ public struct TransactionsView: View {
     private var content: some View {
         if !model.isAvailable {
             ScrollView {
-                VStack(spacing: PocketZapSpacing.base) {
+                VStack(spacing: PocketZapSpacing.lg) {
                     PocketZapUnavailableBanner()
                     PocketZapEmptyState(
                         title: "No ledger data",
@@ -206,28 +206,28 @@ public struct TransactionsView: View {
                         systemImage: "list.bullet.rectangle"
                     )
                 }
-                .padding(PocketZapSpacing.base)
+                .padding(PocketZapSpacing.lg)
             }
         } else {
             ScrollView {
                 VStack(spacing: PocketZapSpacing.sm) {
                     monthNav
-                        .padding(.horizontal, PocketZapSpacing.base)
+                        .padding(.horizontal, PocketZapSpacing.lg)
 
                     if !model.transactions.isEmpty {
                         statGrid
-                            .padding(.horizontal, PocketZapSpacing.base)
+                            .padding(.horizontal, PocketZapSpacing.lg)
                         splitCard
-                            .padding(.horizontal, PocketZapSpacing.base)
+                            .padding(.horizontal, PocketZapSpacing.lg)
                         donutCard
-                            .padding(.horizontal, PocketZapSpacing.base)
+                            .padding(.horizontal, PocketZapSpacing.lg)
                         budgetsCard
-                            .padding(.horizontal, PocketZapSpacing.base)
+                            .padding(.horizontal, PocketZapSpacing.lg)
                     }
 
                     if let error = model.errorMessage {
                         PocketZapErrorBanner(message: error) { model.clearError() }
-                            .padding(.horizontal, PocketZapSpacing.base)
+                            .padding(.horizontal, PocketZapSpacing.lg)
                     }
 
                     filterBar
@@ -259,11 +259,11 @@ public struct TransactionsView: View {
                                 }
                             }
                         )
-                        .padding(.horizontal, PocketZapSpacing.base)
+                        .padding(.horizontal, PocketZapSpacing.lg)
                     }
 
                     ledgerSection
-                        .padding(.horizontal, PocketZapSpacing.base)
+                        .padding(.horizontal, PocketZapSpacing.lg)
                 }
                 .padding(.bottom, PocketZapSpacing.xl)
             }
@@ -1093,7 +1093,7 @@ private struct QuickAddView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(PocketZapSpacing.base)
+                .padding(PocketZapSpacing.lg)
             }
             .background(PocketZapColors.bg)
             .navigationTitle("Add to ledger")

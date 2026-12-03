@@ -473,7 +473,7 @@ fun SettingsScreen(
                             color = PzColors.text,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp)) {
                         TextButton(onClick = { backupRevealed = !backupRevealed }) {
                             Icon(
                                 if (backupRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
@@ -559,7 +559,7 @@ fun SettingsScreen(
                         fontFamily = FontFamily.Monospace,
                         color = PzColors.text,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp)) {
                         TextButton(onClick = { generatedRevealed = !generatedRevealed }) {
                             Icon(
                                 if (generatedRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
@@ -601,12 +601,12 @@ private fun SettingsHome(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = PocketZapSpacing.base.dp,
-            end = PocketZapSpacing.base.dp,
+            start = PocketZapSpacing.lg.dp,
+            end = PocketZapSpacing.lg.dp,
             top = PocketZapSpacing.lg.dp,
             bottom = PocketZapSpacing.xxl.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
         item {
             Row(
@@ -638,7 +638,7 @@ private fun SettingsHome(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpen(SettingsPage.Identity) }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = PocketZapSpacing.xs.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -660,7 +660,7 @@ private fun SettingsHome(
                             color = if (signedIn) Color.White else PzColors.muted,
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(PocketZapSpacing.md.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             if (state.authInfo.authenticated) "Signed in" else "Guest workspace",
@@ -687,7 +687,7 @@ private fun SettingsHome(
                                     PzColors.surface2
                                 },
                             )
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = PocketZapSpacing.sm.dp, vertical = PocketZapSpacing.xs.dp),
                     ) {
                         Text(
                             if (state.authInfo.authenticated) "Nostr" else "Local",
@@ -721,7 +721,7 @@ private fun SettingsHome(
                         ?: "Theme, accent, font and density",
                     onClick = { onOpen(SettingsPage.Appearance) },
                 )
-                PzDivider()
+                SettingsDivider()
                 SettingsRow(
                     icon = SettingsPage.Identity.icon,
                     iconTint = SettingsPage.Identity.iconTint(),
@@ -741,7 +741,7 @@ private fun SettingsHome(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
                 ) {
                     Box(
                         modifier = Modifier
@@ -779,7 +779,7 @@ private fun SettingsHome(
                     subtitle = "${state.relays.size} relay${if (state.relays.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Relays) },
                 )
-                PzDivider()
+                SettingsDivider()
                 SettingsRow(
                     icon = SettingsPage.Price.icon,
                     iconTint = SettingsPage.Price.iconTint(),
@@ -787,7 +787,7 @@ private fun SettingsHome(
                     subtitle = "${state.priceCurrency} · ${state.quotes.size} cached quote${if (state.quotes.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Price) },
                 )
-                PzDivider()
+                SettingsDivider()
                 SettingsRow(
                     icon = SettingsPage.Sync.icon,
                     iconTint = SettingsPage.Sync.iconTint(),
@@ -811,7 +811,7 @@ private fun SettingsHome(
                     subtitle = "${state.categories.size} labels",
                     onClick = { onOpen(SettingsPage.Categories) },
                 )
-                PzDivider()
+                SettingsDivider()
                 SettingsRow(
                     icon = SettingsPage.Accounts.icon,
                     iconTint = SettingsPage.Accounts.iconTint(),
@@ -819,7 +819,7 @@ private fun SettingsHome(
                     subtitle = "${state.accounts.size} account${if (state.accounts.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Accounts) },
                 )
-                PzDivider()
+                SettingsDivider()
                 SettingsRow(
                     icon = SettingsPage.Assets.icon,
                     iconTint = SettingsPage.Assets.iconTint(),
@@ -827,7 +827,7 @@ private fun SettingsHome(
                     subtitle = "${state.assets.size} asset${if (state.assets.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Assets) },
                 )
-                PzDivider()
+                SettingsDivider()
                 SettingsRow(
                     icon = SettingsPage.Backup.icon,
                     iconTint = SettingsPage.Backup.iconTint(),
@@ -880,7 +880,7 @@ private fun SettingsDetail(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = PocketZapSpacing.sm.dp, vertical = PocketZapSpacing.xs.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
@@ -908,8 +908,8 @@ private fun SettingsDetail(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(
-                start = PocketZapSpacing.base.dp,
-                end = PocketZapSpacing.base.dp,
+                start = PocketZapSpacing.lg.dp,
+                end = PocketZapSpacing.lg.dp,
                 top = PocketZapSpacing.xs.dp,
                 bottom = PocketZapSpacing.xxl.dp,
             ),
@@ -935,7 +935,7 @@ private fun SettingsDetail(
 
 @Composable
 private fun SettingsStatus(state: SettingsUiState) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
         if (!state.coreAvailable) {
             PzBanner(
                 message = "Rust core not bundled. Settings actions are limited until " +
@@ -956,15 +956,31 @@ private fun SettingsStatus(state: SettingsUiState) {
 
 @Composable
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column {
         Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = PzColors.text2,
-            modifier = Modifier.padding(start = 4.dp),
+            text = title,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = PzColors.muted,
+            modifier = Modifier.padding(
+                start = PocketZapSpacing.sm.dp,
+                top = PocketZapSpacing.sm.dp,
+                bottom = 2.dp,
+            ),
         )
-        PzCard { content() }
+        PzCard(contentSpacing = 0.dp) { content() }
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 44.dp + PocketZapSpacing.md.dp),
+    ) {
+        PzDivider()
     }
 }
 
@@ -980,19 +996,19 @@ private fun SettingsRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = PocketZapSpacing.sm.dp + 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(iconTint),
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(iconTint.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(17.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(PocketZapSpacing.md.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
@@ -1012,7 +1028,7 @@ private fun SettingsRow(
             Icons.Filled.ChevronRight,
             contentDescription = null,
             tint = PzColors.muted,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -1023,7 +1039,7 @@ private fun AppearanceSection() {
     val state = controller.state
     var accentInput by remember(state.accentHex) { mutableStateOf(state.accentHex) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.base.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp)) {
         SettingsGroup("Theme Mode") {
             PzThemeMode.entries.forEachIndexed { index, mode ->
                 ThemeModeRow(
@@ -1047,7 +1063,7 @@ private fun AppearanceSection() {
 
         SettingsGroup("Theme Color") {
             Column(
-                modifier = Modifier.padding(vertical = 4.dp),
+                modifier = Modifier.padding(vertical = PocketZapSpacing.xs.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
@@ -1056,11 +1072,11 @@ private fun AppearanceSection() {
                     color = PzColors.muted,
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
                     PzAccents.presets.chunked(5).forEach { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                         ) {
                             repeat(5) { index ->
                                 val preset = row.getOrNull(index)
@@ -1082,7 +1098,7 @@ private fun AppearanceSection() {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                 ) {
                     PzField(
                         value = accentInput,
@@ -1158,12 +1174,12 @@ private fun AppearanceSection() {
             }
             PzDivider()
             Column(
-                modifier = Modifier.padding(vertical = 10.dp),
+                modifier = Modifier.padding(vertical = PocketZapSpacing.sm.dp + 2.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconChip(Icons.Filled.TextFormat)
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(PocketZapSpacing.md.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "Typeface",
@@ -1214,11 +1230,11 @@ private fun ThemeModeRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = PocketZapSpacing.sm.dp + 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconChip(icon)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(PocketZapSpacing.md.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
@@ -1253,11 +1269,11 @@ private fun SettingsControlRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp),
+            .padding(vertical = PocketZapSpacing.sm.dp + 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconChip(icon)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(PocketZapSpacing.md.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
@@ -1271,7 +1287,7 @@ private fun SettingsControlRow(
                 color = PzColors.muted,
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(PocketZapSpacing.sm.dp))
         control()
     }
 }
@@ -1611,7 +1627,7 @@ private fun ProfileCard(
         if (state.profileNip05.isNotBlank() || state.profileLud16.isNotBlank()) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
             ) {
                 if (state.profileNip05.isNotBlank()) {
                     ProfileChip(icon = Icons.Filled.Check, text = state.profileNip05)
@@ -1646,7 +1662,7 @@ private fun ProfileChip(icon: ImageVector, text: String) {
             .border(1.dp, PzColors.borderSoft, RoundedCornerShape(999.dp))
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
     ) {
         Icon(
             icon,
@@ -1693,10 +1709,10 @@ private fun ProfileEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xxl.dp)
                 .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1753,7 +1769,7 @@ private fun ProfileEditorSheet(
                 style = MaterialTheme.typography.labelSmall,
                 color = PzColors.muted,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
                 PzSecondaryButton(
                     text = "Cancel",
                     onClick = onDismiss,
@@ -1858,7 +1874,7 @@ private fun RelaysSection(
         state.relays.forEach { relay ->
             val status = state.relayStatuses.firstOrNull { it.url == relay }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = PocketZapSpacing.xs.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2189,7 +2205,7 @@ private fun CategoriesSection(
                     .fillMaxWidth()
                     .padding(vertical = PocketZapSpacing.lg.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
             ) {
                 Text(
                     "No categories match",
@@ -2344,10 +2360,10 @@ private fun CategoryEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xl.dp)
                 .imePadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2380,7 +2396,7 @@ private fun CategoryEditorSheet(
                     .border(1.dp, PzColors.borderSoft, RoundedCornerShape(16.dp))
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -2440,8 +2456,8 @@ private fun CategoryEditorSheet(
             )
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
             ) {
                 categoryIconChoices.forEach { emoji ->
                     val selected = icon == emoji
@@ -2555,7 +2571,7 @@ private fun AccountsSection(state: SettingsUiState, viewModel: SettingsViewModel
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
             ) {
                 totals.forEach { (currency, total) ->
                     Box(
@@ -2716,7 +2732,7 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -2878,8 +2894,8 @@ private fun AccountEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xxl.dp)
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -3050,8 +3066,8 @@ private fun AssetEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xxl.dp)
                 .imePadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

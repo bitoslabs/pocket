@@ -336,7 +336,7 @@ public enum PocketZapTheme {
 
 public extension View {
     /// Standard layered card surface used across every native screen.
-    func pocketZapCard(padding: CGFloat = 18) -> some View {
+    func pocketZapCard(padding: CGFloat = PocketZapSpacing.lg) -> some View {
         self
             .padding(padding)
             .background(
@@ -350,7 +350,7 @@ public extension View {
     }
 
     /// Compact, raised surface for stat tiles and inline groups.
-    func pocketZapTile(tint: Color = PocketZapColors.accent, padding: CGFloat = 12) -> some View {
+    func pocketZapTile(tint: Color = PocketZapColors.accent, padding: CGFloat = PocketZapSpacing.md) -> some View {
         self
             .padding(padding)
             .background(

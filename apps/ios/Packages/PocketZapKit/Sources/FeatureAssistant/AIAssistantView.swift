@@ -98,8 +98,8 @@ public struct AIAssistantView: View {
             .buttonStyle(.borderless)
             .help("Top up AI credits")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, PocketZapSpacing.lg)
+        .padding(.vertical, PocketZapSpacing.md)
     }
 
     @ViewBuilder
@@ -115,7 +115,7 @@ public struct AIAssistantView: View {
                                 .id(item.id)
                         }
                     }
-                    .padding(16)
+                    .padding(PocketZapSpacing.lg)
                 }
                 .onChange(of: assistant.messages.count) { _, _ in scroll(proxy) }
                 .onChange(of: assistant.messages.last?.text) { _, _ in scroll(proxy) }
@@ -402,7 +402,7 @@ public struct AIAssistantView: View {
                 Text(error)
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.expense)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, PocketZapSpacing.lg)
                     .padding(.bottom, 8)
             }
         }
@@ -526,7 +526,7 @@ public struct AIAssistantView: View {
                             .foregroundStyle(PocketZapColors.expense)
                     }
                 }
-                .padding(16)
+                .padding(PocketZapSpacing.lg)
             }
             .background(PocketZapColors.bg)
             .navigationTitle("Top up AI credits")

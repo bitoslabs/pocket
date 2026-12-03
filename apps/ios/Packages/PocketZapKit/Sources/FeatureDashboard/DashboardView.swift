@@ -41,7 +41,7 @@ public struct DashboardView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.sm : PocketZapSpacing.base) {
+            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.xl) {
                 header
 
                 if !model.isAvailable {
@@ -81,7 +81,7 @@ public struct DashboardView: View {
                     .padding(.vertical, PocketZapSpacing.sm)
                 }
             }
-            .padding(compact ? PocketZapSpacing.md : PocketZapSpacing.base)
+            .padding(compact ? PocketZapSpacing.md : PocketZapSpacing.lg)
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
@@ -1031,7 +1031,7 @@ private struct AlertsSheet: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(PocketZapColors.accent)
                 }
-                .padding(PocketZapSpacing.base)
+                .padding(PocketZapSpacing.lg)
             }
             .background(PocketZapColors.bg)
             .navigationTitle("Notifications")

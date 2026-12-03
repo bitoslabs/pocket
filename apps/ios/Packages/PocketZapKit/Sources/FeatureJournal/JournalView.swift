@@ -78,7 +78,7 @@ public struct JournalView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(PocketZapSpacing.base)
+        .padding(PocketZapSpacing.lg)
     }
 
     private var privacyPill: some View {
@@ -109,7 +109,7 @@ public struct JournalView: View {
                         }
                     }
                 }
-                .padding(.horizontal, PocketZapSpacing.base)
+                .padding(.horizontal, PocketZapSpacing.lg)
             }
             .padding(.bottom, PocketZapSpacing.sm)
         }
@@ -153,7 +153,7 @@ public struct JournalView: View {
         .padding(PocketZapSpacing.sm)
         .background(PocketZapColors.surface)
         .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.input, style: .continuous))
-        .padding(.horizontal, PocketZapSpacing.base)
+        .padding(.horizontal, PocketZapSpacing.lg)
         .padding(.bottom, PocketZapSpacing.sm)
     }
 
@@ -161,7 +161,7 @@ public struct JournalView: View {
     private var content: some View {
         if !model.isAvailable {
             ScrollView {
-                VStack(spacing: PocketZapSpacing.base) {
+                VStack(spacing: PocketZapSpacing.lg) {
                     PocketZapUnavailableBanner()
                     PocketZapEmptyState(
                         title: "No journal data",
@@ -169,7 +169,7 @@ public struct JournalView: View {
                         systemImage: "lock.doc"
                     )
                 }
-                .padding(PocketZapSpacing.base)
+                .padding(PocketZapSpacing.lg)
             }
         } else {
             ScrollView {
@@ -204,7 +204,7 @@ public struct JournalView: View {
                             }
                     }
                 }
-                .padding(.horizontal, PocketZapSpacing.base)
+                .padding(.horizontal, PocketZapSpacing.lg)
                 .padding(.bottom, PocketZapSpacing.xl)
             }
             .refreshable { await model.refreshAll() }

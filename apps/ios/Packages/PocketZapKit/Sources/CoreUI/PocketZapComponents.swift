@@ -91,7 +91,7 @@ public struct PocketZapStatTile: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .pocketZapTile(tint: tint, padding: compact ? 8 : 10)
+        .pocketZapTile(tint: tint, padding: compact ? PocketZapSpacing.sm : PocketZapSpacing.md)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(value)")
     }

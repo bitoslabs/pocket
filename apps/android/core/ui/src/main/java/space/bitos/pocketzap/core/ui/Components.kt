@@ -78,10 +78,12 @@ import java.util.Locale
 @Composable
 fun PzCard(
     modifier: Modifier = Modifier,
+    contentSpacing: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = PzShapes.card
     val compact = LocalPocketZapCompact.current
+    val spacing = contentSpacing ?: if (compact) 6.dp else PocketZapSpacing.sm.dp
     CompositionLocalProvider(LocalContentColor provides PzColors.text) {
         Column(
             modifier = modifier
@@ -89,8 +91,8 @@ fun PzCard(
                 .clip(shape)
                 .background(PzGradients.card)
                 .border(1.dp, PzColors.borderSoft, shape)
-                .padding(if (compact) 12.dp else PocketZapSpacing.base.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else PocketZapSpacing.sm.dp),
+                .padding(if (compact) 12.dp else PocketZapSpacing.lg.dp),
+            verticalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )
     }
@@ -224,7 +226,7 @@ fun PzStatTile(
             .clip(shape)
             .background(PzColors.surface2.copy(alpha = 0.65f))
             .border(1.dp, tint.copy(alpha = 0.18f), shape)
-            .padding(if (compact) 8.dp else 10.dp),
+            .padding(if (compact) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
@@ -270,7 +272,7 @@ fun PzQuickAction(
             .clickable(onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(
-                vertical = if (LocalPocketZapCompact.current) 10.dp else 12.dp,
+                vertical = if (LocalPocketZapCompact.current) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp,
                 horizontal = PocketZapSpacing.sm.dp,
             ),
         horizontalArrangement = Arrangement.Center,
@@ -347,7 +349,7 @@ fun PzBanner(message: String, isError: Boolean = false, modifier: Modifier = Mod
             .clip(PzShapes.control)
             .background(tint.copy(alpha = 0.12f))
             .border(1.dp, tint.copy(alpha = 0.32f), PzShapes.control)
-            .padding(if (LocalPocketZapCompact.current) 10.dp else PocketZapSpacing.md.dp),
+            .padding(if (LocalPocketZapCompact.current) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {
@@ -446,7 +448,7 @@ fun PzEmpty(
 ) {
     val compact = LocalPocketZapCompact.current
     Column(
-        modifier = modifier.fillMaxWidth().padding(if (compact) 16.dp else PocketZapSpacing.xl.dp),
+        modifier = modifier.fillMaxWidth().padding(if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xl.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
     ) {

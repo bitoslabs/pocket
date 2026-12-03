@@ -53,9 +53,11 @@ data class AssistantUiState(
     val packsError: String? = null,
     val showTopup: Boolean = false,
     val selectedPack: AiCreditPack? = null,
+    val topupOrderId: String? = null,
     val invoice: String? = null,
     val topupStatus: String? = null,
     val topupPhase: TopupPhase = TopupPhase.IDLE,
+    val checkingPayment: Boolean = false,
     val error: String? = null,
 )
 
@@ -204,9 +206,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         state = state.copy(
             showTopup = true,
             selectedPack = null,
+            topupOrderId = null,
             invoice = null,
             topupStatus = null,
             topupPhase = TopupPhase.IDLE,
+            checkingPayment = false,
             error = null,
         )
         viewModelScope.launch {
@@ -219,9 +223,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         paymentJob?.cancel()
         state = state.copy(
             selectedPack = null,
+            topupOrderId = null,
             invoice = null,
             topupStatus = null,
             topupPhase = TopupPhase.IDLE,
+            checkingPayment = false,
             error = null,
         )
     }
@@ -231,9 +237,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         state = state.copy(
             showTopup = false,
             selectedPack = null,
+            topupOrderId = null,
             invoice = null,
             topupStatus = null,
             topupPhase = TopupPhase.IDLE,
+            checkingPayment = false,
         )
     }
 
@@ -249,31 +257,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 val result = client.createLightningTopup(pack.id)
                 state = state.copy(
+                    topupOrderId = result.order.id,
                     invoice = result.invoice,
                     topupPhase = TopupPhase.PENDING,
                     topupStatus = "Waiting for payment…",
                     connected = true,
                 )
-                paymentJob?.cancel()
-                paymentJob = viewModelScope.launch {
-                    try {
-                        val order = client.waitForPayment(result.order.id)
-                        val (phase, label) = when (order.status) {
-                            "paid" -> TopupPhase.PAID to "Paid — credits added"
-                            "expired" -> TopupPhase.EXPIRED to "Invoice expired"
-                            else -> TopupPhase.FAILED to "Payment failed"
-                        }
-                        state = state.copy(topupPhase = phase, topupStatus = label)
-                        if (order.status == "paid") refreshBalance()
-                    } catch (t: Throwable) {
-                        if (t !is CancellationException) {
-                            state = state.copy(
-                                topupPhase = TopupPhase.FAILED,
-                                topupStatus = t.message ?: "Payment check failed",
-                            )
-                        }
-                    }
-                }
+                startPaymentPolling(result.order.id)
             } catch (t: AiException) {
                 state = state.copy(
                     selectedPack = null,
@@ -290,6 +280,65 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
         }
+    }
+
+    private fun startPaymentPolling(orderId: String) {
+        paymentJob?.cancel()
+        paymentJob = viewModelScope.launch {
+            try {
+                val order = client.waitForPayment(orderId)
+                applyOrderStatus(order.status)
+            } catch (t: Throwable) {
+                if (t !is CancellationException) {
+                    state = state.copy(
+                        topupPhase = TopupPhase.FAILED,
+                        topupStatus = t.message ?: "Payment check failed — tap Check payment",
+                    )
+                }
+            }
+        }
+    }
+
+    fun recheckTopup() {
+        val orderId = state.topupOrderId ?: return
+        if (state.checkingPayment || state.topupPhase == TopupPhase.PAID) return
+        viewModelScope.launch {
+            state = state.copy(checkingPayment = true)
+            try {
+                val order = client.order(orderId)
+                if (order.status in setOf("paid", "expired", "failed")) {
+                    paymentJob?.cancel()
+                    applyOrderStatus(order.status)
+                } else {
+                    state = state.copy(
+                        topupPhase = TopupPhase.PENDING,
+                        topupStatus = "Waiting for payment…",
+                    )
+                    if (paymentJob?.isActive != true) {
+                        startPaymentPolling(orderId)
+                    }
+                    refreshBalance()
+                }
+            } catch (t: Throwable) {
+                if (t !is CancellationException) {
+                    state = state.copy(
+                        topupStatus = t.message ?: "Could not reach server — try again",
+                    )
+                }
+            } finally {
+                state = state.copy(checkingPayment = false)
+            }
+        }
+    }
+
+    private fun applyOrderStatus(status: String) {
+        val (phase, label) = when (status) {
+            "paid" -> TopupPhase.PAID to "Paid — credits added"
+            "expired" -> TopupPhase.EXPIRED to "Invoice expired"
+            else -> TopupPhase.FAILED to "Payment failed"
+        }
+        state = state.copy(topupPhase = phase, topupStatus = label)
+        if (status == "paid") refreshBalance()
     }
 
     private suspend fun runConversation() {

@@ -283,24 +283,30 @@ impl AiClient {
         Ok((order, invoice))
     }
 
+    pub fn order_status(&self, access: &str, order_id: &str) -> Result<String, String> {
+        let path = format!("/v1/billing/orders/{order_id}");
+        let (status, text) = call("GET", &path, None, Some(access))?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&text, status));
+        }
+        let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
+        Ok(value
+            .get("order")
+            .and_then(|o| o.get("status"))
+            .and_then(Value::as_str)
+            .unwrap_or("pending")
+            .to_string())
+    }
+
     pub fn wait_for_payment(&self, access: &str, order_id: &str, cancel: &AtomicBool) -> Result<String, String> {
         for _ in 0..300 {
             if cancel.load(Ordering::Relaxed) {
                 return Err("Stopped".to_string());
             }
-            let path = format!("/v1/billing/orders/{order_id}");
-            let (status, text) = call("GET", &path, None, Some(access))?;
-            if !(200..300).contains(&status) {
-                return Err(error_message(&text, status));
-            }
-            let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-            let status = value
-                .get("order")
-                .and_then(|o| o.get("status"))
-                .and_then(Value::as_str)
-                .unwrap_or("pending");
-            if matches!(status, "paid" | "expired" | "failed") {
-                return Ok(status.to_string());
+            if let Ok(status) = self.order_status(access, order_id) {
+                if matches!(status.as_str(), "paid" | "expired" | "failed") {
+                    return Ok(status);
+                }
             }
             std::thread::sleep(std::time::Duration::from_secs(3));
         }

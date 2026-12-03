@@ -42,12 +42,15 @@ export async function openTopupModal({ onPaid = null } = {}) {
     let closed = false;
     let cachedPacks = null;
     let currentBalance = null;
+    let detachVisibility = null;
 
     const body = div({ class: 'ai-topup' });
     const title = van.state(t('ai.topupTitle'));
 
     const cleanup = () => {
         closed = true;
+        detachVisibility?.();
+        detachVisibility = null;
         controller?.abort();
         controller = null;
     };
@@ -81,6 +84,8 @@ export async function openTopupModal({ onPaid = null } = {}) {
         };
 
         const backToPacks = () => {
+            detachVisibility?.();
+            detachVisibility = null;
             controller?.abort();
             controller = null;
             if (cachedPacks) {
@@ -89,6 +94,31 @@ export async function openTopupModal({ onPaid = null } = {}) {
                 loadPacks();
             }
         };
+
+        let checking = false;
+        const recheckOrder = async () => {
+            if (closed || checking || status.val === 'paid') return;
+            checking = true;
+            recheckBtn.disabled = true;
+            try {
+                const res = await aiService.getOrder(order.id);
+                const next = res?.order?.status || 'pending';
+                await finish(next);
+                if (next === 'pending') {
+                    await aiService.refreshBalance().catch(() => null);
+                }
+            } catch (err) {
+                console.warn('[Topup] Order recheck failed:', err);
+            } finally {
+                checking = false;
+                recheckBtn.disabled = false;
+            }
+        };
+
+        const recheckBtn = button(
+            { class: 'btn btn-secondary btn-block', onclick: recheckOrder },
+            t('common.refresh')
+        );
 
         const finish = async (next) => {
             if (closed) return;
@@ -106,6 +136,8 @@ export async function openTopupModal({ onPaid = null } = {}) {
                     : t('ai.statusPending');
             if (next !== 'paid') return;
 
+            detachVisibility?.();
+            detachVisibility = null;
             try {
                 const balance = await aiService.refreshBalance();
                 currentBalance = balance?.balanceUnits ?? currentBalance;
@@ -135,8 +167,9 @@ export async function openTopupModal({ onPaid = null } = {}) {
                 { class: 'btn btn-primary btn-block', href: `lightning:${invoice}` },
                 t('ai.openWallet')
             ),
+            recheckBtn,
             button(
-                { class: 'btn btn-secondary btn-block', onclick: backToPacks },
+                { class: 'btn btn-ghost btn-block', onclick: backToPacks },
                 t('common.back')
             ),
             p({ class: 'muted-p ai-note' }, t('ai.invoiceExpiry'))
@@ -144,6 +177,12 @@ export async function openTopupModal({ onPaid = null } = {}) {
 
         finish(order.status || 'pending');
         if (order.status && order.status !== 'pending') return;
+
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') recheckOrder();
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+        detachVisibility = () => document.removeEventListener('visibilitychange', onVisibility);
 
         controller = new AbortController();
         aiService

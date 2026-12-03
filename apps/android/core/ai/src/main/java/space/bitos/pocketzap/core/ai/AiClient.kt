@@ -352,8 +352,17 @@ class AiClient(
     suspend fun waitForPayment(orderId: String, timeoutMs: Long = 900_000L): AiOrder {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            val current = order(orderId)
-            if (current.status in setOf("paid", "expired", "failed")) return current
+            try {
+                val current = order(orderId)
+                if (current.status in setOf("paid", "expired", "failed")) return current
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: AiException) {
+                if (e.status == 404 || e.status == 403) throw e
+                // Transient server/auth hiccup: keep polling.
+            } catch (_: Throwable) {
+                // Transient network error (e.g. app backgrounded while paying in Lightning wallet): keep polling.
+            }
             kotlinx.coroutines.delay(3_000)
         }
         throw AiException(0, "timeout", "Timed out waiting for payment")

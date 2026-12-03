@@ -351,15 +351,26 @@ public final class AIClient {
         return response.order
     }
 
-    /// Poll the order until it reaches a terminal state. The service also
-    /// exposes an SSE endpoint; polling keeps this client simple and robust on
-    /// platforms where background event sources are restricted.
+    /// Poll the order until it reaches a terminal state. Transient network errors
+    /// (e.g. when iOS suspends the app while the user switches to a Lightning wallet)
+    /// are ignored so polling resumes automatically when returning to the app.
     public func waitForPayment(orderId: String, timeout: TimeInterval = 900) async throws -> AIOrder {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             try Task.checkCancellation()
-            let order = try await order(id: orderId)
-            if ["paid", "expired", "failed"].contains(order.status) { return order }
+            do {
+                let order = try await order(id: orderId)
+                if ["paid", "expired", "failed"].contains(order.status) { return order }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as AIError {
+                if case .http(let status, _, _) = error, status == 404 || status == 403 {
+                    throw error
+                }
+                // Transient server/auth error: keep polling.
+            } catch {
+                // Transient network / background suspension error: keep polling.
+            }
             try await Task.sleep(for: .seconds(3))
         }
         throw AIError.invalidResponse("Timed out waiting for payment")

@@ -33,9 +33,11 @@ public final class AIAssistantModel {
     public private(set) var packsLoading = false
     public private(set) var packsError: String?
     public private(set) var selectedPack: AICreditPack?
+    public private(set) var topupOrderId: String?
     public private(set) var topupInvoice: String?
     public private(set) var topupStatus: String?
     public private(set) var topupPhase: TopupPhase = .idle
+    public private(set) var checkingPayment = false
     public var errorMessage: String?
     public var showTopup = false
 
@@ -160,9 +162,11 @@ public final class AIAssistantModel {
         paymentTask?.cancel()
         showTopup = true
         selectedPack = nil
+        topupOrderId = nil
         topupInvoice = nil
         topupStatus = nil
         topupPhase = .idle
+        checkingPayment = false
         errorMessage = nil
         if packs.isEmpty {
             await fetchPacks()
@@ -191,9 +195,11 @@ public final class AIAssistantModel {
         paymentTask?.cancel()
         paymentTask = nil
         selectedPack = nil
+        topupOrderId = nil
         topupInvoice = nil
         topupStatus = nil
         topupPhase = .idle
+        checkingPayment = false
         errorMessage = nil
     }
 
@@ -215,38 +221,72 @@ public final class AIAssistantModel {
             topupStatus = "Creating Lightning invoice…"
             errorMessage = nil
             let result = try await client.createLightningTopup(packId: pack.id)
+            topupOrderId = result.order.id
             topupInvoice = result.invoice
             topupPhase = .pending
             topupStatus = "Waiting for payment…"
-            paymentTask?.cancel()
-            paymentTask = Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let order = try await self.client.waitForPayment(orderId: result.order.id)
-                    switch order.status {
-                    case "paid":
-                        self.topupPhase = .paid
-                        self.topupStatus = "Paid — credits added"
-                        await self.refreshBalance()
-                    case "expired":
-                        self.topupPhase = .expired
-                        self.topupStatus = "Invoice expired"
-                    default:
-                        self.topupPhase = .failed
-                        self.topupStatus = "Payment failed"
-                    }
-                } catch is CancellationError {
-                    // Sheet dismissed.
-                } catch {
-                    self.topupPhase = .failed
-                    self.topupStatus = error.localizedDescription
-                }
-            }
+            startPaymentPolling(orderId: result.order.id)
         } catch {
             selectedPack = nil
             topupPhase = .idle
             topupStatus = nil
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func startPaymentPolling(orderId: String) {
+        paymentTask?.cancel()
+        paymentTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let order = try await self.client.waitForPayment(orderId: orderId)
+                await self.applyOrderStatus(order.status)
+            } catch is CancellationError {
+                // Sheet dismissed.
+            } catch {
+                self.topupPhase = .failed
+                self.topupStatus = error.localizedDescription
+            }
+        }
+    }
+
+    public func recheckTopup() async {
+        guard let orderId = topupOrderId, !checkingPayment, topupPhase != .paid else { return }
+        checkingPayment = true
+        defer { checkingPayment = false }
+        do {
+            let order = try await client.order(id: orderId)
+            if ["paid", "expired", "failed"].contains(order.status) {
+                paymentTask?.cancel()
+                paymentTask = nil
+                await applyOrderStatus(order.status)
+            } else {
+                topupPhase = .pending
+                topupStatus = "Waiting for payment…"
+                if paymentTask == nil || paymentTask?.isCancelled == true {
+                    startPaymentPolling(orderId: orderId)
+                }
+                await refreshBalance()
+            }
+        } catch is CancellationError {
+            // Ignored.
+        } catch {
+            topupStatus = error.localizedDescription
+        }
+    }
+
+    private func applyOrderStatus(_ status: String) async {
+        switch status {
+        case "paid":
+            topupPhase = .paid
+            topupStatus = "Paid — credits added"
+            await refreshBalance()
+        case "expired":
+            topupPhase = .expired
+            topupStatus = "Invoice expired"
+        default:
+            topupPhase = .failed
+            topupStatus = "Payment failed"
         }
     }
 

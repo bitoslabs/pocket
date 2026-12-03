@@ -15,6 +15,7 @@ import AppKit
 struct AITopupSheet: View {
     let assistant: AIAssistantModel
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @State private var copied = false
 
     var body: some View {
@@ -51,6 +52,11 @@ struct AITopupSheet: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 480)
         #endif
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, assistant.topupOrderId != nil {
+                Task { await assistant.recheckTopup() }
+            }
+        }
         .onDisappear {
             assistant.cancelTopupPolling()
         }
@@ -306,6 +312,30 @@ struct AITopupSheet: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+
+                Button {
+                    Task { await assistant.recheckTopup() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if assistant.checkingPayment {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption.weight(.semibold))
+                        }
+                        Text(assistant.checkingPayment ? "Checking payment…" : "I've paid — Check payment")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(PocketZapColors.surface)
+                    .foregroundStyle(PocketZapColors.accent)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().strokeBorder(PocketZapColors.accent.opacity(0.4), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(assistant.checkingPayment)
 
                 Button {
                     copied = false

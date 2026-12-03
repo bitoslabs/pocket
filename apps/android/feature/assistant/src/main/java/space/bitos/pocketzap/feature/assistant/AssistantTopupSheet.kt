@@ -43,6 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,7 +79,18 @@ import space.bitos.pocketzap.core.ui.formatAmount
 internal fun AssistantTopupSheet(viewModel: AssistantViewModel) {
     val state = viewModel.state
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    DisposableEffect(lifecycleOwner, state.topupOrderId) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && state.topupOrderId != null) {
+                viewModel.recheckTopup()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = viewModel::closeTopup,
@@ -105,7 +120,9 @@ internal fun AssistantTopupSheet(viewModel: AssistantViewModel) {
                     invoice = state.invoice,
                     phase = state.topupPhase,
                     status = state.topupStatus,
+                    checking = state.checkingPayment,
                     onOpenWallet = { openLightningWallet(context, state.invoice) },
+                    onRecheck = viewModel::recheckTopup,
                     onCopyInvoice = { copyToClipboard(context, state.invoice) },
                     onBackToPacks = viewModel::backToPacks,
                     onDone = viewModel::closeTopup,
@@ -351,7 +368,9 @@ private fun TopupInvoiceStep(
     invoice: String,
     phase: TopupPhase,
     status: String?,
+    checking: Boolean,
     onOpenWallet: () -> Unit,
+    onRecheck: () -> Unit,
     onCopyInvoice: () -> Unit,
     onBackToPacks: () -> Unit,
     onDone: () -> Unit,
@@ -469,6 +488,12 @@ private fun TopupInvoiceStep(
             PzPrimaryButton(
                 text = "Open Lightning wallet",
                 onClick = onOpenWallet,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PzSecondaryButton(
+                text = if (checking) "Checking payment…" else "I've paid — Check payment",
+                enabled = !checking,
+                onClick = onRecheck,
                 modifier = Modifier.fillMaxWidth(),
             )
             PzSecondaryButton(

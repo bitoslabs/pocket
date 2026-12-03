@@ -1410,6 +1410,7 @@ struct DesktopApp {
     ai_balance: Option<String>,
     ai_packs: Vec<serde_json::Value>,
     ai_show_topup: bool,
+    ai_topup_order_id: Option<String>,
     ai_invoice: Option<String>,
     ai_topup_status: Option<String>,
     ai_topup_pack: Option<(String, String, String)>,
@@ -1510,6 +1511,7 @@ impl DesktopApp {
             ai_balance: None,
             ai_packs: Vec::new(),
             ai_show_topup: false,
+            ai_topup_order_id: None,
             ai_invoice: None,
             ai_topup_status: None,
             ai_topup_pack: None,
@@ -5709,6 +5711,7 @@ impl DesktopApp {
         };
         self.cancel_ai_topup_polling();
         self.ai_show_topup = true;
+        self.ai_topup_order_id = None;
         self.ai_invoice = None;
         self.ai_topup_status = None;
         self.ai_topup_pack = None;
@@ -5730,6 +5733,7 @@ impl DesktopApp {
         self.cancel_ai_topup_polling();
         match self.ai_client.create_topup(&access, &pack_id) {
             Ok((order, invoice)) => {
+                self.ai_topup_order_id = Some(order.clone());
                 self.ai_topup_pack = Some(pack_meta);
                 self.ai_invoice = Some(invoice);
                 self.ai_invoice_copied_until = None;
@@ -5763,6 +5767,43 @@ impl DesktopApp {
         }
     }
 
+    fn recheck_ai_topup(&mut self) {
+        let Some(order_id) = self.ai_topup_order_id.clone() else {
+            return;
+        };
+        let Some(access) = self.ai_access() else {
+            return;
+        };
+        match self.ai_client.order_status(&access, &order_id) {
+            Ok(status) => match status.as_str() {
+                "paid" => {
+                    self.cancel_ai_topup_polling();
+                    self.ai_topup_status = Some("Paid — credits added".to_string());
+                    if let Ok(balance) = self.ai_client.balance(&access) {
+                        self.ai_balance = Some(balance);
+                    }
+                }
+                "expired" => {
+                    self.cancel_ai_topup_polling();
+                    self.ai_topup_status = Some("Invoice expired".to_string());
+                }
+                "failed" => {
+                    self.cancel_ai_topup_polling();
+                    self.ai_topup_status = Some("Payment failed".to_string());
+                }
+                _ => {
+                    self.ai_topup_status = Some("Waiting for payment…".to_string());
+                    if let Ok(balance) = self.ai_client.balance(&access) {
+                        self.ai_balance = Some(balance);
+                    }
+                }
+            },
+            Err(error) => {
+                self.ai_topup_status = Some(error);
+            }
+        }
+    }
+
     fn ai_topup_window(&mut self, ctx: &egui::Context) {
         if !self.ai_show_topup {
             return;
@@ -5770,6 +5811,7 @@ impl DesktopApp {
         let packs = self.ai_packs.clone();
         let mut buy: Option<(String, (String, String, String))> = None;
         let mut retry_packs = false;
+        let mut recheck_now = false;
         let mut back_to_packs = false;
         let mut close = false;
         let mut copied_now = false;
@@ -5900,11 +5942,14 @@ impl DesktopApp {
                                 close = true;
                             }
                         } else {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 if ui.button("Open Lightning wallet").clicked() {
                                     ctx.open_url(egui::OpenUrl::new_tab(format!(
                                         "lightning:{invoice}"
                                     )));
+                                }
+                                if ui.button("Check payment").clicked() {
+                                    recheck_now = true;
                                 }
                                 if ui.button("Choose another pack").clicked() {
                                     back_to_packs = true;
@@ -6009,8 +6054,12 @@ impl DesktopApp {
         if let Some((id, meta)) = buy {
             self.start_ai_topup(id, meta);
         }
+        if recheck_now {
+            self.recheck_ai_topup();
+        }
         if back_to_packs {
             self.cancel_ai_topup_polling();
+            self.ai_topup_order_id = None;
             self.ai_invoice = None;
             self.ai_topup_pack = None;
             self.ai_topup_status = None;

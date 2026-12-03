@@ -710,9 +710,10 @@ fn parse_hex_color(hex: &str) -> Color32 {
     parse_hex(hex)
 }
 
-const SPLASH_DURATION: Duration = Duration::from_millis(1_200);
-const BRAND_TAGLINE: &str = "Powered by BitOS and Nostr · Bitcoin Lightning";
+const SPLASH_DURATION: Duration = Duration::from_millis(1_600);
 const BRAND_ICON_RGBA: &[u8] = include_bytes!("../assets/pz_icon_256.rgba");
+const SPLASH_BODY_RGBA: &[u8] = include_bytes!("../assets/pz_splash_body_256.rgba");
+const SPLASH_FRAME_RGBA: &[u8] = include_bytes!("../assets/pz_splash_frame_256.rgba");
 const BRAND_ICON_SIZE: usize = 256;
 
 // ---------------------------------------------------------------------------
@@ -1403,7 +1404,8 @@ struct DesktopApp {
     id_seq: u64,
     splash_started: Instant,
     show_splash: bool,
-    brand_texture: Option<egui::TextureHandle>,
+    splash_body_texture: Option<egui::TextureHandle>,
+    splash_frame_texture: Option<egui::TextureHandle>,
 
     ai_client: AiClient,
     ai_messages: Vec<AiUiMessage>,
@@ -1508,7 +1510,8 @@ impl DesktopApp {
             id_seq: 0,
             splash_started: Instant::now(),
             show_splash: true,
-            brand_texture: None,
+            splash_body_texture: None,
+            splash_frame_texture: None,
             ai_client,
             ai_messages: Vec::new(),
             ai_history: Vec::new(),
@@ -2673,7 +2676,32 @@ impl DesktopApp {
 
     // -- UI: shell ---------------------------------------------------------
 
+    fn ensure_brand_textures(&mut self, ctx: &egui::Context) -> (egui::TextureId, egui::TextureId) {
+        let body_id = self
+            .splash_body_texture
+            .get_or_insert_with(|| {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [BRAND_ICON_SIZE, BRAND_ICON_SIZE],
+                    SPLASH_BODY_RGBA,
+                );
+                ctx.load_texture("pocketzap-splash-body", image, egui::TextureOptions::LINEAR)
+            })
+            .id();
+        let frame_id = self
+            .splash_frame_texture
+            .get_or_insert_with(|| {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [BRAND_ICON_SIZE, BRAND_ICON_SIZE],
+                    SPLASH_FRAME_RGBA,
+                );
+                ctx.load_texture("pocketzap-splash-frame", image, egui::TextureOptions::LINEAR)
+            })
+            .id();
+        (body_id, frame_id)
+    }
+
     fn top_bar(&mut self, ctx: &egui::Context) {
+        let (body_id, frame_id) = self.ensure_brand_textures(ctx);
         egui::TopBottomPanel::top("pocketzap_top")
             .frame(
                 egui::Frame::NONE
@@ -2684,15 +2712,14 @@ impl DesktopApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(rect, egui::CornerRadius::same(8), pz().accent);
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "PZ",
-                        egui::FontId::proportional(11.0),
-                        Color32::WHITE,
+                        ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                    ui.put(
+                        rect,
+                        egui::Image::new((body_id, egui::vec2(32.0, 32.0))).tint(pz().accent),
+                    );
+                    ui.put(
+                        rect,
+                        egui::Image::new((frame_id, egui::vec2(32.0, 32.0))).tint(pz().text),
                     );
                     ui.add_space(4.0);
                     ui.label(
@@ -7037,48 +7064,141 @@ impl DesktopApp {
     }
 
     fn splash_screen(&mut self, ctx: &egui::Context) {
-        let texture = self.brand_texture.get_or_insert_with(|| {
+        let body_tex = self.splash_body_texture.get_or_insert_with(|| {
             let image = egui::ColorImage::from_rgba_unmultiplied(
                 [BRAND_ICON_SIZE, BRAND_ICON_SIZE],
-                BRAND_ICON_RGBA,
+                SPLASH_BODY_RGBA,
             );
-            ctx.load_texture("pocketzap-brand", image, egui::TextureOptions::LINEAR)
+            ctx.load_texture("pocketzap-splash-body", image, egui::TextureOptions::LINEAR)
+        });
+        let frame_tex = self.splash_frame_texture.get_or_insert_with(|| {
+            let image = egui::ColorImage::from_rgba_unmultiplied(
+                [BRAND_ICON_SIZE, BRAND_ICON_SIZE],
+                SPLASH_FRAME_RGBA,
+            );
+            ctx.load_texture("pocketzap-splash-frame", image, egui::TextureOptions::LINEAR)
         });
 
+        let elapsed = self.splash_started.elapsed().as_secs_f32();
+        let t = (elapsed / 0.6).clamp(0.0, 1.0);
+        let scale = if t >= 1.0 {
+            1.0
+        } else {
+            1.0 - 0.6 * (-5.0 * t).exp() * (t * 8.0).cos()
+        };
+        let alpha = (elapsed / 0.5).clamp(0.0, 1.0);
+
+        let with_alpha = |r: u8, g: u8, b: u8, a: f32| -> Color32 {
+            Color32::from_rgba_unmultiplied(r, g, b, (a * 255.0).round() as u8)
+        };
+
+        let accent = pz().accent;
+        let splash_top = Color32::from_rgb(0x0B, 0x09, 0x12);
+        let splash_bottom = Color32::from_rgb(0x15, 0x10, 0x20);
+        let title_color = with_alpha(255, 255, 255, alpha);
+        let tertiary_color = with_alpha(0x9C, 0xA3, 0xAF, alpha);
+        let quaternary_color = with_alpha(0x6B, 0x72, 0x80, alpha);
+        let bolt_color = Color32::from_rgba_unmultiplied(
+            accent.r(),
+            accent.g(),
+            accent.b(),
+            (0.75 * alpha * 255.0).round() as u8,
+        );
+
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(pz().bg))
+            .frame(egui::Frame::NONE.fill(splash_top))
             .show(ctx, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space((ui.available_height() * 0.28).max(24.0));
-                    ui.add(
-                        egui::Image::new((texture.id(), egui::vec2(112.0, 112.0)))
-                            .corner_radius(24.0),
+                let rect = ui.max_rect();
+
+                // Vertical dark gradient background
+                let mut mesh = egui::Mesh::default();
+                mesh.colored_vertex(rect.left_top(), splash_top);
+                mesh.colored_vertex(rect.right_top(), splash_top);
+                mesh.colored_vertex(rect.right_bottom(), splash_bottom);
+                mesh.colored_vertex(rect.left_bottom(), splash_bottom);
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(0, 2, 3);
+                ui.painter().add(egui::Shape::mesh(mesh));
+
+                let center_x = rect.center().x;
+                let hero_center_y = rect.center().y - 28.0;
+                let logo_size = 116.0 * scale;
+                let logo_rect = egui::Rect::from_center_size(
+                    egui::pos2(center_x, hero_center_y),
+                    egui::vec2(logo_size, logo_size),
+                );
+
+                // Soft radial accent glow behind the pure vector bee
+                for (radius, glow_a) in [(64.0_f32, 0.05_f32), (46.0, 0.10), (30.0, 0.16)] {
+                    ui.painter().circle_filled(
+                        egui::pos2(center_x, hero_center_y),
+                        radius * scale,
+                        Color32::from_rgba_unmultiplied(
+                            accent.r(),
+                            accent.g(),
+                            accent.b(),
+                            (glow_a * 255.0).round() as u8,
+                        ),
                     );
-                    ui.add_space(22.0);
-                    ui.label(
-                        RichText::new("PocketZap")
-                            .size(30.0)
-                            .strong()
-                            .color(pz().text),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new("Sovereign ledger & private journal")
-                            .size(13.0)
-                            .color(pz().text2),
-                    );
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(BRAND_TAGLINE)
-                            .size(11.0)
-                            .color(pz().muted),
-                    );
-                    ui.add_space(22.0);
-                    ui.add(
-                        egui::Spinner::new()
-                            .size(20.0)
-                            .color(pz().accent),
-                    );
+                }
+
+                // Dynamic-accent body + lightning stinger layer, then crisp outline/wing layer
+                ui.put(
+                    logo_rect,
+                    egui::Image::new((body_tex.id(), egui::vec2(logo_size, logo_size)))
+                        .tint(accent),
+                );
+                ui.put(
+                    logo_rect,
+                    egui::Image::new((frame_tex.id(), egui::vec2(logo_size, logo_size))),
+                );
+
+                // Title & subtitle below logo
+                let text_top = hero_center_y + 48.0 + 24.0;
+                let text_rect = egui::Rect::from_min_size(
+                    egui::pos2(rect.left() + 24.0, text_top),
+                    egui::vec2((rect.width() - 48.0).max(0.0), 80.0),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new("PocketZap")
+                                .size(24.0)
+                                .strong()
+                                .color(title_color),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("Sovereign ledger & private journal")
+                                .size(13.0)
+                                .color(tertiary_color),
+                        );
+                    });
+                });
+
+                // Bottom footer: "from ⚡ BitOS · Nostr" + version
+                let footer_rect = egui::Rect::from_min_size(
+                    egui::pos2(rect.left() + 24.0, rect.bottom() - 78.0),
+                    egui::vec2((rect.width() - 48.0).max(0.0), 54.0),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(footer_rect), |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.horizontal(|ui| {
+                            let row_w = 148.0;
+                            let pad = ((ui.available_width() - row_w) * 0.5).max(0.0);
+                            ui.add_space(pad);
+                            ui.label(RichText::new("from").size(12.0).color(quaternary_color));
+                            ui.label(RichText::new("⚡").size(13.0).color(bolt_color));
+                            ui.label(
+                                RichText::new("BitOS · Nostr")
+                                    .size(13.0)
+                                    .strong()
+                                    .color(tertiary_color),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("v1.0.0").size(12.0).color(quaternary_color));
+                    });
                 });
             });
     }

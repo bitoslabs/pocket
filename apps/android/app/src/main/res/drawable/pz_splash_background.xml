@@ -2,11 +2,8 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/pz_splash_background" />
     <item
-        android:width="148dp"
-        android:height="148dp"
-        android:gravity="center">
-        <bitmap
-            android:gravity="fill"
-            android:src="@drawable/pz_splash_logo" />
-    </item>
+        android:width="120dp"
+        android:height="120dp"
+        android:drawable="@drawable/pz_splash_logo"
+        android:gravity="center" />
 </layer-list>

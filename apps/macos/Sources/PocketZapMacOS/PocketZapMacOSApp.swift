@@ -62,6 +62,7 @@ struct PocketZapMacOSApp: App {
                 if isBooting {
                     PocketZapSplashView()
                         .transition(.opacity)
+                        .zIndex(1)
                 }
             }
             .frame(minWidth: 960, minHeight: 640)
@@ -253,6 +254,9 @@ struct PocketZapMacOSApp: App {
     private func bootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
+        async let minSplash: Void = {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+        }()
         let outcome = await session.bootstrapAndUnlock()
         switch outcome {
         case .unlocked:
@@ -262,8 +266,8 @@ struct PocketZapMacOSApp: App {
         case .needsLogin:
             showLogin = true
         }
-        try? await Task.sleep(for: .milliseconds(550))
-        withAnimation(.easeOut(duration: 0.35)) {
+        await minSplash
+        withAnimation(.easeOut(duration: 0.3)) {
             isBooting = false
         }
     }

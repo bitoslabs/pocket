@@ -151,7 +151,7 @@ public struct DashboardView: View {
             systemImage: "bolt.fill",
             title: greeting,
             subtitle: syncSubtitle,
-            useGradientIcon: true
+            useBrandMark: true
         ) {
             alertsButton
             PocketZapHeaderIconButton(

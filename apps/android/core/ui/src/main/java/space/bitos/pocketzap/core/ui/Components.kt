@@ -321,6 +321,7 @@ fun PzPageHeader(
     subtitle: String? = null,
     subtitleContent: (@Composable () -> Unit)? = null,
     useGradientIcon: Boolean = false,
+    leadingContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val shape = RoundedCornerShape(20.dp)
@@ -333,25 +334,29 @@ fun PzPageHeader(
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .then(
-                    if (useGradientIcon) {
-                        Modifier.background(PzGradients.accent)
-                    } else {
-                        Modifier.background(PzColors.accent.copy(alpha = 0.14f))
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (useGradientIcon) Color.White else PzColors.accent,
-                modifier = Modifier.size(18.dp),
-            )
+        if (leadingContent != null) {
+            leadingContent()
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .then(
+                        if (useGradientIcon) {
+                            Modifier.background(PzGradients.accent)
+                        } else {
+                            Modifier.background(PzColors.accent.copy(alpha = 0.14f))
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (useGradientIcon) Color.White else PzColors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(
@@ -638,66 +643,6 @@ fun PzLoading(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         CircularProgressIndicator(modifier = Modifier.size(28.dp), color = PzColors.accent)
-    }
-}
-
-@Composable
-fun PzSplashScreen(
-    modifier: Modifier = Modifier,
-    message: String? = null,
-    tagline: String = "Powered by BitOS and Nostr · Bitcoin Lightning",
-) {
-    Box(
-        modifier = modifier.fillMaxSize().background(PzColors.bg),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = PocketZapSpacing.xl.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.pz_splash_logo),
-                contentDescription = "PocketZap",
-                modifier = Modifier.size(112.dp),
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
-            ) {
-                Text(
-                    "PocketZap",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = PzColors.text,
-                )
-                Text(
-                    "Sovereign ledger & private journal",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PzColors.text2,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    tagline,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            LinearProgressIndicator(
-                modifier = Modifier.width(132.dp),
-                color = PzColors.accent,
-                trackColor = PzColors.surface3,
-            )
-            if (message != null) {
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PzColors.muted,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
     }
 }
 

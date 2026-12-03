@@ -52,6 +52,7 @@ public struct PocketZapPageHeader<Actions: View>: View {
     private let title: String
     private let subtitle: String?
     private let useGradientIcon: Bool
+    private let useBrandMark: Bool
     private let actions: Actions
 
     public init(
@@ -59,30 +60,41 @@ public struct PocketZapPageHeader<Actions: View>: View {
         title: String,
         subtitle: String? = nil,
         useGradientIcon: Bool = false,
+        useBrandMark: Bool = false,
         @ViewBuilder actions: () -> Actions
     ) {
         self.systemImage = systemImage
         self.title = title
         self.subtitle = subtitle
         self.useGradientIcon = useGradientIcon
+        self.useBrandMark = useBrandMark
         self.actions = actions()
     }
 
     public var body: some View {
         HStack(spacing: PocketZapSpacing.sm) {
-            Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(useGradientIcon ? Color.white : PocketZapColors.accent)
-                .frame(width: 34, height: 34)
-                .background {
-                    if useGradientIcon {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(PocketZapTheme.accentGradient)
-                    } else {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(PocketZapColors.accent.opacity(0.14))
+            if useBrandMark {
+                PocketZapBrandMark(
+                    accent: PocketZapColors.accent,
+                    outlineColor: PocketZapColors.text,
+                    wingColor: PocketZapColors.surface2
+                )
+                .frame(width: 36, height: 34)
+            } else {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(useGradientIcon ? Color.white : PocketZapColors.accent)
+                    .frame(width: 34, height: 34)
+                    .background {
+                        if useGradientIcon {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(PocketZapTheme.accentGradient)
+                        } else {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(PocketZapColors.accent.opacity(0.14))
+                        }
                     }
-                }
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

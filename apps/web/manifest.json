@@ -1,7 +1,7 @@
 {
   "name": "PocketZap",
   "short_name": "PocketZap",
-  "description": "Private Journal & Sats by bitOS",
+  "description": "Sovereign ledger - private journal & Sats by bitOS",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0B0912",

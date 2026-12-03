@@ -81,6 +81,7 @@ public struct PocketZapRootView: View {
             if isBooting {
                 PocketZapSplashView()
                     .transition(.opacity)
+                    .zIndex(1)
             }
         }
         .preferredColorScheme(theme.colorScheme)
@@ -128,9 +129,12 @@ public struct PocketZapRootView: View {
     }
 
     private func start() async {
+        async let minSplash: Void = {
+            try? await Task.sleep(nanoseconds: 1_600_000_000)
+        }()
         await runUnlockFlow()
-        try? await Task.sleep(for: .milliseconds(550))
-        withAnimation(.easeOut(duration: 0.35)) {
+        await minSplash
+        withAnimation(.easeOut(duration: 0.3)) {
             isBooting = false
         }
     }

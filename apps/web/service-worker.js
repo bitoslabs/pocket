@@ -12,7 +12,6 @@ const STATIC_ASSETS = [
     'manifest.json',
     'assets/icons/logo.svg',
     'assets/icons/logo-icon.svg',
-    'assets/icons/logo-motion.svg',
     'assets/icons/icon-192.png',
     'assets/icons/icon-512.png',
     'assets/fonts/rainyhearts.ttf',

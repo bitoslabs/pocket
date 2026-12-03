@@ -97,6 +97,7 @@ import space.bitos.pocketzap.core.rustbridge.SyncStatus
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
+import space.bitos.pocketzap.core.ui.PzBrandMark
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
@@ -353,7 +354,14 @@ private fun DashboardHeader(
     PzPageHeader(
         icon = Icons.Filled.Bolt,
         title = greetingLine,
-        useGradientIcon = true,
+        leadingContent = {
+            PzBrandMark(
+                modifier = Modifier.size(38.dp, 36.dp),
+                accent = PzColors.accent,
+                outlineColor = PzColors.text,
+                wingColor = PzColors.surface2,
+            )
+        },
         subtitleContent = {
             Text(
                 text = statusLine,

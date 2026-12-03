@@ -1275,6 +1275,12 @@ struct TransactionEditorView: View {
                             editorUnitToggle
                         }
                     }
+                    .onChange(of: amountText) { _, newValue in
+                        let formatted = formatGroupedNumericInput(newValue)
+                        if formatted != newValue {
+                            amountText = formatted
+                        }
+                    }
                     if let preview = liveConversionPreview {
                         Text(preview.text)
                             .font(.caption.weight(.medium).monospaced())
@@ -1302,10 +1308,21 @@ struct TransactionEditorView: View {
                             Text("\(account.name) · \(account.currency)").tag(account.id)
                         }
                     }
-                    Picker("Category", selection: $categoryId) {
-                        Text("Uncategorized").tag("")
-                        ForEach(categoryOptions) { category in
-                            Text("\(category.icon) \(category.name)").tag(category.id)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Category")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.muted)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                categoryChip(id: "", label: "None")
+                                ForEach(categoryOptions) { category in
+                                    let chipLabel = category.icon.isEmpty
+                                        ? category.name
+                                        : "\(category.icon) \(category.name)"
+                                    categoryChip(id: category.id, label: chipLabel)
+                                }
+                            }
+                            .padding(.vertical, 2)
                         }
                     }
                 }
@@ -1551,8 +1568,58 @@ struct TransactionEditorView: View {
         return nil
     }
 
+    private func categoryChip(id: String, label: String) -> some View {
+        let selected = categoryId == id
+        return Button {
+            categoryId = id
+        } label: {
+            Text(label)
+                .font(.caption.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.white : PocketZapColors.text2)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                    selected ? PocketZapColors.accent : PocketZapColors.surface2,
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule().strokeBorder(
+                        selected ? PocketZapColors.accent : PocketZapColors.borderSoft,
+                        lineWidth: 1
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func formatGroupedNumericInput(_ raw: String) -> String {
+        let stripped = raw.replacingOccurrences(of: ",", with: "")
+        var cleaned = ""
+        var seenDot = false
+        for ch in stripped {
+            if ch.isNumber {
+                cleaned.append(ch)
+            } else if ch == "." && !seenDot {
+                seenDot = true
+                cleaned.append(ch)
+            }
+        }
+        guard !cleaned.isEmpty else { return "" }
+        let parts = cleaned.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let intPart = String(parts[0])
+        let fracPart = parts.count > 1 ? "." + String(parts[1]) : ""
+        var grouped = ""
+        for (idx, ch) in intPart.enumerated() {
+            if idx > 0 && (intPart.count - idx) % 3 == 0 {
+                grouped.append(",")
+            }
+            grouped.append(ch)
+        }
+        return grouped + fracPart
+    }
+
     private var parsedAmount: Double? {
-        Double(amountText.replacingOccurrences(of: ",", with: "."))
+        Double(amountText.replacingOccurrences(of: ",", with: ""))
     }
 
     private var parsedQuantity: Double? {

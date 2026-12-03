@@ -81,8 +81,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1243,6 +1247,56 @@ private fun formatEditorInput(value: Double, code: String): String {
     return String.format(Locale.US, "%.${decimals}f", value)
 }
 
+/** Formats raw numeric input like "1000000.5" as "1,000,000.5" with exact cursor mapping. */
+private object ThousandsVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.isEmpty()) {
+            return TransformedText(text, OffsetMapping.Identity)
+        }
+        val dotIndex = raw.indexOf('.')
+        val intPart = if (dotIndex >= 0) raw.substring(0, dotIndex) else raw
+        val fracPart = if (dotIndex >= 0) raw.substring(dotIndex) else ""
+
+        val formattedInt = buildString {
+            for (i in intPart.indices) {
+                if (i > 0 && (intPart.length - i) % 3 == 0 && intPart[i].isDigit() && intPart[i - 1].isDigit()) {
+                    append(',')
+                }
+                append(intPart[i])
+            }
+        }
+        val out = formattedInt + fracPart
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val clamped = offset.coerceIn(0, raw.length)
+                if (clamped <= intPart.length) {
+                    var commas = 0
+                    for (i in 0 until clamped) {
+                        if (i > 0 && (intPart.length - i) % 3 == 0 && intPart[i].isDigit() && intPart[i - 1].isDigit()) {
+                            commas++
+                        }
+                    }
+                    return clamped + commas
+                }
+                val totalCommas = formattedInt.length - intPart.length
+                return clamped + totalCommas
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val clamped = offset.coerceIn(0, out.length)
+                var commasBefore = 0
+                for (i in 0 until clamped) {
+                    if (out[i] == ',') commasBefore++
+                }
+                return (clamped - commasBefore).coerceIn(0, raw.length)
+            }
+        }
+        return TransformedText(AnnotatedString(out), offsetMapping)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TransactionEditorSheet(
@@ -1472,6 +1526,7 @@ private fun TransactionEditorSheet(
                         ),
                         cursorBrush = SolidColor(PzColors.accent),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = ThousandsVisualTransformation,
                         decorationBox = { inner ->
                             Box {
                                 if (amount.isEmpty()) {
@@ -1608,22 +1663,95 @@ private fun TransactionEditorSheet(
                         color = PzColors.expense,
                     )
                 }
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        Icons.Filled.CalendarToday,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(DateFormat.format("MMM d, yyyy", dateMillis).toString())
+                }
             } else {
-                PzDropdown(
-                    label = "Account",
-                    options = accountOptions,
-                    selectedId = accountId,
-                    onSelect = { accountId = it },
-                )
+                // Compact side-by-side Account + Date row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        PzDropdown(
+                            label = "Account",
+                            options = accountOptions,
+                            selectedId = accountId,
+                            onSelect = { accountId = it },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(PzColors.surface2.copy(alpha = 0.7f))
+                            .border(1.dp, PzColors.border, RoundedCornerShape(14.dp))
+                            .clickable { showDatePicker = true }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.CalendarToday,
+                            contentDescription = "Pick date",
+                            tint = PzColors.accent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = DateFormat.format("MMM d", dateMillis).toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
 
             if (type == TxTypes.INCOME || type == TxTypes.EXPENSE) {
-                PzDropdown(
-                    label = "Category",
-                    options = categoryOptions,
-                    selectedId = categoryId,
-                    onSelect = { categoryId = it },
-                )
+                val relevantCategories = remember(categories, type) {
+                    categories.filter { cat ->
+                        cat.type.equals("both", ignoreCase = true) ||
+                            cat.type.equals(type, ignoreCase = true)
+                    }.ifEmpty { categories }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "CATEGORY",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = PzColors.muted,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PzFilterChip(
+                            selected = categoryId.isBlank(),
+                            label = "None",
+                            onClick = { categoryId = "" },
+                        )
+                        relevantCategories.forEach { cat ->
+                            val chipLabel = if (cat.icon.isNotBlank()) "${cat.icon} ${cat.name}" else cat.name
+                            PzFilterChip(
+                                selected = categoryId == cat.id,
+                                label = chipLabel,
+                                onClick = { categoryId = cat.id },
+                            )
+                        }
+                    }
+                }
             }
             if (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN) {
                 PzDropdown(
@@ -1646,19 +1774,6 @@ private fun TransactionEditorSheet(
                     selectedId = direction,
                     onSelect = { direction = it },
                 )
-            }
-
-            OutlinedButton(
-                onClick = { showDatePicker = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    Icons.Filled.CalendarToday,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(DateFormat.format("MMM d, yyyy", dateMillis).toString())
             }
 
             PzField(

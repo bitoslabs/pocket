@@ -51,7 +51,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -417,7 +417,7 @@ fun AssistantScreen(
                                     ),
                             ) {
                                 Icon(
-                                    Icons.Filled.Send,
+                                    Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "Send",
                                     tint = if (canSend) Color.White else PzColors.muted,
                                     modifier = Modifier.size(17.dp),
@@ -606,13 +606,16 @@ private fun MessageRow(
             }
         }
         AssistantMessage.Role.ASSISTANT -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            Box(
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            var copied by remember(message.id) { mutableStateOf(false) }
+            Column(
                 modifier = Modifier
                     .widthIn(max = 320.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(PzColors.surface)
                     .border(1.dp, PzColors.borderSoft, RoundedCornerShape(16.dp))
                     .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (message.text.isEmpty() && message.streaming) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -624,6 +627,26 @@ private fun MessageRow(
                         markdown = message.text,
                         streaming = message.streaming,
                     )
+                    if (!message.streaming && message.text.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            Text(
+                                text = if (copied) "Copied ✓" else "Copy",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = if (copied) PzColors.income else PzColors.muted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(message.text))
+                                        copied = true
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -227,7 +227,28 @@ public struct AIAssistantView: View {
                                 .foregroundStyle(PocketZapColors.muted)
                         }
                     } else {
-                        AIMarkdownView(markdown: item.text, isStreaming: item.isStreaming)
+                        VStack(alignment: .leading, spacing: 8) {
+                            AIMarkdownView(markdown: item.text, isStreaming: item.isStreaming)
+                            if !item.isStreaming && !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                HStack {
+                                    Spacer()
+                                    Button {
+                                        #if os(iOS)
+                                        UIPasteboard.general.string = item.text
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        #elseif os(macOS)
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(item.text, forType: .string)
+                                        #endif
+                                    } label: {
+                                        Label("Copy", systemImage: "doc.on.doc")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(PocketZapColors.muted)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
                     }
                 }
                 Spacer(minLength: 40)
@@ -287,7 +308,12 @@ public struct AIAssistantView: View {
             } else {
                 HStack(spacing: 8) {
                     Button("Save as expense") {
-                        Task { await assistant.saveProposal(item) }
+                        Task {
+                            await assistant.saveProposal(item)
+                            #if os(iOS)
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            #endif
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     Button("Discard") {

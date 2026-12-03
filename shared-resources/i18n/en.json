@@ -619,5 +619,36 @@
     "creditsAmount": "{n} credits",
     "packsFailed": "Could not load credit packs",
     "zeroRetentionNote": "Zero-retention by default: only tool aggregates are sent, never raw journal text or private keys."
+  },
+  "onboarding": {
+    "title": "Set up your ledger",
+    "subtitle": "Pick the currencies you spend and stack. PocketZap will auto-create your Sats and fiat accounts.",
+    "quickStart": "Quick start",
+    "currencies": "Currencies",
+    "skip": "Skip",
+    "continueCount": "Continue ({n})",
+    "personalizeTitle": "Personalize your accounts",
+    "personalizeSub": "Choose your default account for + Add. Opening balances are optional — leave blank to start at 0.",
+    "fiatDisplayNote": "Home fiat display currency will be set to {currency} automatically.",
+    "setDefault": "Set default",
+    "createLedger": "Create ledger",
+    "creating": "Creating…",
+    "readyTitle": "Your ledger is ready!",
+    "readySub": "Your accounts are saved locally and ready for instant tracking.",
+    "createdAccounts": "Created accounts",
+    "startUsing": "Start using PocketZap",
+    "backToSignIn": "Back to sign in (nsec / other options)"
+  },
+  "privacy": {
+    "hideBalances": "Hide balances",
+    "showBalances": "Show balances",
+    "hidden": "Hidden",
+    "private": "Private",
+    "safeToSpend": "Safe to spend: {amount}/day",
+    "daysLeft": "{n}d left",
+    "duplicate": "Duplicate",
+    "writeTodayTitle": "Write today's note",
+    "writeTodaySub": "No entry logged today yet · encrypted with your Nostr key",
+    "quickAdd": "Quick add"
   }
 }

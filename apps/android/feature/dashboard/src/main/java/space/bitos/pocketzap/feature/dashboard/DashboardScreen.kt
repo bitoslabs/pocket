@@ -40,10 +40,10 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -927,7 +927,7 @@ private fun PeriodTotalsCard(totals: PeriodTotals, hideBalances: Boolean = false
                 title = "Invested",
                 value = if (hideBalances) "••••" else formatAmount(totals.invested),
                 tint = PzColors.zap,
-                icon = Icons.Filled.ShowChart,
+                icon = Icons.AutoMirrored.Filled.ShowChart,
                 modifier = Modifier.weight(1f),
             )
             PzStatTile(
@@ -1383,7 +1383,7 @@ private fun AssetRow(
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PzIconChip(icon = Icons.Filled.TrendingUp, tint = PzColors.zap, size = 34)
+        PzIconChip(icon = Icons.AutoMirrored.Filled.TrendingUp, tint = PzColors.zap, size = 34)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = nameFor(assetId),

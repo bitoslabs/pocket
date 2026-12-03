@@ -30,7 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,7 +78,7 @@ private val destinations = listOf(
     Destination("dashboard", "Home", Icons.Filled.Dashboard),
     Destination("ledger", "Ledger", Icons.Filled.AccountBalanceWallet),
     Destination("budgets", "Goals", Icons.Filled.Savings),
-    Destination("journal", "Journal", Icons.Filled.MenuBook),
+    Destination("journal", "Journal", Icons.AutoMirrored.Filled.MenuBook),
 )
 
 @Composable

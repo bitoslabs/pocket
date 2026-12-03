@@ -68,7 +68,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFormat
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
@@ -229,7 +229,7 @@ private enum class SettingsPage(
     ),
     Assets(
         "assets", "Assets", "Investment holdings and cost basis",
-        Icons.Filled.TrendingUp, 0xFF5856D6L, 0xFF5E5CE6L,
+        Icons.AutoMirrored.Filled.TrendingUp, 0xFF5856D6L, 0xFF5E5CE6L,
     ),
     Backup(
         "backup", "Encrypted backup", "Export and restore your data",
@@ -3261,7 +3261,7 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
 
         if (state.assets.isEmpty()) {
             PzEmpty(
-                icon = Icons.Filled.TrendingUp,
+                icon = Icons.AutoMirrored.Filled.TrendingUp,
                 title = "No assets yet",
                 subtitle = "Add an asset before recording an investment or return.",
                 actionLabel = "Add first asset",
@@ -3322,7 +3322,7 @@ private fun AssetsSection(state: SettingsUiState, viewModel: SettingsViewModel) 
                     horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                 ) {
                     PzIconChip(
-                        icon = Icons.Filled.TrendingUp,
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
                         tint = PzColors.zap,
                         size = 38,
                     )

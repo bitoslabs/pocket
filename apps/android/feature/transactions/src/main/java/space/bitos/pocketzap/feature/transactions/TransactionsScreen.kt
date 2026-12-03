@@ -2,6 +2,7 @@ package space.bitos.pocketzap.feature.transactions
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -76,12 +78,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.text.format.DateFormat
 import java.text.SimpleDateFormat
@@ -97,6 +101,7 @@ import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.LedgerAccount
+import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
@@ -435,6 +440,7 @@ fun TransactionsScreen(
                             displayUnit = displayUnit,
                             fiatRate = fiatRate,
                             priceCurrency = state.priceCurrency,
+                            prices = state.prices,
                         )
                         TransactionListItem(
                             tx = tx,
@@ -463,6 +469,7 @@ fun TransactionsScreen(
             categories = state.categories,
             fiatRate = viewModel.fiatRate(),
             priceCurrency = state.priceCurrency,
+            prices = state.prices,
             onDismiss = {
                 showEditor = false
                 editing = null
@@ -1063,10 +1070,12 @@ private fun TransactionListItem(
                     maxLines = 1,
                 )
                 if (secondaryAmount != null) {
+                    val isSatsSecondary = secondaryAmount.contains("sats", ignoreCase = true)
                     Text(
                         secondaryAmount,
                         style = MaterialTheme.typography.labelSmall,
-                        color = PzColors.muted,
+                        fontWeight = if (isSatsSecondary) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isSatsSecondary) PzColors.zap else PzColors.muted,
                         maxLines = 1,
                     )
                 }
@@ -1159,26 +1168,42 @@ private fun fiatText(sats: Double, rate: Double, currency: String): String? {
     return "${formatAmount(value, currency)} ${currency.uppercase()}"
 }
 
+private fun rateForCurrency(
+    currency: String,
+    prices: List<PriceQuote>,
+    fallbackCurrency: String,
+    fallbackRate: Double,
+): Double {
+    val direct = prices.firstOrNull {
+        it.currency.equals(currency, ignoreCase = true) && it.btcRate > 0
+    }?.btcRate
+    if (direct != null && direct > 0) return direct
+    return if (currency.equals(fallbackCurrency, ignoreCase = true)) fallbackRate else 0.0
+}
+
 private fun amountDisplay(
     tx: Transaction,
     displayUnit: String,
     fiatRate: Double,
     priceCurrency: String,
+    prices: List<PriceQuote> = emptyList(),
 ): Pair<String, String?> {
     val sign = signFor(tx)
     val unit = tx.unit.uppercase()
     val amount = kotlin.math.abs(tx.amount)
     val isSatsUnit = unit.isBlank() || unit == "SATS"
     val satsSnapshot = tx.satsAmount
+    val unitRate = rateForCurrency(unit, prices, priceCurrency, fiatRate)
     val sats = when {
         isSatsUnit -> amount
         satsSnapshot != null && satsSnapshot > 0 -> satsSnapshot.toDouble()
         unit == "BTC" -> amount * 100_000_000.0
-        unit == priceCurrency.uppercase() -> fiatToSats(amount, fiatRate)
+        unitRate > 0 -> fiatToSats(amount, unitRate)
         else -> null
     }
-    val satsText = sats?.let { "${formatAmount(it, "SATS")} SATS" }
-    val ownText = if (isSatsUnit) satsText else "${formatAmount(amount, unit)} $unit"
+    val satsText = sats?.let { "⚡ ${formatAmount(it, "SATS")} sats" }
+    val primarySatsText = sats?.let { "${formatAmount(it, "SATS")} sats" }
+    val ownText = if (isSatsUnit) primarySatsText else "${formatAmount(amount, unit)} $unit"
     val fiat = sats?.let { fiatText(it, fiatRate, priceCurrency) }
 
     if (displayUnit == "fiat") {
@@ -1190,8 +1215,8 @@ private fun amountDisplay(
         }
     }
 
-    return if (satsText != null) {
-        "${sign}$satsText" to if (isSatsUnit) fiat else ownText
+    return if (primarySatsText != null) {
+        "${sign}$primarySatsText" to if (isSatsUnit) fiat?.let { "≈ $it" } else ownText
     } else {
         "${sign}${ownText ?: ""}" to null
     }
@@ -1227,6 +1252,7 @@ private fun TransactionEditorSheet(
     categories: List<Category>,
     fiatRate: Double,
     priceCurrency: String,
+    prices: List<PriceQuote> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (Transaction) -> Unit,
 ) {
@@ -1280,28 +1306,38 @@ private fun TransactionEditorSheet(
         it.id == if (type == TxTypes.TRANSFER) fromAccountId else accountId
     }
     val currency = selectedAccount?.currency ?: initial?.unit ?: "SATS"
-    val fiatCode = if (currency.equals("SATS", ignoreCase = true)) {
+    val fiatCode = if (currency.equals("SATS", ignoreCase = true) || currency.equals("BTC", ignoreCase = true)) {
         priceCurrency.uppercase()
     } else {
         currency.uppercase()
     }
-    val canToggleInput = (type == TxTypes.INCOME || type == TxTypes.EXPENSE) &&
-        (currency.equals("SATS", ignoreCase = true) ||
-            currency.equals(priceCurrency, ignoreCase = true)) &&
-        fiatRate > 0
+    val effectiveFiatRate = rateForCurrency(fiatCode, prices, priceCurrency, fiatRate)
+    val canToggleInput = (type == TxTypes.INCOME || type == TxTypes.EXPENSE) && effectiveFiatRate > 0
     var inputInFiat by remember(initial?.id, currency) {
         mutableStateOf(!currency.equals("SATS", ignoreCase = true))
     }
     val storageAmount = if (canToggleInput) {
         when {
             inputInFiat && currency.equals("SATS", ignoreCase = true) ->
-                (parsedAmount / fiatRate * 100_000_000.0).roundToLong().toDouble()
+                (parsedAmount / effectiveFiatRate * 100_000_000.0).roundToLong().toDouble()
             !inputInFiat && currency.equals(fiatCode, ignoreCase = true) ->
-                parsedAmount / 100_000_000.0 * fiatRate
+                parsedAmount / 100_000_000.0 * effectiveFiatRate
             else -> parsedAmount
         }
     } else {
         parsedAmount
+    }
+    val computedSats: Long? = when {
+        parsedAmount <= 0.0 -> null
+        !inputInFiat -> parsedAmount.roundToLong()
+        effectiveFiatRate > 0 -> (parsedAmount / effectiveFiatRate * 100_000_000.0).roundToLong()
+        else -> null
+    }
+    val computedFiat: Double? = when {
+        parsedAmount <= 0.0 -> null
+        inputInFiat -> parsedAmount
+        effectiveFiatRate > 0 -> parsedAmount / 100_000_000.0 * effectiveFiatRate
+        else -> null
     }
 
     fun save() {
@@ -1314,6 +1350,9 @@ private fun TransactionEditorSheet(
                 type = type,
                 amount = storageAmount,
                 unit = unit,
+                fiatAmount = computedFiat,
+                fiatCurrency = if (computedFiat != null) fiatCode else null,
+                satsAmount = computedSats,
                 description = description.takeIf { it.isNotBlank() },
                 category = categoryId.takeIf {
                     it.isNotBlank() && (type == TxTypes.INCOME || type == TxTypes.EXPENSE)
@@ -1395,50 +1434,151 @@ private fun TransactionEditorSheet(
                 }
             }
 
-            PzField(
-                value = amount,
-                onValueChange = { raw ->
-                    amount = raw.filter { it.isDigit() || it == '.' || it == '-' }
-                        .let { if (it.count { c -> c == '.' } <= 1) it else it.dropLast(1) }
-                },
-                label = "Amount",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-            if (canToggleInput) {
+            // Unified Dual-Unit Amount Input (inline sats | FIAT pill + live auto-conversion)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val inputShape = RoundedCornerShape(16.dp)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .clip(inputShape)
+                        .background(PzColors.surface2.copy(alpha = 0.7f))
+                        .border(
+                            1.25.dp,
+                            if (parsedAmount > 0) PzColors.accent.copy(alpha = 0.55f) else PzColors.border,
+                            inputShape,
+                        )
+                        .padding(start = 16.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        "Entered in ${if (inputInFiat) fiatCode else "SATS"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PzColors.muted,
-                    )
-                    UnitToggle(
-                        unit = if (inputInFiat) "fiat" else "sats",
-                        priceCurrency = fiatCode,
-                        onChange = { unit ->
-                            val value = parsedAmount
-                            if (unit == "fiat" && !inputInFiat && value > 0) {
-                                amount = formatEditorInput(
-                                    value / 100_000_000.0 * fiatRate,
-                                    fiatCode,
-                                )
-                                inputInFiat = true
-                            } else if (unit == "sats" && inputInFiat && value > 0) {
-                                amount = (value / fiatRate * 100_000_000.0).roundToLong().toString()
-                                inputInFiat = false
+                    BasicTextField(
+                        value = amount,
+                        onValueChange = { raw ->
+                            amount = raw.filter { it.isDigit() || it == '.' }
+                                .let { if (it.count { c -> c == '.' } <= 1) it else it.dropLast(1) }
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.text,
+                        ),
+                        cursorBrush = SolidColor(PzColors.accent),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        decorationBox = { inner ->
+                            Box {
+                                if (amount.isEmpty()) {
+                                    Text(
+                                        text = "0",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = PzColors.muted.copy(alpha = 0.6f),
+                                    )
+                                }
+                                inner()
                             }
                         },
                     )
+
+                    if (canToggleInput) {
+                        val toggleShape = RoundedCornerShape(999.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(toggleShape)
+                                .background(PzColors.surface)
+                                .border(1.dp, PzColors.borderSoft, toggleShape)
+                                .padding(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            val satsSelected = !inputInFiat
+                            Box(
+                                modifier = Modifier
+                                    .clip(toggleShape)
+                                    .background(if (satsSelected) PzColors.zap else Color.Transparent)
+                                    .clickable {
+                                        if (inputInFiat) {
+                                            if (parsedAmount > 0) {
+                                                amount = (parsedAmount / effectiveFiatRate * 100_000_000.0)
+                                                    .roundToLong()
+                                                    .toString()
+                                            }
+                                            inputInFiat = false
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "sats",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (satsSelected) Color.White else PzColors.muted,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(toggleShape)
+                                    .background(if (inputInFiat) PzColors.zap else Color.Transparent)
+                                    .clickable {
+                                        if (!inputInFiat) {
+                                            if (parsedAmount > 0) {
+                                                amount = formatEditorInput(
+                                                    parsedAmount / 100_000_000.0 * effectiveFiatRate,
+                                                    fiatCode,
+                                                )
+                                            }
+                                            inputInFiat = true
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = fiatCode,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (inputInFiat) Color.White else PzColors.muted,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = currency.uppercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = PzColors.muted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PzColors.surface)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
                 }
-            } else {
-                Text(
-                    "Entered in $currency",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
-                )
+
+                if (canToggleInput) {
+                    val conversionText = when {
+                        parsedAmount <= 0.0 -> "Tap sats or $fiatCode to auto-convert"
+                        computedSats != null && computedFiat != null ->
+                            "${formatAmount(computedSats.toDouble(), "SATS")} sats ~ ${formatAmount(computedFiat, fiatCode)} $fiatCode"
+                        else -> null
+                    }
+                    if (conversionText != null) {
+                        Text(
+                            text = conversionText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            ),
+                            fontWeight = FontWeight.Medium,
+                            color = if (parsedAmount > 0) PzColors.zap else PzColors.muted,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                        )
+                    }
+                }
             }
 
             if (type == TxTypes.TRANSFER) {

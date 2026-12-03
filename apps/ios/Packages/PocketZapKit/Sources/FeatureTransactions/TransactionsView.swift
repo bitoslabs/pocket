@@ -884,9 +884,10 @@ public struct TransactionsView: View {
         let isSatsUnit = unit.isEmpty || unit == "SATS"
         let sats = satsValue(for: transaction)
 
-        let satsText = sats.map { "\(PocketZapFormat.number($0, decimals: 0)) SATS" }
+        let satsText = sats.map { "⚡ \(PocketZapFormat.number($0, decimals: 0)) sats" }
+        let primarySatsText = sats.map { "\(PocketZapFormat.number($0, decimals: 0)) sats" }
         let ownText = isSatsUnit
-            ? satsText
+            ? primarySatsText
             : "\(PocketZapFormat.number(amount, decimals: decimals(for: unit))) \(unit)"
         let fiat = sats.flatMap { fiatText(sats: $0) }
 
@@ -895,7 +896,7 @@ public struct TransactionsView: View {
                 if let fiat {
                     return ("\(sign)\(fiat)", satsText)
                 }
-                return ("\(sign)\(satsText ?? ownText ?? "")", nil)
+                return ("\(sign)\(primarySatsText ?? ownText ?? "")", nil)
             }
             if let ownText {
                 return ("\(sign)\(ownText)", satsText)
@@ -906,8 +907,8 @@ public struct TransactionsView: View {
             return ("\(sign)\(PocketZapFormat.number(amount, decimals: 2)) \(unit)", nil)
         }
 
-        if let satsText {
-            return ("\(sign)\(satsText)", isSatsUnit ? fiat : ownText)
+        if let primarySatsText {
+            return ("\(sign)\(primarySatsText)", isSatsUnit ? fiat.map { "≈ \($0)" } : ownText)
         }
         return ("\(sign)\(ownText ?? PocketZapFormat.number(amount, decimals: 2))", nil)
     }
@@ -957,9 +958,10 @@ public struct TransactionsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if let secondary = amounts.secondary {
+                    let isSatsSecondary = secondary.localizedCaseInsensitiveContains("sats")
                     Text(secondary)
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(PocketZapColors.muted)
+                        .font(.system(size: 10, weight: isSatsSecondary ? .semibold : .medium).monospacedDigit())
+                        .foregroundStyle(isSatsSecondary ? PocketZapColors.zap : PocketZapColors.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -1248,15 +1250,25 @@ struct TransactionEditorView: View {
                         Text(option.title).tag(option)
                     }
                 }
-                HStack(spacing: PocketZapSpacing.sm) {
-                    #if os(iOS)
-                    TextField("Amount", text: $amountText)
-                        .keyboardType(.decimalPad)
-                    #else
-                    TextField("Amount", text: $amountText)
-                    #endif
-                    if canToggleEditorUnit {
-                        editorUnitToggle
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        #if os(iOS)
+                        TextField("0", text: $amountText)
+                            .font(.title2.weight(.bold).monospacedDigit())
+                            .keyboardType(.decimalPad)
+                        #else
+                        TextField("0", text: $amountText)
+                            .font(.title2.weight(.bold).monospacedDigit())
+                        #endif
+                        if canToggleEditorUnit {
+                            editorUnitToggle
+                        }
+                    }
+                    if let preview = liveConversionPreview {
+                        Text(preview.text)
+                            .font(.caption.weight(.medium).monospaced())
+                            .foregroundStyle(preview.hasValue ? PocketZapColors.zap : PocketZapColors.muted)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 if !canToggleEditorUnit {
@@ -1399,14 +1411,31 @@ struct TransactionEditorView: View {
         (type == .income || type == .expense) && editorQuote != nil
     }
 
+    private var liveConversionPreview: (text: String, hasValue: Bool)? {
+        guard canToggleEditorUnit, let quote = editorQuote else { return nil }
+        guard let value = parsedAmount, value > 0 else {
+            return ("Tap sats or \(quote.currency.uppercased()) to auto-convert", false)
+        }
+        let sats = currency.uppercased() == "SATS"
+            ? value
+            : (value / quote.btcRate) * 100_000_000
+        let fiat = currency.uppercased() == "SATS"
+            ? (value / 100_000_000) * quote.btcRate
+            : value
+        return (
+            "\(PocketZapFormat.number(sats, decimals: 0)) sats ~ \(formatEditorAmount(fiat, code: quote.currency)) \(quote.currency.uppercased())",
+            true
+        )
+    }
+
     private var editorUnitToggle: some View {
         HStack(spacing: 2) {
-            editorUnitButton("SATS", unit: "sats")
+            editorUnitButton("sats", unit: "sats")
             if let quote = editorQuote {
                 editorUnitButton(quote.currency.uppercased(), unit: "fiat")
             }
         }
-        .padding(2)
+        .padding(3)
         .background(PocketZapColors.surface2)
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
@@ -1417,15 +1446,16 @@ struct TransactionEditorView: View {
         let active = unit == "sats"
             ? currency.uppercased() == "SATS"
             : currency.uppercased() == fiatCode
+        let activeFill = PocketZapColors.zap
         return Button {
             setEditorUnit(unit)
         } label: {
             Text(label)
-                .font(.system(size: 10, weight: .bold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .font(.system(size: 11, weight: .bold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
                 .foregroundStyle(active ? Color.white : PocketZapColors.muted)
-                .background(active ? PocketZapColors.accent : Color.clear)
+                .background(active ? activeFill : Color.clear)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -1551,6 +1581,19 @@ struct TransactionEditorView: View {
         transaction.type = type.rawValue
         transaction.amount = amount
         transaction.unit = unit
+        if let rawValue = parsedAmount, rawValue > 0 {
+            if currency.uppercased() == "SATS" {
+                transaction.satsAmount = Int64(rawValue.rounded())
+                if let quote = editorQuote, quote.btcRate > 0 {
+                    transaction.fiatAmount = (rawValue / 100_000_000) * quote.btcRate
+                    transaction.fiatCurrency = quote.currency.uppercased()
+                }
+            } else if let quote = editorQuote, quote.btcRate > 0 {
+                transaction.fiatAmount = rawValue
+                transaction.fiatCurrency = quote.currency.uppercased()
+                transaction.satsAmount = Int64(((rawValue / quote.btcRate) * 100_000_000).rounded())
+            }
+        }
         transaction.description = descriptionText.isEmpty ? nil : descriptionText
         transaction.createdAt = Int64(date.timeIntervalSince1970 * 1000)
         transaction.updatedAt = zapNowMs()

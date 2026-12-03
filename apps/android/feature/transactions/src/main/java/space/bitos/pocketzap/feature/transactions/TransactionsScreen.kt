@@ -141,6 +141,7 @@ fun TransactionsScreen(
     var createType by remember { mutableStateOf(initialCreateType) }
     var pendingDelete by remember { mutableStateOf<Transaction?>(null) }
     var showSearch by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     val visible = viewModel.visibleTransactions()
     val snackbarHostState = remember { SnackbarHostState() }
     val filtersActive = state.filterType != null ||
@@ -210,8 +211,9 @@ fun TransactionsScreen(
                         )
                         PzHeaderIconButton(
                             icon = Icons.Filled.Tune,
-                            contentDescription = "Manage accounts",
-                            onClick = onManageAccounts,
+                            contentDescription = "Filter transactions",
+                            active = showFilters || state.filterType != null || state.filterCategory != null,
+                            onClick = { showFilters = !showFilters },
                         )
                         PzHeaderIconButton(
                             icon = Icons.Filled.AutoAwesome,
@@ -305,46 +307,48 @@ fun TransactionsScreen(
                 }
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        PzFilterChip(
-                            selected = state.filterType == null,
-                            label = "All",
-                            onClick = { viewModel.setFilterType(null) },
-                        )
-                        TxTypes.all.forEach { type ->
+            if (showFilters || state.filterType != null || state.filterCategory != null) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             PzFilterChip(
-                                selected = state.filterType == type,
-                                label = txTypeLabel(type),
-                                onClick = { viewModel.setFilterType(type) },
+                                selected = state.filterType == null,
+                                label = "All",
+                                onClick = { viewModel.setFilterType(null) },
+                            )
+                            TxTypes.all.forEach { type ->
+                                PzFilterChip(
+                                    selected = state.filterType == type,
+                                    label = txTypeLabel(type),
+                                    onClick = { viewModel.setFilterType(type) },
+                                )
+                            }
+                            if (filtersActive) {
+                                PzFilterChip(
+                                    selected = false,
+                                    label = "Clear",
+                                    onClick = {
+                                        viewModel.setQuery("")
+                                        viewModel.setFilterType(null)
+                                        viewModel.setFilterCategory(null)
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        if (state.categories.isNotEmpty()) {
+                            val categoryOptions = listOf("" to "All categories") +
+                                state.categories.map { it.id to it.name }
+                            PzDropdown(
+                                label = "Category filter",
+                                options = categoryOptions,
+                                selectedId = state.filterCategory ?: "",
+                                onSelect = { viewModel.setFilterCategory(it.ifBlank { null }) },
                             )
                         }
-                        if (filtersActive) {
-                            PzFilterChip(
-                                selected = false,
-                                label = "Clear",
-                                onClick = {
-                                    viewModel.setQuery("")
-                                    viewModel.setFilterType(null)
-                                    viewModel.setFilterCategory(null)
-                                },
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    if (state.categories.isNotEmpty()) {
-                        val categoryOptions = listOf("" to "All categories") +
-                            state.categories.map { it.id to it.name }
-                        PzDropdown(
-                            label = "Category filter",
-                            options = categoryOptions,
-                            selectedId = state.filterCategory ?: "",
-                            onSelect = { viewModel.setFilterCategory(it.ifBlank { null }) },
-                        )
                     }
                 }
             }

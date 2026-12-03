@@ -80,11 +80,17 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     var journalQuickAdd by remember { mutableStateOf(false) }
     var journalInitialMood by remember { mutableStateOf("") }
     var journalEditorOpen by remember { mutableStateOf(false) }
+    var settingsInitialPage by remember { mutableStateOf<String?>(null) }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
     val openAssistant: () -> Unit = {
         navController.navigate("assistant") { launchSingleTop = true }
     }
     val openProfile: () -> Unit = {
+        settingsInitialPage = null
+        navController.navigate("settings") { launchSingleTop = true }
+    }
+    val openAccounts: () -> Unit = {
+        settingsInitialPage = "accounts"
         navController.navigate("settings") { launchSingleTop = true }
     }
 
@@ -197,7 +203,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         quickAddType = null
                     },
                     onQuickAddConsumed = { ledgerQuickAdd = false },
-                    onManageAccounts = openProfile,
+                    onManageAccounts = openAccounts,
                     onOpenAssistant = openAssistant,
                     onOpenProfile = openProfile,
                 )
@@ -231,6 +237,8 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                     onLoggedOut = onLoggedOut,
                     onOpenAssistant = openAssistant,
                     onBack = { navController.popBackStack() },
+                    initialPage = settingsInitialPage,
+                    onInitialPageConsumed = { settingsInitialPage = null },
                 )
             }
         }

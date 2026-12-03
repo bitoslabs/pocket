@@ -243,6 +243,8 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    initialPage: String? = null,
+    onInitialPageConsumed: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -254,7 +256,13 @@ fun SettingsScreen(
     }
     val clipboard = LocalClipboardManager.current
     val gate = remember(context) { BiometricGate.from(context) }
-    var pageKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var pageKey by rememberSaveable { mutableStateOf<String?>(initialPage) }
+    LaunchedEffect(initialPage) {
+        if (initialPage != null) {
+            pageKey = initialPage
+            onInitialPageConsumed()
+        }
+    }
     var nsecInput by remember { mutableStateOf("") }
     var relayInput by remember { mutableStateOf("") }
     var confirmCategoryId by remember { mutableStateOf<String?>(null) }

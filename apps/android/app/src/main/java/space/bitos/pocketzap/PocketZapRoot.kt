@@ -79,6 +79,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     var budgetQuickAdd by remember { mutableStateOf(false) }
     var journalQuickAdd by remember { mutableStateOf(false) }
     var journalInitialMood by remember { mutableStateOf("") }
+    var journalEditorOpen by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
     val openAssistant: () -> Unit = {
         navController.navigate("assistant") { launchSingleTop = true }
@@ -96,7 +97,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     Scaffold(
         containerColor = PzColors.bg,
         bottomBar = {
-            if (currentRoute != "assistant" && currentRoute != "settings") {
+            if (currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen) {
                 PocketZapBottomBar(
                     selectedRoute = selectedTab,
                     onSelect = { route ->
@@ -211,6 +212,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                     },
                     onOpenAssistant = openAssistant,
                     onOpenProfile = openProfile,
+                    onEditorOpenChanged = { journalEditorOpen = it },
                 )
             }
             composable("budgets") {

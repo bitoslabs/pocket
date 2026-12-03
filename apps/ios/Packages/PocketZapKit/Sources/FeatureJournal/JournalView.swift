@@ -93,17 +93,31 @@ public struct JournalView: View {
             Image(systemName: "book.closed.fill")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(PocketZapColors.accent)
-                .frame(width: 30, height: 30)
+                .frame(width: 34, height: 34)
                 .background(
                     PocketZapColors.accent.opacity(0.14),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 )
 
-            Text("Journal")
-                .font(.headline.weight(.bold))
-                .foregroundStyle(PocketZapColors.text)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Journal")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(PocketZapColors.text)
+                    .lineLimit(1)
 
-            privacyPill
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(PocketZapColors.accent)
+                    Text(model.authenticated ? "Private" : "Local")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.accent)
+                    Text("· \(model.journal.count) \(model.journal.count == 1 ? "entry" : "entries")")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                }
+            }
 
             Spacer()
 
@@ -987,6 +1001,7 @@ struct JournalEditorView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    @State private var entryTitle = ""
     @State private var text = ""
     @State private var entryDate: Date
     @State private var tags: [String] = []
@@ -1006,6 +1021,7 @@ struct JournalEditorView: View {
         self.model = model
         self.existing = existing
         if let existing {
+            _entryTitle = State(initialValue: existing.title)
             _text = State(initialValue: existing.text)
             let initialTags = existing.tags.isEmpty
                 ? (existing.tag.isEmpty ? [] : [existing.tag])
@@ -1182,43 +1198,60 @@ struct JournalEditorView: View {
     }
 
     private var writingCanvas: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: $text)
-                .font(.body)
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Title", text: $entryTitle)
+                .textFieldStyle(.plain)
+                .font(.title2.weight(.bold))
                 .foregroundStyle(PocketZapColors.text)
-                .scrollContentBackground(.hidden)
-                .padding(.horizontal, PocketZapSpacing.md)
-                .padding(.top, PocketZapSpacing.md)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            if text.isEmpty {
-                HStack(spacing: 6) {
-                    Text("Start writing or choose a")
-                        .font(.body)
-                        .foregroundStyle(PocketZapColors.muted)
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            activePanel = activePanel == .templates ? .none : .templates
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "square.grid.2x2")
-                                .font(.caption.weight(.semibold))
-                            Text("Template")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .foregroundStyle(PocketZapColors.accent)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            PocketZapColors.accent.opacity(0.16),
-                            in: Capsule()
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
                 .padding(.horizontal, PocketZapSpacing.lg)
-                .padding(.top, PocketZapSpacing.md + 8)
+                .padding(.top, PocketZapSpacing.md)
+
+            Divider()
+                .overlay(PocketZapColors.borderSoft.opacity(0.6))
+                .padding(.horizontal, PocketZapSpacing.lg)
+
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $text)
+                    .font(.body)
+                    .lineSpacing(6)
+                    .foregroundStyle(PocketZapColors.text)
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, PocketZapSpacing.md)
+                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if text.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("Start writing or choose a")
+                            .font(.body)
+                            .foregroundStyle(PocketZapColors.muted)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                activePanel = activePanel == .templates ? .none : .templates
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "square.grid.2x2")
+                                    .font(.caption.weight(.semibold))
+                                Text("Template")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .foregroundStyle(PocketZapColors.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                PocketZapColors.accent.opacity(0.14),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(PocketZapColors.accent.opacity(0.25), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, PocketZapSpacing.lg)
+                    .padding(.top, 12)
+                }
             }
         }
     }
@@ -1251,25 +1284,42 @@ struct JournalEditorView: View {
                     .padding(.horizontal, PocketZapSpacing.md)
                 }
             case .tags:
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
+                        Text("#")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(PocketZapColors.accent)
                         TextField("Add custom tag…", text: $customTag)
                             .textFieldStyle(.plain)
                             .font(.subheadline)
                             .foregroundStyle(PocketZapColors.text)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(PocketZapColors.surface2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .onSubmit { addCustomTag() }
                         Button("Add") { addCustomTag() }
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(customTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? PocketZapColors.muted : .white)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(PocketZapColors.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .padding(.vertical, 6)
+                            .background(
+                                customTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? PocketZapColors.borderSoft
+                                    : PocketZapColors.accent,
+                                in: Capsule()
+                            )
                             .buttonStyle(.plain)
                             .disabled(customTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+                    .padding(.leading, 14)
+                    .padding(.trailing, 6)
+                    .padding(.vertical, 6)
+                    .background(PocketZapColors.surface2, in: Capsule())
+                    .overlay(
+                        Capsule().strokeBorder(
+                            customTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? PocketZapColors.borderSoft
+                                : PocketZapColors.accent.opacity(0.6),
+                            lineWidth: 1
+                        )
+                    )
                     .padding(.horizontal, PocketZapSpacing.md)
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1525,7 +1575,7 @@ struct JournalEditorView: View {
 
     private var isValid: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !(existing?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !entryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func title(from text: String) -> String {
@@ -1539,10 +1589,9 @@ struct JournalEditorView: View {
     private func save() {
         var entry = existing ?? JournalEntryDTO()
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let derivedTitle = title(from: trimmedText)
-        entry.title = derivedTitle.isEmpty
-            ? (existing?.title.isEmpty == false ? existing?.title ?? "" : "Journal entry")
-            : derivedTitle
+        let trimmedTitle = entryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let derivedTitle = trimmedTitle.isEmpty ? title(from: trimmedText) : trimmedTitle
+        entry.title = derivedTitle.isEmpty ? "Journal entry" : derivedTitle
         entry.text = trimmedText
         let normalizedTags = Array(Set(tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
         entry.tag = normalizedTags.first ?? "personal"

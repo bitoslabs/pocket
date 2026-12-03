@@ -1,5 +1,6 @@
 package space.bitos.pocketzap.feature.journal
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -7,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +30,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -174,6 +181,7 @@ fun JournalScreen(
     onConsumed: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
+    onEditorOpenChanged: (Boolean) -> Unit = {},
     viewModel: JournalViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -229,6 +237,14 @@ fun JournalScreen(
         }
     }
 
+    LaunchedEffect(showEditor) {
+        onEditorOpenChanged(showEditor)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onEditorOpenChanged(false) }
+    }
+
     LaunchedEffect(openCreate) {
         if (openCreate) {
             editing = null
@@ -236,6 +252,29 @@ fun JournalScreen(
             showEditor = true
             onConsumed()
         }
+    }
+
+    if (showEditor) {
+        JournalFullScreenEditor(
+            initial = editing,
+            initialMood = if (editing == null) pendingMood else "",
+            initialDateMs = if (editing == null) pendingDateMs else null,
+            recentTransactions = state.recentTransactions,
+            onDismiss = {
+                showEditor = false
+                editing = null
+                pendingMood = ""
+                pendingDateMs = null
+            },
+            onSave = { entry ->
+                viewModel.saveEntry(entry)
+                showEditor = false
+                editing = null
+                pendingMood = ""
+                pendingDateMs = null
+            },
+        )
+        return
     }
 
     Scaffold(
@@ -511,28 +550,6 @@ fun JournalScreen(
         }
     }
 
-    if (showEditor) {
-        JournalFullScreenEditor(
-            initial = editing,
-            initialMood = if (editing == null) pendingMood else "",
-            initialDateMs = if (editing == null) pendingDateMs else null,
-            recentTransactions = state.recentTransactions,
-            onDismiss = {
-                showEditor = false
-                editing = null
-                pendingMood = ""
-                pendingDateMs = null
-            },
-            onSave = { entry ->
-                viewModel.saveEntry(entry)
-                showEditor = false
-                editing = null
-                pendingMood = ""
-                pendingDateMs = null
-            },
-        )
-    }
-
     pendingDelete?.let { entry ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -562,20 +579,20 @@ private fun JournalPillHeader(
     onOpenAssistant: () -> Unit,
     onOpenProfile: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(20.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(PzColors.surface)
             .border(1.dp, PzColors.borderSoft, shape)
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(PzColors.accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -587,67 +604,108 @@ private fun JournalPillHeader(
             )
         }
         Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = "Journal",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    "Journal",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = PzColors.text,
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = PzColors.accent,
+                    modifier = Modifier.size(10.dp),
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(PzColors.accent.copy(alpha = 0.12f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.Lock,
-                        contentDescription = null,
-                        tint = PzColors.accent,
-                        modifier = Modifier.size(10.dp),
-                    )
-                    Text(
-                        if (authenticated) "Private" else "Local",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = PzColors.accent,
-                    )
-                }
+                Text(
+                    text = if (authenticated) "Private" else "Local",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.accent,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "· $entryCount ${if (entryCount == 1) "entry" else "entries"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                "$entryCount ${if (entryCount == 1) "entry" else "entries"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = PzColors.muted,
+        }
+        Spacer(Modifier.width(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (calendarMode) PzColors.accent.copy(alpha = 0.14f) else PzColors.surface2.copy(alpha = 0.7f),
+                    )
+                    .clickable(onClick = onToggleCalendar),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (calendarMode) Icons.Filled.FormatListBulleted else Icons.Filled.CalendarMonth,
+                    contentDescription = if (calendarMode) "Show timeline" else "Show calendar",
+                    tint = if (calendarMode) PzColors.accent else PzColors.text2,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (searchOpen) PzColors.accent.copy(alpha = 0.14f) else PzColors.surface2.copy(alpha = 0.7f),
+                    )
+                    .clickable(onClick = onToggleSearch),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                    contentDescription = "Search journal",
+                    tint = if (searchOpen) PzColors.accent else PzColors.text2,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(PzColors.accent.copy(alpha = 0.12f))
+                    .border(1.dp, PzColors.accent.copy(alpha = 0.25f), CircleShape)
+                    .clickable(onClick = onOpenAssistant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "AI assistant",
+                    tint = PzColors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            PzProfileHeaderButton(
+                onClick = onOpenProfile,
+                size = 36.dp,
+                authenticated = authenticated,
+                modifier = Modifier.size(36.dp),
             )
         }
-        IconButton(onClick = onToggleCalendar) {
-            Icon(
-                imageVector = if (calendarMode) Icons.Filled.FormatListBulleted else Icons.Filled.CalendarMonth,
-                contentDescription = if (calendarMode) "Show timeline" else "Show calendar",
-                tint = if (calendarMode) PzColors.accent else PzColors.text2,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        IconButton(onClick = onToggleSearch) {
-            Icon(
-                imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
-                contentDescription = "Search journal",
-                tint = if (searchOpen) PzColors.accent else PzColors.text2,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        PzAssistantButton(onClick = onOpenAssistant)
-        PzProfileHeaderButton(
-            onClick = onOpenProfile,
-            size = 34.dp,
-            authenticated = authenticated,
-        )
     }
 }
 
@@ -1090,6 +1148,7 @@ private fun JournalFullScreenEditor(
     onDismiss: () -> Unit,
     onSave: (JournalEntry) -> Unit,
 ) {
+    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
     var text by remember(initial?.id) { mutableStateOf(initial?.text ?: "") }
     var selectedTags by remember(initial?.id) {
         val seed = initial?.tags?.takeIf { it.isNotEmpty() }
@@ -1114,7 +1173,7 @@ private fun JournalFullScreenEditor(
     var showDatePicker by remember { mutableStateOf(false) }
 
     val suggestedTags = remember { listOf("personal", "financial", "goals", "reflection", "idea") }
-    val canSave = text.isNotBlank() || initial?.title?.isNotBlank() == true
+    val canSave = text.isNotBlank() || title.isNotBlank()
     val wordCount = remember(text) {
         text.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
     }
@@ -1124,11 +1183,19 @@ private fun JournalFullScreenEditor(
             .uppercase(Locale.getDefault())
     }
 
+    fun addCustomTag() {
+        val cleaned = customTagInput.trim().removePrefix("#").lowercase()
+        if (cleaned.isNotEmpty() && !selectedTags.contains(cleaned)) {
+            selectedTags = selectedTags + cleaned
+        }
+        customTagInput = ""
+    }
+
     fun save() {
         val now = System.currentTimeMillis()
         val trimmedText = text.trim()
-        val entryTitle = journalTitleFromText(trimmedText)
-            .ifBlank { initial?.title?.trim().orEmpty() }
+        val entryTitle = title.trim()
+            .ifBlank { journalTitleFromText(trimmedText) }
             .ifBlank { "Journal entry" }
         val normalizedTags = selectedTags.map { it.trim().removePrefix("#") }
             .filter { it.isNotEmpty() }
@@ -1151,122 +1218,180 @@ private fun JournalFullScreenEditor(
         )
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
+    BackHandler(onBack = onDismiss)
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = PzColors.bg,
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = PzColors.bg,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
         ) {
-            Column(
+            // Top Bar (Checkmark Save | Centered Date Picker | Close)
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding(),
+                    .fillMaxWidth()
+                    .background(PzColors.surface)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Top Bar (Checkmark Save | Centered Date Picker | Close)
+                IconButton(onClick = { save() }, enabled = canSave) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Save entry",
+                        tint = if (canSave) PzColors.accent else PzColors.muted,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(PzColors.accent.copy(alpha = 0.12f))
+                        .clickable { showDatePicker = true }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = headerDate,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.0.sp,
+                        color = PzColors.accent,
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = "Change date",
+                        tint = PzColors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close editor",
+                        tint = PzColors.text2,
+                    )
+                }
+            }
+            HorizontalDivider(color = PzColors.borderSoft)
+
+            // Active Metadata Strip (Mood, Linked Tx, Tags)
+            val linkedTx = remember(linkedTxId, recentTransactions) {
+                linkedTxId?.let { id -> recentTransactions.firstOrNull { it.id == id } }
+            }
+            if (mood.isNotBlank() || selectedTags.isNotEmpty() || linkedTx != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(PzColors.surface)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    IconButton(onClick = { save() }, enabled = canSave) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = "Save entry",
-                            tint = if (canSave) PzColors.accent else PzColors.muted,
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(PzColors.surface2.copy(alpha = 0.7f))
-                            .clickable { showDatePicker = true }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    if (mood.isNotBlank()) {
                         Text(
-                            text = headerDate,
+                            text = "${journalMoodEmoji(mood)} ${journalMoodLabel(mood)}",
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.1.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = PzColors.accent,
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.ArrowDropDown,
-                            contentDescription = "Change date",
-                            tint = PzColors.accent,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Close editor",
-                            tint = PzColors.muted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PzColors.accent.copy(alpha = 0.14f))
+                                .clickable {
+                                    activeDrawer = if (activeDrawer == EditorDrawer.Mood) EditorDrawer.None else EditorDrawer.Mood
+                                }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
                         )
                     }
-                }
-                HorizontalDivider(color = PzColors.borderSoft)
-
-                // Active Metadata Strip
-                if (mood.isNotBlank() || selectedTags.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (mood.isNotBlank()) {
+                    if (linkedTx != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PzColors.accent.copy(alpha = 0.14f))
+                                .clickable { linkedTxId = null }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = PzColors.accent,
+                                modifier = Modifier.size(13.dp),
+                            )
                             Text(
-                                text = "${journalMoodEmoji(mood)} ${journalMoodLabel(mood)}",
+                                text = txSummaryLabel(linkedTx),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = PzColors.accent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(PzColors.accent.copy(alpha = 0.14f))
-                                    .clickable {
-                                        activeDrawer = if (activeDrawer == EditorDrawer.Mood) EditorDrawer.None else EditorDrawer.Mood
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                        selectedTags.forEach { tag ->
-                            Text(
-                                text = "#$tag",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = PzColors.text2,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(PzColors.surface2)
-                                    .clickable {
-                                        activeDrawer = if (activeDrawer == EditorDrawer.Tags) EditorDrawer.None else EditorDrawer.Tags
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                maxLines = 1,
                             )
                         }
                     }
+                    selectedTags.forEach { tag ->
+                        Text(
+                            text = "#$tag",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = PzColors.text2,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(PzColors.surface2)
+                                .border(1.dp, PzColors.borderSoft, RoundedCornerShape(50))
+                                .clickable {
+                                    activeDrawer = if (activeDrawer == EditorDrawer.Tags) EditorDrawer.None else EditorDrawer.Tags
+                                }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                        )
+                    }
                 }
+            }
 
-                // Distraction-Free Writing Canvas
+            // Editorial Writing Canvas (Scrollable Title + Body)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BasicTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = PzColors.text,
+                    ),
+                    cursorBrush = SolidColor(PzColors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    decorationBox = { inner ->
+                        Box {
+                            if (title.isEmpty()) {
+                                Text(
+                                    text = "Title",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PzColors.muted.copy(alpha = 0.55f),
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+
+                HorizontalDivider(color = PzColors.borderSoft.copy(alpha = 0.5f))
+
                 Box(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .height(340.dp),
                 ) {
                     BasicTextField(
                         value = text,
@@ -1274,7 +1399,8 @@ private fun JournalFullScreenEditor(
                         modifier = Modifier.fillMaxSize(),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = PzColors.text,
-                            lineHeight = 24.sp,
+                            fontSize = 16.sp,
+                            lineHeight = 26.sp,
                         ),
                         cursorBrush = SolidColor(PzColors.accent),
                     )
@@ -1292,7 +1418,8 @@ private fun JournalFullScreenEditor(
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(PzColors.accent.copy(alpha = 0.16f))
+                                    .background(PzColors.accent.copy(alpha = 0.14f))
+                                    .border(1.dp, PzColors.accent.copy(alpha = 0.25f), RoundedCornerShape(50))
                                     .clickable {
                                         activeDrawer = if (activeDrawer == EditorDrawer.Templates) {
                                             EditorDrawer.None
@@ -1320,233 +1447,299 @@ private fun JournalFullScreenEditor(
                         }
                     }
                 }
+            }
 
-                // Expandable Inline Drawer (Mood / Tags / Templates)
-                AnimatedVisibility(visible = activeDrawer != EditorDrawer.None) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(PzColors.surface)
-                            .border(1.dp, PzColors.borderSoft)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        when (activeDrawer) {
-                            EditorDrawer.None -> Unit
-                            EditorDrawer.Mood -> {
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    JournalMoods.all.forEach { item ->
-                                        val active = mood == item
-                                        FilterChip(
+            // Expandable Inline Drawer (Mood / Tags / Templates / Transaction)
+            AnimatedVisibility(visible = activeDrawer != EditorDrawer.None) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PzColors.surface)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (activeDrawer) {
+                        EditorDrawer.None -> Unit
+                        EditorDrawer.Mood -> {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                JournalMoods.all.forEach { item ->
+                                    val active = mood == item
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = { mood = if (active) "" else item },
+                                        label = { Text("${journalMoodEmoji(item)} ${journalMoodLabel(item)}") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = PzColors.surface2,
+                                            labelColor = PzColors.text,
+                                            selectedContainerColor = PzColors.accent,
+                                            selectedLabelColor = Color.White,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
                                             selected = active,
-                                            onClick = { mood = if (active) "" else item },
-                                            label = { Text("${journalMoodEmoji(item)} ${journalMoodLabel(item)}") },
-                                        )
-                                    }
-                                }
-                            }
-                            EditorDrawer.Tags -> {
-                                val allTags = (suggestedTags + selectedTags).distinct().sorted()
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    allTags.forEach { tag ->
-                                        val active = selectedTags.contains(tag)
-                                        FilterChip(
-                                            selected = active,
-                                            onClick = {
-                                                selectedTags = if (active) {
-                                                    selectedTags - tag
-                                                } else {
-                                                    selectedTags + tag
-                                                }
-                                            },
-                                            label = { Text("#$tag") },
-                                        )
-                                    }
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        PzField(
-                                            value = customTagInput,
-                                            onValueChange = { customTagInput = it },
-                                            label = "Add custom tag",
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            val cleaned = customTagInput.trim().removePrefix("#").lowercase()
-                                            if (cleaned.isNotEmpty() && !selectedTags.contains(cleaned)) {
-                                                selectedTags = selectedTags + cleaned
-                                            }
-                                            customTagInput = ""
-                                        },
-                                        enabled = customTagInput.isNotBlank(),
-                                    ) {
-                                        Text("Add", color = PzColors.accent)
-                                    }
-                                }
-                            }
-                            EditorDrawer.Templates -> {
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    journalTemplates.forEach { tpl ->
-                                        Column(
-                                            modifier = Modifier
-                                                .width(156.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(PzColors.surface2)
-                                                .clickable {
-                                                    text = if (text.isBlank()) tpl.body else "$text\n\n${tpl.body}"
-                                                    if (!selectedTags.contains(tpl.suggestedTag)) {
-                                                        selectedTags = selectedTags + tpl.suggestedTag
-                                                    }
-                                                    activeDrawer = EditorDrawer.None
-                                                }
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            Text(
-                                                tpl.title,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = PzColors.text,
-                                                maxLines = 1,
-                                            )
-                                            Text(
-                                                tpl.subtitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = PzColors.muted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            EditorDrawer.Transaction -> {
-                                if (recentTransactions.isEmpty()) {
-                                    Text(
-                                        "No recent transactions to link yet.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = PzColors.muted,
-                                        modifier = Modifier.padding(14.dp),
+                                            borderColor = PzColors.borderSoft,
+                                            selectedBorderColor = PzColors.accent,
+                                        ),
                                     )
-                                } else {
-                                    Row(
-                                        modifier = Modifier
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        recentTransactions.take(15).forEach { tx ->
-                                            val selected = linkedTxId == tx.id
-                                            FilterChip(
-                                                selected = selected,
-                                                onClick = {
-                                                    linkedTxId = if (selected) null else tx.id
-                                                    if (!selected) activeDrawer = EditorDrawer.None
-                                                },
-                                                label = {
-                                                    Text(
-                                                        "⚡ ${txSummaryLabel(tx)}",
-                                                        maxLines = 1,
-                                                    )
-                                                },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    containerColor = PzColors.surface2,
-                                                    labelColor = PzColors.text,
-                                                    selectedContainerColor = PzColors.accent,
-                                                    selectedLabelColor = Color.White,
-                                                ),
-                                            )
+                                }
+                            }
+                        }
+                        EditorDrawer.Tags -> {
+                            val allTags = (suggestedTags + selectedTags).distinct().sorted()
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                allTags.forEach { tag ->
+                                    val active = selectedTags.contains(tag)
+                                    FilterChip(
+                                        selected = active,
+                                        onClick = {
+                                            selectedTags = if (active) {
+                                                selectedTags - tag
+                                            } else {
+                                                selectedTags + tag
+                                            }
+                                        },
+                                        label = { Text("#$tag", fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = PzColors.surface2,
+                                            labelColor = PzColors.text2,
+                                            selectedContainerColor = PzColors.accent,
+                                            selectedLabelColor = Color.White,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = active,
+                                            borderColor = PzColors.borderSoft,
+                                            selectedBorderColor = PzColors.accent,
+                                        ),
+                                    )
+                                }
+                            }
+                            // Sleek pill custom tag input
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(PzColors.surface2)
+                                    .border(
+                                        1.dp,
+                                        if (customTagInput.isNotBlank()) PzColors.accent.copy(alpha = 0.6f) else PzColors.borderSoft,
+                                        RoundedCornerShape(22.dp),
+                                    )
+                                    .padding(start = 14.dp, end = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "#",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PzColors.accent,
+                                )
+                                BasicTextField(
+                                    value = customTagInput,
+                                    onValueChange = { customTagInput = it },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = PzColors.text),
+                                    cursorBrush = SolidColor(PzColors.accent),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { addCustomTag() }),
+                                    decorationBox = { inner ->
+                                        Box {
+                                            if (customTagInput.isEmpty()) {
+                                                Text(
+                                                    text = "Add custom tag…",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = PzColors.muted,
+                                                )
+                                            }
+                                            inner()
                                         }
+                                    },
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            if (customTagInput.isNotBlank()) PzColors.accent else PzColors.borderSoft,
+                                        )
+                                        .clickable(enabled = customTagInput.isNotBlank()) { addCustomTag() }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Add",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (customTagInput.isNotBlank()) Color.White else PzColors.muted,
+                                    )
+                                }
+                            }
+                        }
+                        EditorDrawer.Templates -> {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                journalTemplates.forEach { tpl ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(156.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(PzColors.surface2)
+                                            .border(1.dp, PzColors.borderSoft, RoundedCornerShape(14.dp))
+                                            .clickable {
+                                                text = if (text.isBlank()) tpl.body else "$text\n\n${tpl.body}"
+                                                if (!selectedTags.contains(tpl.suggestedTag)) {
+                                                    selectedTags = selectedTags + tpl.suggestedTag
+                                                }
+                                                activeDrawer = EditorDrawer.None
+                                            }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            tpl.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = PzColors.text,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            tpl.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = PzColors.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        EditorDrawer.Transaction -> {
+                            if (recentTransactions.isEmpty()) {
+                                Text(
+                                    "No recent transactions to link yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PzColors.muted,
+                                    modifier = Modifier.padding(6.dp),
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    recentTransactions.take(15).forEach { tx ->
+                                        val selected = linkedTxId == tx.id
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = {
+                                                linkedTxId = if (selected) null else tx.id
+                                                if (!selected) activeDrawer = EditorDrawer.None
+                                            },
+                                            label = {
+                                                Text(
+                                                    "⚡ ${txSummaryLabel(tx)}",
+                                                    maxLines = 1,
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = PzColors.surface2,
+                                                labelColor = PzColors.text,
+                                                selectedContainerColor = PzColors.accent,
+                                                selectedLabelColor = Color.White,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = PzColors.borderSoft,
+                                                selectedBorderColor = PzColors.accent,
+                                            ),
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // Bottom Keyboard Accessory Toolbar (Journey-style)
-                HorizontalDivider(color = PzColors.borderSoft)
-                Row(
+            // Bottom Keyboard Accessory Toolbar (Always pinned above keyboard)
+            HorizontalDivider(color = PzColors.borderSoft)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PzColors.surface)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EditorToolbarIcon(
+                    icon = Icons.Filled.DashboardCustomize,
+                    description = "Templates",
+                    active = activeDrawer == EditorDrawer.Templates,
+                    onClick = {
+                        activeDrawer = if (activeDrawer == EditorDrawer.Templates) EditorDrawer.None else EditorDrawer.Templates
+                    },
+                )
+                EditorToolbarIcon(
+                    icon = Icons.Filled.Mood,
+                    description = "Mood",
+                    active = activeDrawer == EditorDrawer.Mood || mood.isNotBlank(),
+                    onClick = {
+                        activeDrawer = if (activeDrawer == EditorDrawer.Mood) EditorDrawer.None else EditorDrawer.Mood
+                    },
+                )
+                EditorToolbarIcon(
+                    icon = Icons.Filled.LocalOffer,
+                    description = "Tags",
+                    active = activeDrawer == EditorDrawer.Tags,
+                    onClick = {
+                        activeDrawer = if (activeDrawer == EditorDrawer.Tags) EditorDrawer.None else EditorDrawer.Tags
+                    },
+                )
+                EditorToolbarIcon(
+                    icon = Icons.Filled.Bolt,
+                    description = "Link transaction",
+                    active = activeDrawer == EditorDrawer.Transaction || linkedTxId != null,
+                    onClick = {
+                        activeDrawer = if (activeDrawer == EditorDrawer.Transaction) EditorDrawer.None else EditorDrawer.Transaction
+                    },
+                )
+                EditorToolbarIcon(
+                    icon = Icons.Filled.FormatListBulleted,
+                    description = "Insert bullet",
+                    active = false,
+                    onClick = {
+                        text += if (text.isEmpty() || text.endsWith("\n")) "• " else "\n• "
+                    },
+                )
+                EditorToolbarIcon(
+                    icon = Icons.Filled.Schedule,
+                    description = "Insert timestamp",
+                    active = false,
+                    onClick = {
+                        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) + " — "
+                        text += if (text.isEmpty() || text.endsWith("\n")) stamp else "\n$stamp"
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "${wordCount}w",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.muted,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(PzColors.surface)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    EditorToolbarIcon(
-                        icon = Icons.Filled.DashboardCustomize,
-                        description = "Templates",
-                        active = activeDrawer == EditorDrawer.Templates,
-                        onClick = {
-                            activeDrawer = if (activeDrawer == EditorDrawer.Templates) EditorDrawer.None else EditorDrawer.Templates
-                        },
-                    )
-                    EditorToolbarIcon(
-                        icon = Icons.Filled.Mood,
-                        description = "Mood",
-                        active = activeDrawer == EditorDrawer.Mood || mood.isNotBlank(),
-                        onClick = {
-                            activeDrawer = if (activeDrawer == EditorDrawer.Mood) EditorDrawer.None else EditorDrawer.Mood
-                        },
-                    )
-                    EditorToolbarIcon(
-                        icon = Icons.Filled.LocalOffer,
-                        description = "Tags",
-                        active = activeDrawer == EditorDrawer.Tags,
-                        onClick = {
-                            activeDrawer = if (activeDrawer == EditorDrawer.Tags) EditorDrawer.None else EditorDrawer.Tags
-                        },
-                    )
-                    EditorToolbarIcon(
-                        icon = Icons.Filled.Bolt,
-                        description = "Link transaction",
-                        active = activeDrawer == EditorDrawer.Transaction || linkedTxId != null,
-                        onClick = {
-                            activeDrawer = if (activeDrawer == EditorDrawer.Transaction) EditorDrawer.None else EditorDrawer.Transaction
-                        },
-                    )
-                    EditorToolbarIcon(
-                        icon = Icons.Filled.FormatListBulleted,
-                        description = "Insert bullet",
-                        active = false,
-                        onClick = {
-                            text += if (text.isEmpty() || text.endsWith("\n")) "• " else "\n• "
-                        },
-                    )
-                    EditorToolbarIcon(
-                        icon = Icons.Filled.Schedule,
-                        description = "Insert timestamp",
-                        active = false,
-                        onClick = {
-                            val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) + " — "
-                            text += if (text.isEmpty() || text.endsWith("\n")) stamp else "\n$stamp"
-                        },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "${wordCount}w",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PzColors.muted,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(PzColors.surface2)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
+                        .clip(RoundedCornerShape(50))
+                        .background(PzColors.surface2)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
         }
     }

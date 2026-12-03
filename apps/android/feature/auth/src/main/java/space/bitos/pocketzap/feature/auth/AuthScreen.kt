@@ -67,6 +67,7 @@ import kotlinx.coroutines.delay
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.security.BiometricGate
 import space.bitos.pocketzap.core.ui.PzBanner
+import space.bitos.pocketzap.core.ui.PzBrandMark
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzField
@@ -194,6 +195,10 @@ fun AuthScreen(
                             viewModel.dismissGeneratedNsec()
                             onDone()
                         },
+                        onBackToSignIn = {
+                            viewModel.forgetStoredKey()
+                            showSignIn = true
+                        },
                     )
 
                     locked && !showSignIn -> LockedCard(
@@ -218,6 +223,10 @@ fun AuthScreen(
                     state.authenticated -> IdentityReadyCard(
                         npub = state.npub,
                         onContinue = onDone,
+                        onSwitchAccount = {
+                            viewModel.forgetStoredKey()
+                            showSignIn = true
+                        },
                     )
 
                     else -> SignInCard(
@@ -494,20 +503,12 @@ private fun BrandHeader() {
         modifier = Modifier.fillMaxWidth().widthIn(max = authContentWidth),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(PzColors.accent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(21.dp),
-            )
-        }
+        PzBrandMark(
+            modifier = Modifier.size(width = 40.dp, height = 30.dp),
+            accent = PzColors.accent,
+            outlineColor = PzColors.text,
+            wingColor = PzColors.surface2,
+        )
         Spacer(Modifier.width(10.dp))
         Text(
             "PocketZap",
@@ -743,8 +744,10 @@ private fun GeneratedKeyCard(
     nsec: String,
     onCopy: () -> Unit,
     onContinue: () -> Unit,
+    onBackToSignIn: () -> Unit,
 ) {
     var revealed by rememberSaveable(nsec) { mutableStateOf(false) }
+    var copied by remember(nsec) { mutableStateOf(false) }
     PzCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader(
             icon = Icons.Filled.Shield,
@@ -782,8 +785,11 @@ private fun GeneratedKeyCard(
             }
         }
         PzSecondaryButton(
-            text = "Copy nsec",
-            onClick = onCopy,
+            text = if (copied) "Copied nsec ✓" else "Copy nsec",
+            onClick = {
+                onCopy()
+                copied = true
+            },
             modifier = Modifier.fillMaxWidth(),
         )
         PzPrimaryButton(
@@ -791,11 +797,18 @@ private fun GeneratedKeyCard(
             onClick = onContinue,
             modifier = Modifier.fillMaxWidth(),
         )
+        TextButton(onClick = onBackToSignIn, modifier = Modifier.fillMaxWidth()) {
+            Text("Back to sign in (nsec / other options)", color = PzColors.text2)
+        }
     }
 }
 
 @Composable
-private fun IdentityReadyCard(npub: String?, onContinue: () -> Unit) {
+private fun IdentityReadyCard(
+    npub: String?,
+    onContinue: () -> Unit,
+    onSwitchAccount: () -> Unit,
+) {
     PzCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader(
             icon = Icons.Filled.Key,
@@ -815,6 +828,9 @@ private fun IdentityReadyCard(npub: String?, onContinue: () -> Unit) {
             onClick = onContinue,
             modifier = Modifier.fillMaxWidth(),
         )
+        TextButton(onClick = onSwitchAccount, modifier = Modifier.fillMaxWidth()) {
+            Text("Sign in with another nsec / options", color = PzColors.text2)
+        }
     }
 }
 

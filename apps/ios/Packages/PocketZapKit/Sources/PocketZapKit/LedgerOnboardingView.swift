@@ -170,14 +170,12 @@ internal struct LedgerOnboardingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(PocketZapColors.accent)
-                        .frame(width: 46, height: 46)
-                        .background(
-                            PocketZapColors.accent.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
+                    PocketZapBrandMark(
+                        accent: PocketZapColors.accent,
+                        outlineColor: PocketZapColors.text,
+                        wingColor: PocketZapColors.surface2
+                    )
+                    .frame(width: 56, height: 42)
                     Text("Set up your ledger")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(PocketZapColors.text)

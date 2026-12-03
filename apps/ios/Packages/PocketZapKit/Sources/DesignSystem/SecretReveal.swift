@@ -67,6 +67,9 @@ public struct SecretRevealSheet: View {
     private let title: String
     private let message: String
     private let secret: String
+    private let primaryActionTitle: String
+    private let secondaryActionTitle: String?
+    private let onSecondaryAction: (() -> Void)?
     private let onDone: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -75,11 +78,17 @@ public struct SecretRevealSheet: View {
         title: String,
         message: String,
         secret: String,
+        primaryActionTitle: String = "I saved it — continue",
+        secondaryActionTitle: String? = nil,
+        onSecondaryAction: (() -> Void)? = nil,
         onDone: @escaping () -> Void = {}
     ) {
         self.title = title
         self.message = message
         self.secret = secret
+        self.primaryActionTitle = primaryActionTitle
+        self.secondaryActionTitle = secondaryActionTitle
+        self.onSecondaryAction = onSecondaryAction
         self.onDone = onDone
     }
 
@@ -91,6 +100,36 @@ public struct SecretRevealSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(PocketZapColors.zap)
                     SecretRevealCard(secret: secret)
+
+                    Button {
+                        dismiss()
+                        onDone()
+                    } label: {
+                        Text(primaryActionTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(
+                                PocketZapColors.accent,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    if let secondaryActionTitle, let onSecondaryAction {
+                        Button {
+                            dismiss()
+                            onSecondaryAction()
+                        } label: {
+                            Text(secondaryActionTitle)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(PocketZapColors.text2)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding()
             }

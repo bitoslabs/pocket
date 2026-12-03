@@ -49,14 +49,12 @@ public struct LoginView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
                 VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-                    ZStack {
-                        Circle()
-                            .fill(PocketZapColors.accent.opacity(0.12))
-                            .frame(width: 56, height: 56)
-                        Image(systemName: "key.horizontal.fill")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(PocketZapColors.accent)
-                    }
+                    PocketZapBrandMark(
+                        accent: PocketZapColors.accent,
+                        outlineColor: PocketZapColors.text,
+                        wingColor: PocketZapColors.surface2
+                    )
+                    .frame(width: 62, height: 44)
                     Text("Welcome to PocketZap")
                         .font(.largeTitle.bold())
                         .foregroundStyle(PocketZapColors.text)
@@ -268,7 +266,16 @@ public struct LoginView: View {
             SecretRevealSheet(
                 title: "Save your nsec",
                 message: "This key is stored in the Keychain and shown only once. Anyone with it controls this identity. Reveal or copy it now and keep it offline.",
-                secret: generatedNsec ?? ""
+                secret: generatedNsec ?? "",
+                primaryActionTitle: "I saved it — continue",
+                secondaryActionTitle: "Back to sign in (nsec / other options)",
+                onSecondaryAction: {
+                    generatedNsec = nil
+                    Task {
+                        try? vault.wipeNsec()
+                        _ = await model.logout()
+                    }
+                }
             ) {
                 generatedNsec = nil
                 finish()
@@ -515,14 +522,12 @@ public struct LockScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
                 HStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .fill(PocketZapColors.accent)
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
+                    PocketZapBrandMark(
+                        accent: PocketZapColors.accent,
+                        outlineColor: PocketZapColors.text,
+                        wingColor: PocketZapColors.surface2
+                    )
+                    .frame(width: 40, height: 30)
                     Text("PocketZap")
                         .font(.headline.bold())
                         .foregroundStyle(PocketZapColors.text)

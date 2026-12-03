@@ -65,6 +65,7 @@ import space.bitos.pocketzap.core.rustbridge.LedgerAccount
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzBanner
+import space.bitos.pocketzap.core.ui.PzBrandMark
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzField
@@ -406,20 +407,12 @@ private fun StepPickCurrencies(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PzColors.accent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = null,
-                        tint = PzColors.accent,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                PzBrandMark(
+                    modifier = Modifier.size(width = 56.dp, height = 42.dp),
+                    accent = PzColors.accent,
+                    outlineColor = PzColors.text,
+                    wingColor = PzColors.surface2,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Set up your ledger",

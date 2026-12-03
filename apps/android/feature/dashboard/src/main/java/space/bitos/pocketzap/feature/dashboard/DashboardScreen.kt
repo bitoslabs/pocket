@@ -168,7 +168,7 @@ fun DashboardScreen(
             if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.xl.dp,
         ),
     ) {
-        item {
+        item(key = "header", contentType = "header") {
             DashboardHeader(
                 sync = state.snapshot?.sync,
                 alertCount = alertCount,
@@ -183,7 +183,7 @@ fun DashboardScreen(
         }
 
         if (!state.coreAvailable) {
-            item {
+            item(key = "core_unavailable", contentType = "banner") {
                 PzBanner(
                     message = "Rust core not bundled. Showing fallback data. " +
                         "Add libpocketzap_ffi.so to core/rust-bridge/src/main/jniLibs/<abi>/.",
@@ -192,11 +192,15 @@ fun DashboardScreen(
         }
 
         if (state.loading && state.snapshot == null) {
-            item { PzLoading() }
+            item(key = "dashboard_skeleton", contentType = "skeleton") {
+                DashboardSkeletonContent(compact = compact)
+            }
         }
 
         state.error?.let { message ->
-            item { PzBanner(message = message, isError = true) }
+            item(key = "error_banner", contentType = "banner") {
+                PzBanner(message = message, isError = true)
+            }
         }
 
         val snapshot = state.snapshot
@@ -205,7 +209,7 @@ fun DashboardScreen(
             val hasEntry = state.recentTransactions.isNotEmpty()
             val hasSync = snapshot.sync.authenticated
             if (!hasAccount || !hasEntry) {
-                item {
+                item(key = "getting_started", contentType = "getting_started") {
                     GettingStartedCard(
                         hasAccount = hasAccount,
                         hasEntry = hasEntry,
@@ -215,11 +219,13 @@ fun DashboardScreen(
                 }
             }
 
-            item { BalanceHero(snapshot) }
+            item(key = "balance_hero", contentType = "hero") { BalanceHero(snapshot) }
 
-            item { QuickActions(onNavigate, onNewTransaction) }
+            item(key = "quick_actions", contentType = "quick_actions") {
+                QuickActions(onNavigate, onNewTransaction)
+            }
 
-            item {
+            item(key = "journal_checkin", contentType = "journal_checkin") {
                 JournalCheckInCard(
                     recent = state.recentJournal,
                     onMood = onNewJournal,
@@ -227,10 +233,16 @@ fun DashboardScreen(
                 )
             }
 
-            item { WeeklySpendingCard(state.trend) }
+            item(key = "weekly_spending", contentType = "analytics") {
+                if (state.secondaryLoading && state.trend == null) {
+                    DashboardAnalyticsSkeletonCard()
+                } else {
+                    WeeklySpendingCard(state.trend)
+                }
+            }
 
             if (state.budgetProgress.isNotEmpty()) {
-                item {
+                item(key = "budget_goal", contentType = "budget_goal") {
                     BudgetGoalCard(
                         progress = state.budgetProgress.first(),
                         nameFor = viewModel::budgetName,
@@ -239,24 +251,32 @@ fun DashboardScreen(
                 }
             }
 
-            item { PeriodTotalsCard(snapshot.periodTotals) }
+            item(key = "period_totals", contentType = "totals") {
+                PeriodTotalsCard(snapshot.periodTotals)
+            }
 
             if (state.budgetAlerts.isNotEmpty()) {
-                item { BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName) }
+                item(key = "budget_alerts", contentType = "alerts") {
+                    BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName)
+                }
             }
 
             if (state.spending.isNotEmpty()) {
-                item { SpendingCard(state.spending) }
+                item(key = "spending_by_category", contentType = "spending") {
+                    SpendingCard(state.spending)
+                }
             }
 
-            item {
+            item(key = "recent_activity", contentType = "recent_activity") {
                 RecentActivityCard(
                     transactions = state.recentTransactions,
                     onNavigate = onNavigate,
                 )
             }
 
-                item { AssetsCard(snapshot, viewModel::assetName) }
+                item(key = "assets", contentType = "assets") {
+                    AssetsCard(snapshot, viewModel::assetName)
+                }
             }
         }
 
@@ -288,25 +308,22 @@ private fun DashboardHeader(
     onOpenAssistant: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
-    val themeController = LocalPocketZapThemeController.current
-    val dark = when (themeController?.state?.mode) {
-        PzThemeMode.System -> isSystemInDarkTheme()
-        PzThemeMode.Light -> false
-        PzThemeMode.Dark, null -> true
-    }
-    var menuOpen by remember { mutableStateOf(false) }
-    val greeting = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-        in 5..11 -> "Good morning"
-        in 12..17 -> "Good afternoon"
-        else -> "Good evening"
-    }
     val compact = LocalPocketZapCompact.current
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
     val firstName = profileName.trim().substringBefore(' ').takeIf { it.isNotBlank() }
     val greetingLine = if (!compact && firstName != null) "$greeting, $firstName" else greeting
-    val dateLabel = SimpleDateFormat(
-        if (compact) "EEE, MMM d" else "EEEE, MMMM d",
-        Locale.getDefault(),
-    ).format(Date())
+    val dateLabel = remember(compact) {
+        SimpleDateFormat(
+            if (compact) "EEE, MMM d" else "EEEE, MMMM d",
+            Locale.getDefault(),
+        ).format(Date())
+    }
     val syncLabel = sync?.let {
         when {
             it.pending > 0 -> "${it.pending} pending"

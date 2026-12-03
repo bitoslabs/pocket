@@ -10,7 +10,7 @@ typealias PZStringFreeFn = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
 typealias PZInvokeFn = @convention(c) (UnsafeRawPointer?, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
 typealias PZAbiVersionFn = @convention(c) () -> UInt32
 
-private struct CoreAPI {
+private struct CoreAPI: @unchecked Sendable {
     let coreNew: PZCoreNewFn
     let coreFree: PZCoreFreeFn
     let stringFree: PZStringFreeFn
@@ -18,27 +18,72 @@ private struct CoreAPI {
     let abiVersion: PZAbiVersionFn
 }
 
-/// Runtime-loaded client for the shared Rust core.
+/// Thread-safe owner of the native `PocketZapCore` handle.
 ///
-/// The `libpocketzap_ffi` dylib is **not** linked at build time. It is loaded
-/// lazily with `dlopen`/`dlsym` from `POCKETZAP_CORE_LIB`, the app bundle, or a
-/// development build directory. All ledger math remains in Rust; when the
-/// library is missing the client reports `isAvailable == false` and throws
-/// `.unavailable` instead of reimplementing business logic.
-public actor RustCoreClient: PocketZapCoreClient {
+/// `PocketZapCore` is internally synchronized (`RwLock` + `Mutex`), so multiple
+/// `pocketzap_invoke` calls can run concurrently under a read lock (preventing
+/// slow Nostr relay sync calls from blocking local SQLite dashboard queries).
+/// Lifecycle mutations (`loadIfNeeded` and `shutdown`) take the write lock.
+private final class CoreRuntimeBox: @unchecked Sendable {
+    private var rwlock = pthread_rwlock_t()
     private var libraryHandle: UnsafeMutableRawPointer?
     private var coreHandle: UnsafeMutableRawPointer?
     private var api: CoreAPI?
     private var loadAttempted = false
     private var loadError: String?
 
-    public init() {}
-
-    public var isAvailable: Bool {
-        loadIfNeeded()
+    init() {
+        pthread_rwlock_init(&rwlock, nil)
     }
 
-    public func shutdown() {
+    deinit {
+        shutdown()
+        pthread_rwlock_destroy(&rwlock)
+    }
+
+    func ensureLoaded() -> Bool {
+        pthread_rwlock_rdlock(&rwlock)
+        if loadAttempted {
+            let ready = coreHandle != nil
+            pthread_rwlock_unlock(&rwlock)
+            return ready
+        }
+        pthread_rwlock_unlock(&rwlock)
+
+        pthread_rwlock_wrlock(&rwlock)
+        defer { pthread_rwlock_unlock(&rwlock) }
+        return loadLocked()
+    }
+
+    func invokeRaw(requestString: String) throws -> String {
+        guard ensureLoaded() else {
+            pthread_rwlock_rdlock(&rwlock)
+            let err = loadError
+            pthread_rwlock_unlock(&rwlock)
+            throw PocketZapCoreError.unavailable(err ?? "libpocketzap_ffi.dylib was not found")
+        }
+
+        pthread_rwlock_rdlock(&rwlock)
+        defer { pthread_rwlock_unlock(&rwlock) }
+
+        guard let api, let coreHandle else {
+            throw PocketZapCoreError.unavailable(loadError ?? "libpocketzap_ffi.dylib was not found")
+        }
+
+        let responsePtr: UnsafeMutablePointer<CChar>? = requestString.withCString { pointer in
+            api.invoke(UnsafeRawPointer(coreHandle), pointer)
+        }
+        guard let responsePtr else {
+            throw PocketZapCoreError.invalidResponse("core returned a null pointer")
+        }
+        defer { api.stringFree(responsePtr) }
+        return String(cString: responsePtr)
+    }
+
+    func shutdown() {
+        pthread_rwlock_wrlock(&rwlock)
+        defer { pthread_rwlock_unlock(&rwlock) }
+
         if let api, let coreHandle {
             api.coreFree(coreHandle)
         }
@@ -51,46 +96,8 @@ public actor RustCoreClient: PocketZapCoreClient {
         loadAttempted = true
     }
 
-    public func invoke(method: String, params: sending [String: Any]) async throws -> sending Any {
-        guard loadIfNeeded(), let api, let coreHandle else {
-            throw PocketZapCoreError.unavailable(loadError ?? "libpocketzap_ffi.dylib was not found")
-        }
-
-        let request: [String: Any] = ["method": method, "params": params]
-        let requestData: Data
-        do {
-            requestData = try JSONSerialization.data(withJSONObject: request)
-        } catch {
-            throw PocketZapCoreError.encoding(error.localizedDescription)
-        }
-        let requestString = String(decoding: requestData, as: UTF8.self)
-
-        let responsePtr: UnsafeMutablePointer<CChar>? = requestString.withCString { pointer in
-            api.invoke(UnsafeRawPointer(coreHandle), pointer)
-        }
-        guard let responsePtr else {
-            throw PocketZapCoreError.invalidResponse("core returned a null pointer")
-        }
-        defer { api.stringFree(responsePtr) }
-
-        let responseString = String(cString: responsePtr)
-        guard let responseData = responseString.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
-            throw PocketZapCoreError.invalidResponse(responseString)
-        }
-
-        if let ok = object["ok"] as? Bool, ok {
-            let payload: Any = object["data"] ?? NSNull()
-            return payload
-        }
-        let message = object["error"] as? String ?? "unknown core error"
-        throw PocketZapCoreError.core(message)
-    }
-
-    // MARK: - Loading
-
-    @discardableResult
-    private func loadIfNeeded() -> Bool {
+    // Must be called with write lock held.
+    private func loadLocked() -> Bool {
         if loadAttempted {
             return coreHandle != nil
         }
@@ -144,8 +151,6 @@ public actor RustCoreClient: PocketZapCoreClient {
     }
 
     private static func resolveAPIFromDefault() -> CoreAPI? {
-        // Darwin's RTLD_DEFAULT is (void *)-2; dlsym searches every loaded
-        // image, including symbols statically linked into the app executable.
         guard let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2) else {
             return nil
         }
@@ -237,6 +242,77 @@ public actor RustCoreClient: PocketZapCoreClient {
 
         var seen = Set<String>()
         return candidates.filter { seen.insert($0).inserted }
+    }
+}
+
+/// Runtime-loaded client for the shared Rust core.
+///
+/// The `libpocketzap_ffi` dylib is **not** linked at build time. It is loaded
+/// lazily with `dlopen`/`dlsym` from `POCKETZAP_CORE_LIB`, the app bundle, or a
+/// development build directory. All ledger math remains in Rust; when the
+/// library is missing the client reports `isAvailable == false` and throws
+/// `.unavailable` instead of reimplementing business logic.
+public final class RustCoreClient: PocketZapCoreClient, Sendable {
+    private let runtime = CoreRuntimeBox()
+    private let workQueue = DispatchQueue(
+        label: "space.bitos.pocketzap.rustcore",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
+    public init() {}
+
+    public var isAvailable: Bool {
+        get async {
+            await withCheckedContinuation { continuation in
+                workQueue.async { [runtime] in
+                    continuation.resume(returning: runtime.ensureLoaded())
+                }
+            }
+        }
+    }
+
+    public func shutdown() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            workQueue.async { [runtime] in
+                runtime.shutdown()
+                continuation.resume()
+            }
+        }
+    }
+
+    public func invoke(method: String, params: sending [String: Any]) async throws -> sending Any {
+        let request: [String: Any] = ["method": method, "params": params]
+        let requestData: Data
+        do {
+            requestData = try JSONSerialization.data(withJSONObject: request)
+        } catch {
+            throw PocketZapCoreError.encoding(error.localizedDescription)
+        }
+        let requestString = String(decoding: requestData, as: UTF8.self)
+
+        let responseString: String = try await withCheckedThrowingContinuation { continuation in
+            workQueue.async { [runtime] in
+                do {
+                    let raw = try runtime.invokeRaw(requestString: requestString)
+                    continuation.resume(returning: raw)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+
+        guard let responseData = responseString.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
+            throw PocketZapCoreError.invalidResponse(responseString)
+        }
+
+        if let ok = object["ok"] as? Bool, ok {
+            let payload: Any = object["data"] ?? NSNull()
+            return payload
+        }
+        let message = object["error"] as? String ?? "unknown core error"
+        throw PocketZapCoreError.core(message)
     }
 }
 

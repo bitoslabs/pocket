@@ -4,6 +4,9 @@ import android.content.Context
 import com.sun.jna.Pointer
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -33,6 +36,7 @@ object RustCore {
 
     private val bridgeRef: PocketZapCoreBridge by lazy { JnaPocketZapCoreBridge.load() }
     private val closed = AtomicBoolean(false)
+    private val handleLock = ReentrantReadWriteLock()
 
     @Volatile
     private var handle: Pointer? = null
@@ -61,11 +65,12 @@ object RustCore {
     }
 
     /** Override the core config (used by previews/tests). */
-    @Synchronized
     fun configure(rawConfigJson: String) {
-        closeHandleLocked()
-        configJson = rawConfigJson
-        closed.set(false)
+        handleLock.write {
+            closeHandleLocked()
+            configJson = rawConfigJson
+            closed.set(false)
+        }
     }
 
     /**
@@ -99,33 +104,47 @@ object RustCore {
         }
     }
 
-    @Synchronized
     fun invokeRaw(method: String, params: JsonObject = JsonObject(emptyMap())): String {
         if (!available) throw RustCoreException(JnaPocketZapCoreBridge.FALLBACK_ERROR)
-        val coreHandle = ensureHandle()
-            ?: throw RustCoreException("rust core handle could not be created (${loadError ?: "unknown"})")
         val request = buildJsonObject {
             put("method", method)
             if (params.isNotEmpty()) put("params", params)
+        }.toString()
+        // Use a read lock so concurrent FFI calls (e.g. local SQLite dashboard
+        // reads alongside background Nostr network sync) never block each other.
+        // PocketZapCore is internally thread-safe (RwLock + Mutex); only
+        // handle creation/teardown requires the write lock.
+        return handleLock.read {
+            val existing = handle
+            if (existing != null && !closed.get()) {
+                return@read bridgeRef.invoke(existing, request)
+            }
+            null
+        } ?: run {
+            ensureHandle()
+            handleLock.read {
+                val coreHandle = handle
+                    ?: throw RustCoreException("rust core handle could not be created (${loadError ?: "unknown"})")
+                bridgeRef.invoke(coreHandle, request)
+            }
         }
-        return bridgeRef.invoke(coreHandle, request.toString())
     }
 
-    @Synchronized
     fun shutdown() {
-        if (closed.getAndSet(true)) return
-        closeHandleLocked()
+        handleLock.write {
+            if (closed.getAndSet(true)) return
+            closeHandleLocked()
+        }
     }
 
-    @Synchronized
-    private fun ensureHandle(): Pointer? {
+    private fun ensureHandle(): Pointer? = handleLock.write {
         if (closed.get()) return null
         val existing = handle
         if (existing != null) return existing
         if (!bridgeRef.available) return null
         val created = bridgeRef.coreNew(configJson)
         handle = created
-        return created
+        created
     }
 
     private fun closeHandleLocked() {

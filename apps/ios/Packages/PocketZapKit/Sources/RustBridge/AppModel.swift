@@ -13,6 +13,8 @@ public final class AppModel {
 
     public private(set) var isAvailable = true
     public private(set) var isLoading = false
+    public private(set) var isLoadingSecondary = false
+    public private(set) var hasLoadedDashboard = false
     public private(set) var isBusy = false
     public var errorMessage: String?
 
@@ -21,16 +23,25 @@ public final class AppModel {
     public private(set) var dashboard: DashboardSnapshotDTO?
     public private(set) var accounts: [LedgerAccountDTO] = []
     public private(set) var accountBalances: [AccountBalanceDTO] = []
-    public private(set) var assets: [InvestmentAssetDTO] = []
+    public private(set) var assets: [InvestmentAssetDTO] = [] {
+        didSet { assetById = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) }) }
+    }
     public private(set) var assetPositionRows: [AssetPositionDTO] = []
-    public private(set) var transactions: [TransactionDTO] = []
+    public private(set) var transactions: [TransactionDTO] = [] {
+        didSet {
+            recentTransactions = Array(transactions.sorted { $0.createdAt > $1.createdAt }.prefix(6))
+        }
+    }
+    public private(set) var recentTransactions: [TransactionDTO] = []
     public private(set) var stats: TransactionStatsDTO?
     public private(set) var spendingByCategory: [CategorySpendingDTO] = []
     public private(set) var spendingTrend: CategoryTrendDTO?
     public private(set) var journal: [JournalEntryDTO] = []
     public private(set) var journalTags: [String: Int] = [:]
     public private(set) var categories: [CategoryDTO] = []
-    public private(set) var budgets: [BudgetDTO] = []
+    public private(set) var budgets: [BudgetDTO] = [] {
+        didSet { budgetById = Dictionary(uniqueKeysWithValues: budgets.map { ($0.id, $0) }) }
+    }
     public private(set) var budgetProgress: [BudgetProgressDTO] = []
     public private(set) var budgetAlerts: [BudgetProgressDTO] = []
     public private(set) var recurring: [RecurringRuleDTO] = []
@@ -46,11 +57,15 @@ public final class AppModel {
     public private(set) var owner = "guest"
     public private(set) var npub: String?
 
+    private var budgetById: [String: BudgetDTO] = [:]
+    private var assetById: [String: InvestmentAssetDTO] = [:]
     private let client: any PocketZapCoreClient
     private var didBootstrap = false
     private var autoFlushTask: Task<Void, Never>?
     private var autoAuthSyncTask: Task<Void, Never>?
+    private var backgroundWarmTask: Task<Void, Never>?
     private static let autoFlushDebounceNs: UInt64 = 800_000_000
+    private static let alertHealthStates: Set<String> = ["warning", "danger", "over_budget"]
 
     private enum ProfileCacheKey {
         static let name = "pocketzap.profileName"
@@ -88,12 +103,16 @@ public final class AppModel {
         prices.first(where: { $0.currency.uppercased() == primaryCurrency.uppercased() })
     }
 
-    public var recentTransactions: [TransactionDTO] {
-        Array(transactions.sorted { $0.createdAt > $1.createdAt }.prefix(6))
-    }
-
     public var categoryLookup: [String: CategoryDTO] {
         Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+    }
+
+    public func budget(byId id: String) -> BudgetDTO? {
+        budgetById[id]
+    }
+
+    public func asset(byId id: String) -> InvestmentAssetDTO? {
+        assetById[id]
     }
 
     public func fetchProfile() async -> ProfileMetadataDTO? {
@@ -171,27 +190,141 @@ public final class AppModel {
     public func refreshAll() async {
         guard !isLoading else { return }
         isLoading = true
+        isLoadingSecondary = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            isLoadingSecondary = false
+        }
 
         isAvailable = await client.isAvailable
         guard isAvailable else {
+            hasLoadedDashboard = true
             return
         }
 
-        await refreshAuth()
-        await refreshAccounts()
-        await refreshAssets()
-        await refreshDashboard()
-        await refreshTransactions()
-        await refreshCategories()
-        await refreshJournal()
-        await refreshBudgets()
-        await refreshRecurring()
-        await refreshPrice()
-        await refreshSync()
-        await refreshRelays()
+        let range = Self.currentMonthRange()
+        let c = client
+
+        // Stage 1: Fetch above-the-fold Home Dashboard essentials in parallel
+        // and apply in a single @MainActor batch so the hero balance, quick
+        // actions, totals, and recent activity render immediately.
+        async let authResult: Result<AuthInfoDTO, Error> = Self.capture { try await c.authInfo() }
+        async let accountsResult: Result<[LedgerAccountDTO], Error> = Self.capture { try await c.listAccounts() }
+        async let dashboardResult: Result<DashboardSnapshotDTO, Error> = Self.capture {
+            try await c.dashboardSnapshot(periodStartMs: range.start, periodEndMs: range.end)
+        }
+        async let txResult: Result<[TransactionDTO], Error> = Self.capture { try await c.listTransactions() }
+        async let pricesResult: Result<[PriceQuoteDTO], Error> = Self.capture { try await c.cachedPrices() }
+        async let syncResult: Result<SyncStatusDTO, Error> = Self.capture { try await c.syncStatus() }
+
+        let (authRes, accountsRes, dashboardRes, txRes, pricesRes, syncRes) =
+            await (authResult, accountsResult, dashboardResult, txResult, pricesResult, syncResult)
+
+        switch authRes {
+        case .success(let info):
+            authInfo = info
+            authenticated = info.authenticated ?? false
+            owner = info.owner ?? "guest"
+            npub = info.npub
+        case .failure(let error):
+            handle(error)
+        }
+        if case .success(let value) = accountsRes { accounts = value }
+        else if case .failure(let error) = accountsRes { handle(error) }
+        if case .success(let value) = dashboardRes { dashboard = value }
+        else if case .failure(let error) = dashboardRes { handle(error) }
+        if case .success(let value) = txRes { transactions = value }
+        else if case .failure(let error) = txRes { handle(error) }
+        if case .success(let value) = pricesRes { prices = value }
+        else if case .failure(let error) = pricesRes { handle(error) }
+        if case .success(let value) = syncRes { syncStatus = value }
+        else if case .failure(let error) = syncRes { handle(error) }
+
+        hasLoadedDashboard = true
+
+        // Stage 2: Fetch Home Dashboard analytics, budgets, assets, and alerts
+        // in parallel. Derive budgetAlerts from allBudgetProgress to avoid
+        // scanning all transactions twice in Rust.
+        async let assetsResult: Result<[InvestmentAssetDTO], Error> = Self.capture { try await c.listAssets() }
+        async let spendingResult: Result<[CategorySpendingDTO], Error> = Self.capture { try await c.spendingByCategory(days: 30) }
+        async let trendResult: Result<CategoryTrendDTO, Error> = Self.capture { try await c.spendingTrend(days: 30) }
+        async let budgetsResult: Result<[BudgetDTO], Error> = Self.capture { try await c.listBudgets() }
+        async let progressResult: Result<[BudgetProgressDTO], Error> = Self.capture { try await c.allBudgetProgress() }
+        async let upcomingResult: Result<[RecurringRuleDTO], Error> = Self.capture { try await c.upcomingRecurring(days: 30) }
+
+        let (assetsRes, spendingRes, trendRes, budgetsRes, progressRes, upcomingRes) =
+            await (assetsResult, spendingResult, trendResult, budgetsResult, progressResult, upcomingResult)
+
+        if case .success(let value) = assetsRes { assets = value }
+        else if case .failure(let error) = assetsRes { handle(error) }
+        if case .success(let value) = spendingRes { spendingByCategory = value }
+        else if case .failure(let error) = spendingRes { handle(error) }
+        if case .success(let value) = trendRes { spendingTrend = value }
+        else if case .failure(let error) = trendRes { handle(error) }
+        if case .success(let value) = budgetsRes { budgets = value }
+        else if case .failure(let error) = budgetsRes { handle(error) }
+        if case .success(let value) = progressRes {
+            budgetProgress = value
+            budgetAlerts = Self.deriveBudgetAlerts(from: value)
+        } else if case .failure(let error) = progressRes { handle(error) }
+        if case .success(let value) = upcomingRes { upcomingRecurring = value }
+        else if case .failure(let error) = upcomingRes { handle(error) }
+
+        isLoadingSecondary = false
+
+        // Stage 3: Warm secondary tabs (Ledger balances, Journal, Recurring,
+        // Categories, Relays) in the background so Home never waits on them.
+        backgroundWarmTask?.cancel()
+        backgroundWarmTask = Task { [weak self] in
+            guard let self else { return }
+            await self.refreshSecondaryTabs()
+        }
         Task { await refreshProfileCacheIfNeeded() }
+    }
+
+    private func refreshSecondaryTabs() async {
+        guard isAvailable else { return }
+        let c = client
+        async let balancesRes: Result<[AccountBalanceDTO], Error> = Self.capture { try await c.listAccountBalances() }
+        async let positionsRes: Result<[AssetPositionDTO], Error> = Self.capture { try await c.listAssetPositions() }
+        async let statsRes: Result<TransactionStatsDTO, Error> = Self.capture { try await c.transactionStats() }
+        async let categoriesRes: Result<[CategoryDTO], Error> = Self.capture { try await c.listCategories() }
+        async let journalRes: Result<[JournalEntryDTO], Error> = Self.capture { try await c.listJournal() }
+        async let tagsRes: Result<[String: Int], Error> = Self.capture { try await c.journalTags() }
+        async let recurringRes: Result<[RecurringRuleDTO], Error> = Self.capture { try await c.listRecurring() }
+        async let recStatsRes: Result<RecurringStatsDTO, Error> = Self.capture { try await c.recurringStats() }
+        async let relaysRes: Result<[String], Error> = Self.capture { try await c.listRelays() }
+
+        let (bal, pos, st, cat, jr, tags, rec, rStats, rel) = await (
+            balancesRes, positionsRes, statsRes, categoriesRes,
+            journalRes, tagsRes, recurringRes, recStatsRes, relaysRes
+        )
+        guard !Task.isCancelled else { return }
+
+        if case .success(let v) = bal { accountBalances = v }
+        if case .success(let v) = pos { assetPositionRows = v }
+        if case .success(let v) = st { stats = v }
+        if case .success(let v) = cat { categories = v }
+        if case .success(let v) = jr { journal = v }
+        if case .success(let v) = tags { journalTags = v }
+        if case .success(let v) = rec { recurring = v }
+        if case .success(let v) = rStats { recurringStats = v }
+        if case .success(let v) = rel { relays = v }
+    }
+
+    private static func deriveBudgetAlerts(from progress: [BudgetProgressDTO]) -> [BudgetProgressDTO] {
+        progress
+            .filter { alertHealthStates.contains($0.health) }
+            .sorted { $0.percentage > $1.percentage }
+    }
+
+    private static func capture<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, Error> {
+        do {
+            return .success(try await work())
+        } catch {
+            return .failure(error)
+        }
     }
 
     public func clearError() {
@@ -254,9 +387,16 @@ public final class AppModel {
 
     public func refreshBudgets() async {
         guard isAvailable else { return }
-        do { budgets = try await client.listBudgets() } catch { handle(error) }
-        do { budgetProgress = try await client.allBudgetProgress() } catch { handle(error) }
-        do { budgetAlerts = try await client.budgetAlerts() } catch { handle(error) }
+        let c = client
+        async let bRes: Result<[BudgetDTO], Error> = Self.capture { try await c.listBudgets() }
+        async let pRes: Result<[BudgetProgressDTO], Error> = Self.capture { try await c.allBudgetProgress() }
+        let (budgetsResult, progressResult) = await (bRes, pRes)
+        if case .success(let value) = budgetsResult { budgets = value }
+        else if case .failure(let error) = budgetsResult { handle(error) }
+        if case .success(let value) = progressResult {
+            budgetProgress = value
+            budgetAlerts = Self.deriveBudgetAlerts(from: value)
+        } else if case .failure(let error) = progressResult { handle(error) }
     }
 
     public func refreshRecurring() async {
@@ -867,12 +1007,13 @@ public final class AppModel {
     }
 
     private func refreshAfterLedgerChange() async {
-        await refreshAccounts()
-        await refreshAssets()
-        await refreshDashboard()
-        await refreshTransactions()
-        await refreshBudgets()
-        await refreshSync()
+        async let a: Void = refreshAccounts()
+        async let asst: Void = refreshAssets()
+        async let d: Void = refreshDashboard()
+        async let tx: Void = refreshTransactions()
+        async let b: Void = refreshBudgets()
+        async let s: Void = refreshSync()
+        _ = await (a, asst, d, tx, b, s)
     }
 
     private func requireCore() -> Bool {

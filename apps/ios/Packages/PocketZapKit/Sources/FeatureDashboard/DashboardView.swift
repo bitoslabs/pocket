@@ -51,36 +51,37 @@ public struct DashboardView: View {
                     PocketZapErrorBanner(message: error) { model.clearError() }
                 }
 
-                if !hasAccount || !hasEntry {
-                    gettingStartedCard
-                }
-
-                balanceHero
-                quickActions
-                weeklySpendingCard
-                budgetGoalCard
-                totalsCard
-
-                if !model.budgetAlerts.isEmpty {
-                    budgetAlertsCard
-                }
-                if !model.spendingByCategory.isEmpty {
-                    spendingCard
-                }
-                recentTransactionsCard
-                if !(model.dashboard?.assetPositions.isEmpty ?? true) {
-                    assetPositionsCard
-                }
-
-                if model.isLoading {
-                    HStack {
-                        Spacer()
-                        ProgressView().tint(PocketZapColors.accent)
-                        Spacer()
+                if !model.hasLoadedDashboard && model.isLoading {
+                    DashboardSkeletonView()
+                        .transition(.opacity)
+                } else {
+                    if !hasAccount || !hasEntry {
+                        gettingStartedCard
                     }
-                    .padding(.vertical, PocketZapSpacing.sm)
+
+                    balanceHero
+                    quickActions
+                    if model.isLoadingSecondary && model.spendingTrend == nil {
+                        DashboardAnalyticsSkeletonCard()
+                    } else {
+                        weeklySpendingCard
+                    }
+                    budgetGoalCard
+                    totalsCard
+
+                    if !model.budgetAlerts.isEmpty {
+                        budgetAlertsCard
+                    }
+                    if !model.spendingByCategory.isEmpty {
+                        spendingCard
+                    }
+                    recentTransactionsCard
+                    if !(model.dashboard?.assetPositions.isEmpty ?? true) {
+                        assetPositionsCard
+                    }
                 }
             }
+            .animation(.easeOut(duration: 0.25), value: model.hasLoadedDashboard)
             .padding(compact ? PocketZapSpacing.md : PocketZapSpacing.lg)
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
@@ -441,7 +442,7 @@ public struct DashboardView: View {
     @ViewBuilder
     private var budgetGoalCard: some View {
         if let progress = model.budgetProgress.first {
-            let budget = model.budgets.first(where: { $0.id == progress.budgetId })
+            let budget = model.budget(byId: progress.budgetId)
             let fraction = min(max(progress.percentage / 100, 0), 1)
             let tint = healthColor(progress)
             PocketZapCard {
@@ -569,7 +570,7 @@ public struct DashboardView: View {
                         )
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
-                                Text(model.budgets.first(where: { $0.id == progress.budgetId })?.name ?? progress.budgetId)
+                                Text(model.budget(byId: progress.budgetId)?.name ?? progress.budgetId)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(PocketZapColors.text)
                                     .lineLimit(1)
@@ -836,7 +837,7 @@ public struct DashboardView: View {
     // MARK: - Helpers
 
     private func assetName(for id: String) -> String {
-        model.assets.first(where: { $0.id == id })?.name ?? id
+        model.asset(byId: id)?.name ?? id
     }
 
     private func tint(for type: TxType) -> Color {

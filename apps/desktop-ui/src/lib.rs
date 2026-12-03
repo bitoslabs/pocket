@@ -1332,8 +1332,12 @@ fn ai_snippet(text: &str, max: usize) -> String {
     }
 }
 
+struct AutoSyncOutcome {
+    merged: usize,
+}
+
 struct DesktopApp {
-    core: PocketZapCore,
+    core: Arc<PocketZapCore>,
     db_label: String,
     style_applied: bool,
     appearance: PzAppearance,
@@ -1426,6 +1430,9 @@ struct DesktopApp {
     ai_recording: bool,
     ai_transcribing: bool,
     ai_dictation_status: Option<String>,
+    auto_sync_due: Option<Instant>,
+    auto_sync_in_flight: bool,
+    auto_sync_rx: Option<mpsc::Receiver<AutoSyncOutcome>>,
 }
 
 impl DesktopApp {
@@ -1436,7 +1443,7 @@ impl DesktopApp {
         let ai_client = AiClient::new(default_ai_session_path());
         let ai_connected = ai_client.has_session();
         let mut app = Self {
-            core,
+            core: Arc::new(core),
             db_label,
             style_applied: false,
             appearance,
@@ -1527,9 +1534,89 @@ impl DesktopApp {
             ai_recording: false,
             ai_transcribing: false,
             ai_dictation_status: None,
+            auto_sync_due: None,
+            auto_sync_in_flight: false,
+            auto_sync_rx: None,
         };
         app.refresh_all();
+        if app.sync.as_ref().is_some_and(|s| s.authenticated) {
+            app.trigger_auth_sync();
+        }
         app
+    }
+
+    fn schedule_auto_flush(&mut self) {
+        if !self.sync.as_ref().is_some_and(|s| s.authenticated) {
+            return;
+        }
+        self.auto_sync_due = Some(Instant::now() + Duration::from_millis(800));
+    }
+
+    fn trigger_auth_sync(&mut self) {
+        if !self.sync.as_ref().is_some_and(|s| s.authenticated) {
+            return;
+        }
+        self.auto_sync_due = None;
+        self.auto_sync_in_flight = true;
+        let core = Arc::clone(&self.core);
+        let (tx, rx) = mpsc::channel();
+        self.auto_sync_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = core.sync_flush(now_ms());
+            let merged = core.sync_pull(now_ms()).map(|r| r.merged).unwrap_or(0);
+            let _ = tx.send(AutoSyncOutcome { merged });
+        });
+    }
+
+    fn cancel_auto_sync(&mut self) {
+        self.auto_sync_due = None;
+        self.auto_sync_in_flight = false;
+        self.auto_sync_rx = None;
+    }
+
+    fn pump_auto_sync(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.auto_sync_rx {
+            match rx.try_recv() {
+                Ok(outcome) => {
+                    self.auto_sync_rx = None;
+                    self.auto_sync_in_flight = false;
+                    if outcome.merged > 0 {
+                        self.refresh_all();
+                    } else {
+                        self.refresh_sync();
+                        self.refresh_dashboard();
+                    }
+                    ctx.request_repaint();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.auto_sync_rx = None;
+                    self.auto_sync_in_flight = false;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(200));
+                }
+            }
+        }
+
+        if !self.auto_sync_in_flight {
+            if let Some(due) = self.auto_sync_due {
+                let now = Instant::now();
+                if now >= due {
+                    self.auto_sync_due = None;
+                    self.auto_sync_in_flight = true;
+                    let core = Arc::clone(&self.core);
+                    let (tx, rx) = mpsc::channel();
+                    self.auto_sync_rx = Some(rx);
+                    std::thread::spawn(move || {
+                        let _ = core.sync_flush(now_ms());
+                        let _ = tx.send(AutoSyncOutcome { merged: 0 });
+                    });
+                    ctx.request_repaint_after(Duration::from_millis(200));
+                } else {
+                    ctx.request_repaint_after(due.saturating_duration_since(now));
+                }
+            }
+        }
     }
 
     // -- Shared helpers ----------------------------------------------------
@@ -1603,6 +1690,8 @@ impl DesktopApp {
                         self.refresh_transactions();
                     }
                 }
+                self.refresh_sync();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -1684,6 +1773,7 @@ impl DesktopApp {
     }
 
     fn perform_erase(&mut self) {
+        self.cancel_auto_sync();
         match self.core.erase_all_data(now_ms()) {
             Ok(()) => {
                 self.ai_client.clear();
@@ -2007,6 +2097,7 @@ impl DesktopApp {
                 };
                 self.refresh_accounts();
                 self.refresh_dashboard();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2035,6 +2126,7 @@ impl DesktopApp {
                 self.set_ok(format!("Asset {} created", saved.name));
                 self.quick_asset = QuickAssetForm::default();
                 self.refresh_assets();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2078,6 +2170,7 @@ impl DesktopApp {
                 self.account_form = AccountForm::default();
                 self.refresh_accounts();
                 self.refresh_dashboard();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2109,6 +2202,7 @@ impl DesktopApp {
                 self.set_ok(format!("Asset {} saved", saved.name));
                 self.asset_form = AssetForm::default();
                 self.refresh_assets();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2256,6 +2350,8 @@ impl DesktopApp {
                 self.tx_form = TxForm::default();
                 self.refresh_transactions();
                 self.refresh_dashboard();
+                self.refresh_sync();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2330,6 +2426,8 @@ impl DesktopApp {
                 self.set_ok("Journal entry saved");
                 self.journal_form = JournalForm::default();
                 self.refresh_journal();
+                self.refresh_sync();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2423,6 +2521,7 @@ impl DesktopApp {
                 self.budget_form = BudgetForm::default();
                 self.refresh_budgets();
                 self.refresh_dashboard();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -2538,6 +2637,7 @@ impl DesktopApp {
                 self.set_ok(format!("Recurring rule {} saved", saved.name));
                 self.recurring_form = RecurringForm::default();
                 self.refresh_recurring();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -4593,6 +4693,10 @@ impl DesktopApp {
                         self.refresh_recurring();
                         self.refresh_transactions();
                         self.refresh_dashboard();
+                        if count > 0 {
+                            self.refresh_sync();
+                            self.schedule_auto_flush();
+                        }
                     }
                     Err(error) => self.error = error.to_string(),
                 }
@@ -5693,6 +5797,8 @@ impl DesktopApp {
                 self.set_ok("Transaction saved from assistant draft");
                 self.refresh_transactions();
                 self.refresh_dashboard();
+                self.refresh_sync();
+                self.schedule_auto_flush();
             }
             Err(error) => self.error = error.to_string(),
         }
@@ -6243,6 +6349,7 @@ impl DesktopApp {
                                 self.import_secret.clear();
                                 self.set_ok(format!("Imported account {}", info.npub));
                                 self.refresh_all();
+                                self.trigger_auth_sync();
                             }
                             Err(error) => self.error = error.to_string(),
                         }
@@ -6261,11 +6368,13 @@ impl DesktopApp {
                                 info.npub
                             ));
                             self.refresh_all();
+                            self.trigger_auth_sync();
                         }
                         Err(error) => self.error = error.to_string(),
                     }
                 }
                 if ui.button("Log out").clicked() {
+                    self.cancel_auto_sync();
                     let result = self.core.logout(now_ms());
                     match result {
                         Ok(()) => {
@@ -6585,6 +6694,7 @@ impl DesktopApp {
                         self.restore_text.clear();
                         self.set_ok(format!("Restored {} records", report.imported));
                         self.refresh_all();
+                        self.schedule_auto_flush();
                     }
                     Err(error) => self.error = error.to_string(),
                 }
@@ -6669,6 +6779,7 @@ impl DesktopApp {
                                 self.new_category_name.clear();
                                 self.set_ok("Category created");
                                 self.refresh_categories();
+                                self.schedule_auto_flush();
                             }
                             Err(error) => self.error = error.to_string(),
                         }
@@ -6923,6 +7034,7 @@ impl eframe::App for DesktopApp {
 
         self.pump_ai_events(ctx);
         self.pump_dictation_events(ctx);
+        self.pump_auto_sync(ctx);
         self.handle_shortcuts(ctx);
         self.top_bar(ctx);
         self.status_bar(ctx);

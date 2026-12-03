@@ -36,14 +36,18 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
         call("auth.info", JsonObject(emptyMap()), AuthInfo.serializer(), AuthInfo())
 
     suspend fun generateAccount(): AuthCredentials =
-        callWrite("auth.generate", JsonObject(emptyMap()), AuthCredentials.serializer())
+        callWrite("auth.generate", JsonObject(emptyMap()), AuthCredentials.serializer()).also {
+            AutoSyncCoordinator.triggerAuthSync(core)
+        }
 
     suspend fun importAccount(secret: String, claimGuest: Boolean = true): AuthCredentials {
         val params = buildJsonObject {
             put("secret", secret)
             put("claimGuest", claimGuest)
         }
-        return callWrite("auth.import", params, AuthCredentials.serializer())
+        return callWrite("auth.import", params, AuthCredentials.serializer()).also {
+            AutoSyncCoordinator.triggerAuthSync(core)
+        }
     }
 
     suspend fun connectRemoteSigner(input: String, claimGuest: Boolean = true): RemoteSignerConnect {
@@ -51,7 +55,9 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
             put("input", input)
             put("claimGuest", claimGuest)
         }
-        return callWrite("auth.nip46.connect", params, RemoteSignerConnect.serializer())
+        return callWrite("auth.nip46.connect", params, RemoteSignerConnect.serializer()).also {
+            AutoSyncCoordinator.triggerAuthSync(core)
+        }
     }
 
     suspend fun startNostrConnect(): NostrConnectStart =
@@ -59,7 +65,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun pollNostrConnect(id: String): NostrConnectPoll {
         val params = buildJsonObject { put("id", id) }
-        return callWrite("auth.nip46.poll", params, NostrConnectPoll.serializer())
+        return callWrite("auth.nip46.poll", params, NostrConnectPoll.serializer()).also {
+            if (it.status == "connected") {
+                AutoSyncCoordinator.triggerAuthSync(core)
+            }
+        }
     }
 
     suspend fun cancelNostrConnect(id: String) {
@@ -71,14 +81,18 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
             put("session", session)
             put("claimGuest", claimGuest)
         }
-        return callWrite("auth.nip46.restore", params, AuthCredentials.serializer())
+        return callWrite("auth.nip46.restore", params, AuthCredentials.serializer()).also {
+            AutoSyncCoordinator.triggerAuthSync(core)
+        }
     }
 
     suspend fun logout() {
+        AutoSyncCoordinator.cancelPending()
         unitCall("auth.logout", JsonObject(emptyMap()))
     }
 
     suspend fun eraseAllData() {
+        AutoSyncCoordinator.cancelPending()
         unitCall("data.eraseAll", JsonObject(emptyMap()))
     }
 
@@ -162,18 +176,18 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertAccount(account: LedgerAccount): LedgerAccount {
         val params = core.json.encodeToJsonElement(LedgerAccount.serializer(), account).jsonObject
-        return callWrite("accounts.upsert", params, LedgerAccount.serializer())
+        return callSyncedWrite("accounts.upsert", params, LedgerAccount.serializer())
     }
 
     suspend fun setDefaultAccount(id: String): List<LedgerAccount> =
-        callWrite(
+        callSyncedWrite(
             "accounts.setDefault",
             buildJsonObject { put("id", id) },
             ListSerializer(LedgerAccount.serializer()),
         )
 
     suspend fun deleteAccount(id: String) {
-        unitCall("accounts.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("accounts.delete", buildJsonObject { put("id", id) })
     }
 
     suspend fun accountBalances(): List<AccountBalance> =
@@ -209,11 +223,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertAsset(asset: InvestmentAsset): InvestmentAsset {
         val params = core.json.encodeToJsonElement(InvestmentAsset.serializer(), asset).jsonObject
-        return callWrite("assets.upsert", params, InvestmentAsset.serializer())
+        return callSyncedWrite("assets.upsert", params, InvestmentAsset.serializer())
     }
 
     suspend fun deleteAsset(id: String) {
-        unitCall("assets.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("assets.delete", buildJsonObject { put("id", id) })
     }
 
     suspend fun assetPositions(): List<AssetPosition> =
@@ -250,11 +264,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertTransaction(transaction: Transaction): Transaction {
         val params = core.json.encodeToJsonElement(Transaction.serializer(), transaction).jsonObject
-        return callWrite("transactions.upsert", params, Transaction.serializer())
+        return callSyncedWrite("transactions.upsert", params, Transaction.serializer())
     }
 
     suspend fun deleteTransaction(id: String) {
-        unitCall("transactions.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("transactions.delete", buildJsonObject { put("id", id) })
     }
 
     suspend fun transactionStats(): Stats =
@@ -309,11 +323,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertJournal(entry: JournalEntry): JournalEntry {
         val params = core.json.encodeToJsonElement(JournalEntry.serializer(), entry).jsonObject
-        return callWrite("journal.upsert", params, JournalEntry.serializer())
+        return callSyncedWrite("journal.upsert", params, JournalEntry.serializer())
     }
 
     suspend fun deleteJournal(id: String) {
-        unitCall("journal.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("journal.delete", buildJsonObject { put("id", id) })
     }
 
     suspend fun journalTags(): Map<String, Int> =
@@ -336,11 +350,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertCategory(category: Category): Category {
         val params = core.json.encodeToJsonElement(Category.serializer(), category).jsonObject
-        return callWrite("categories.upsert", params, Category.serializer())
+        return callSyncedWrite("categories.upsert", params, Category.serializer())
     }
 
     suspend fun deleteCategory(id: String) {
-        unitCall("categories.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("categories.delete", buildJsonObject { put("id", id) })
     }
 
     // ---- Budgets ---------------------------------------------------------
@@ -350,11 +364,11 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertBudget(budget: Budget): Budget {
         val params = core.json.encodeToJsonElement(Budget.serializer(), budget).jsonObject
-        return callWrite("budgets.upsert", params, Budget.serializer())
+        return callSyncedWrite("budgets.upsert", params, Budget.serializer())
     }
 
     suspend fun deleteBudget(id: String) {
-        unitCall("budgets.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("budgets.delete", buildJsonObject { put("id", id) })
     }
 
     suspend fun budgetProgress(id: String): BudgetProgress {
@@ -390,15 +404,17 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun upsertRecurring(rule: RecurringRule): RecurringRule {
         val params = core.json.encodeToJsonElement(RecurringRule.serializer(), rule).jsonObject
-        return callWrite("recurring.upsert", params, RecurringRule.serializer())
+        return callSyncedWrite("recurring.upsert", params, RecurringRule.serializer())
     }
 
     suspend fun deleteRecurring(id: String) {
-        unitCall("recurring.delete", buildJsonObject { put("id", id) })
+        syncedUnitCall("recurring.delete", buildJsonObject { put("id", id) })
     }
 
     suspend fun generateDueRecurring(): Int =
-        callWrite("recurring.generateDue", JsonObject(emptyMap()), Int.serializer())
+        callWrite("recurring.generateDue", JsonObject(emptyMap()), Int.serializer()).also { count ->
+            if (count > 0) AutoSyncCoordinator.scheduleFlush(core)
+        }
 
     suspend fun upcomingRecurring(days: Int = 30): List<RecurringRule> {
         val params = buildJsonObject { put("days", days) }
@@ -442,7 +458,7 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
 
     suspend fun importBackup(ciphertext: String): BackupImport {
         val params = buildJsonObject { put("ciphertext", ciphertext) }
-        return callWrite("backup.import", params, BackupImport.serializer())
+        return callSyncedWrite("backup.import", params, BackupImport.serializer())
     }
 
     // ---- Price -----------------------------------------------------------
@@ -500,5 +516,18 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
     ): T = withContext(Dispatchers.IO) {
         if (!core.available) throw RustCoreException(JnaPocketZapCoreBridge.FALLBACK_ERROR)
         core.invoke(method, params, serializer)
+    }
+
+    private suspend fun <T> callSyncedWrite(
+        method: String,
+        params: JsonObject,
+        serializer: DeserializationStrategy<T>,
+    ): T = callWrite(method, params, serializer).also {
+        AutoSyncCoordinator.scheduleFlush(core)
+    }
+
+    private suspend fun syncedUnitCall(method: String, params: JsonObject) {
+        unitCall(method, params)
+        AutoSyncCoordinator.scheduleFlush(core)
     }
 }

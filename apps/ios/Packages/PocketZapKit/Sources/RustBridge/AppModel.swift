@@ -48,6 +48,9 @@ public final class AppModel {
 
     private let client: any PocketZapCoreClient
     private var didBootstrap = false
+    private var autoFlushTask: Task<Void, Never>?
+    private var autoAuthSyncTask: Task<Void, Never>?
+    private static let autoFlushDebounceNs: UInt64 = 800_000_000
 
     private enum ProfileCacheKey {
         static let name = "pocketzap.profileName"
@@ -160,6 +163,9 @@ public final class AppModel {
         guard !didBootstrap else { return }
         didBootstrap = true
         await refreshAll()
+        if authenticated {
+            scheduleAuthSync()
+        }
     }
 
     public func refreshAll() async {
@@ -285,6 +291,7 @@ public final class AppModel {
         do {
             _ = try await client.upsertTransaction(transaction)
             await refreshAfterLedgerChange()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -298,6 +305,7 @@ public final class AppModel {
         do {
             try await client.deleteTransaction(id: transaction.id)
             await refreshAfterLedgerChange()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -313,6 +321,7 @@ public final class AppModel {
             await refreshAccounts()
             await refreshDashboard()
             await refreshTransactions()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -326,6 +335,7 @@ public final class AppModel {
             _ = try await client.setDefaultAccount(id: account.id)
             await refreshAccounts()
             await refreshDashboard()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -340,6 +350,7 @@ public final class AppModel {
             try await client.deleteAccount(id: account.id)
             await refreshAccounts()
             await refreshDashboard()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -353,6 +364,7 @@ public final class AppModel {
         do {
             _ = try await client.upsertAsset(asset)
             await refreshAssets()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -366,6 +378,7 @@ public final class AppModel {
         do {
             try await client.deleteAsset(id: asset.id)
             await refreshAssets()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -381,6 +394,8 @@ public final class AppModel {
         do {
             _ = try await client.upsertJournal(entry)
             await refreshJournal()
+            await refreshSync()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -394,6 +409,8 @@ public final class AppModel {
         do {
             try await client.deleteJournal(id: entry.id)
             await refreshJournal()
+            await refreshSync()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -409,6 +426,7 @@ public final class AppModel {
         do {
             _ = try await client.upsertCategory(category)
             await refreshCategories()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -422,6 +440,7 @@ public final class AppModel {
         do {
             try await client.deleteCategory(id: category.id)
             await refreshCategories()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -438,6 +457,7 @@ public final class AppModel {
             _ = try await client.upsertBudget(budget)
             await refreshBudgets()
             await refreshDashboard()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -451,6 +471,7 @@ public final class AppModel {
         do {
             try await client.deleteBudget(id: budget.id)
             await refreshBudgets()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -466,6 +487,7 @@ public final class AppModel {
         do {
             _ = try await client.upsertRecurring(rule)
             await refreshRecurring()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -479,6 +501,7 @@ public final class AppModel {
         do {
             try await client.deleteRecurring(id: rule.id)
             await refreshRecurring()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -493,7 +516,9 @@ public final class AppModel {
             let generated = try await client.generateDueRecurring()
             await refreshRecurring()
             await refreshAfterLedgerChange()
-            if generated == 0 {
+            if generated > 0 {
+                scheduleAutoFlush()
+            } else {
                 errorMessage = nil
             }
             return true
@@ -549,6 +574,7 @@ public final class AppModel {
             _ = try await client.importAccount(secret: secret, claimGuest: true)
             await refreshAuth()
             await refreshAll()
+            if authenticated { scheduleAuthSync() }
             return authenticated
         } catch {
             handle(error)
@@ -562,6 +588,7 @@ public final class AppModel {
             let info = try await client.generateAccount()
             await refreshAuth()
             await refreshAll()
+            if authenticated { scheduleAuthSync() }
             return info
         } catch {
             handle(error)
@@ -575,6 +602,7 @@ public final class AppModel {
             let result = try await client.connectRemoteSigner(input: input)
             await refreshAuth()
             await refreshAll()
+            if authenticated { scheduleAuthSync() }
             return result
         } catch {
             handle(error)
@@ -599,6 +627,7 @@ public final class AppModel {
             if result.status == "connected" {
                 await refreshAuth()
                 await refreshAll()
+                if authenticated { scheduleAuthSync() }
             }
             return result
         } catch {
@@ -622,6 +651,7 @@ public final class AppModel {
             _ = try await client.restoreRemoteSigner(session: session)
             await refreshAuth()
             await refreshAll()
+            if authenticated { scheduleAuthSync() }
             return authenticated
         } catch {
             handle(error)
@@ -632,6 +662,7 @@ public final class AppModel {
     @discardableResult
     public func logout() async -> Bool {
         guard requireCore() else { return false }
+        cancelAutoSync()
         do {
             try await client.logout()
             await refreshAuth()
@@ -648,6 +679,7 @@ public final class AppModel {
     @discardableResult
     public func eraseAllData() async -> Bool {
         guard requireCore() else { return false }
+        cancelAutoSync()
         do {
             try await client.eraseAllData()
             await refreshAuth()
@@ -690,6 +722,7 @@ public final class AppModel {
         do {
             _ = try await client.invoke(method: "backup.import", params: ["ciphertext": trimmed])
             await refreshAll()
+            scheduleAutoFlush()
             return true
         } catch {
             handle(error)
@@ -797,6 +830,41 @@ public final class AppModel {
     }
 
     // MARK: - Internals
+
+    private func scheduleAutoFlush() {
+        guard isAvailable, authenticated else { return }
+        autoFlushTask?.cancel()
+        autoFlushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.autoFlushDebounceNs)
+            guard !Task.isCancelled, let self, self.isAvailable, self.authenticated else { return }
+            _ = try? await self.client.flush()
+            guard !Task.isCancelled else { return }
+            await self.refreshSync()
+        }
+    }
+
+    private func scheduleAuthSync() {
+        guard isAvailable, authenticated else { return }
+        autoAuthSyncTask?.cancel()
+        autoAuthSyncTask = Task { [weak self] in
+            guard let self, self.isAvailable, self.authenticated else { return }
+            _ = try? await self.client.flush()
+            let pullReport = try? await self.client.pull()
+            guard !Task.isCancelled else { return }
+            if (pullReport?.merged ?? 0) > 0 {
+                await self.refreshAll()
+            } else {
+                await self.refreshSync()
+            }
+        }
+    }
+
+    private func cancelAutoSync() {
+        autoFlushTask?.cancel()
+        autoFlushTask = nil
+        autoAuthSyncTask?.cancel()
+        autoAuthSyncTask = nil
+    }
 
     private func refreshAfterLedgerChange() async {
         await refreshAccounts()

@@ -10,7 +10,7 @@ pub mod c_api;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use pocketzap_domain::{
     account_balance, asset_positions, balances_by_currency, budget_progress_at, cash_balance,
@@ -247,6 +247,7 @@ pub struct PocketZapCore {
     pending_nip46: RwLock<Option<(String, NostrConnectPending)>>,
     rates: RwLock<BTreeMap<String, PriceQuote>>,
     last_synced_at: RwLock<i64>,
+    flush_lock: Mutex<()>,
 }
 
 impl PocketZapCore {
@@ -289,6 +290,7 @@ impl PocketZapCore {
             pending_nip46: RwLock::new(None),
             rates: RwLock::new(rates),
             last_synced_at: RwLock::new(last_synced_at),
+            flush_lock: Mutex::new(()),
         })
     }
 
@@ -1534,10 +1536,23 @@ impl PocketZapCore {
 
     /// Publish every due outbox entry as an encrypted, signed NIP-78 event.
     pub fn sync_flush(&self, at_ms: i64) -> Result<FlushReport, ContractError> {
+        let _flush_guard = self
+            .flush_lock
+            .lock()
+            .map_err(|_| ContractError::Internal("sync flush lock".into()))?;
         let owner = self.active_owner()?;
         if owner == GUEST_OWNER {
             return Ok(FlushReport {
                 pending: self.pending_count()?,
+                ..Default::default()
+            });
+        }
+
+        let due = self.sync.due_pending(&owner, at_ms)?;
+        if due.is_empty() {
+            return Ok(FlushReport {
+                pending: self.pending_count()?,
+                last_synced_at: self.last_synced(),
                 ..Default::default()
             });
         }
@@ -1548,7 +1563,6 @@ impl PocketZapCore {
             .map_err(|_| ContractError::Internal("signer read lock".into()))?;
         let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
 
-        let due = self.sync.due_pending(&owner, at_ms)?;
         let pool = RelayPool::new(self.relays()?);
         let mut report = FlushReport::default();
 

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.ai.AiClient
 import space.bitos.pocketzap.core.rustbridge.AuthInfo
+import space.bitos.pocketzap.core.rustbridge.AutoSyncCoordinator
 import space.bitos.pocketzap.core.rustbridge.AssetPosition
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
 import space.bitos.pocketzap.core.rustbridge.Category
@@ -101,6 +102,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     init {
         load()
+        viewModelScope.launch {
+            AutoSyncCoordinator.events.collect { event ->
+                if (event.merged > 0) {
+                    load()
+                } else {
+                    val latestSync = runCatching { repository.syncStatus() }.getOrNull() ?: return@collect
+                    state = state.copy(syncStatus = latestSync)
+                }
+            }
+        }
     }
 
     fun load() {

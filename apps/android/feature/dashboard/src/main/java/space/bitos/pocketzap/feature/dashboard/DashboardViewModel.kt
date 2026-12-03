@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.Calendar
 import kotlinx.coroutines.launch
+import space.bitos.pocketzap.core.rustbridge.AutoSyncCoordinator
 import space.bitos.pocketzap.core.rustbridge.Budget
 import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.CategorySpending
@@ -49,6 +50,17 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         load()
+        viewModelScope.launch {
+            AutoSyncCoordinator.events.collect { event ->
+                if (event.merged > 0) {
+                    load()
+                } else {
+                    val current = state.snapshot ?: return@collect
+                    val latestSync = runCatching { repository.syncStatus() }.getOrNull() ?: return@collect
+                    state = state.copy(snapshot = current.copy(sync = latestSync))
+                }
+            }
+        }
     }
 
     fun load() {

@@ -168,9 +168,19 @@ fun AssistantScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text, imeBottom) {
+    LaunchedEffect(state.messages.size, imeBottom) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.lastIndex)
+        }
+    }
+
+    LaunchedEffect(state.messages.lastOrNull()?.text) {
+        val last = state.messages.lastOrNull() ?: return@LaunchedEffect
+        if (last.streaming) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (lastVisible >= state.messages.lastIndex - 1) {
+                listState.scrollToItem(state.messages.lastIndex)
+            }
         }
     }
 
@@ -610,7 +620,10 @@ private fun MessageRow(
                         Text("Thinking…", fontSize = 12.sp, color = PzColors.muted)
                     }
                 } else {
-                    Text(message.text, color = PzColors.text)
+                    AssistantMarkdownText(
+                        markdown = message.text,
+                        streaming = message.streaming,
+                    )
                 }
             }
         }

@@ -105,18 +105,22 @@ public struct AIAssistantView: View {
                     .padding(PocketZapSpacing.lg)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: assistant.messages.count) { _, _ in scroll(proxy) }
-                .onChange(of: assistant.messages.last?.text) { _, _ in scroll(proxy) }
+                .onChange(of: assistant.messages.count) { _, _ in scroll(proxy, animated: true) }
+                .onChange(of: assistant.messages.last?.text) { _, _ in scroll(proxy, animated: false) }
                 .onChange(of: isInputFocused) { _, focused in
-                    if focused { scroll(proxy) }
+                    if focused { scroll(proxy, animated: true) }
                 }
             }
         }
     }
 
-    private func scroll(_ proxy: ScrollViewProxy) {
+    private func scroll(_ proxy: ScrollViewProxy, animated: Bool) {
         guard let last = assistant.messages.last else { return }
-        withAnimation(.easeOut(duration: 0.15)) {
+        if animated {
+            withAnimation(.easeOut(duration: 0.15)) {
+                proxy.scrollTo(last.id, anchor: .bottom)
+            }
+        } else {
             proxy.scrollTo(last.id, anchor: .bottom)
         }
     }
@@ -223,10 +227,7 @@ public struct AIAssistantView: View {
                                 .foregroundStyle(PocketZapColors.muted)
                         }
                     } else {
-                        Text(item.text)
-                            .font(.callout)
-                            .foregroundStyle(PocketZapColors.text)
-                            .textSelection(.enabled)
+                        AIMarkdownView(markdown: item.text, isStreaming: item.isStreaming)
                     }
                 }
                 Spacer(minLength: 40)

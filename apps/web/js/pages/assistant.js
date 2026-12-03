@@ -17,6 +17,7 @@ import { executeTool, buildContext, POCKETZAP_TOOL_NAMES } from '../services/ai-
 import { openTopupModal } from '../components/topup-modal.js';
 import { openTxModal } from '../components/tx-modal.js';
 import { Icons, SolarIcons } from '../utils/icons.js';
+import { renderMarkdownFragment } from '../utils/markdown.js';
 import { toast } from '../utils/ui.js';
 import van from '../vendor/van.js';
 
@@ -424,14 +425,22 @@ export class AssistantPage extends Component {
         if (message.role === 'proposal') {
             return this._proposalNode(message, index);
         }
-        return div(
-            { class: 'ai-msg assistant' },
-            div(
-                { class: 'ai-bubble' },
-                message.content ||
-                    (message.streaming ? span({ class: 'ai-typing' }, t('ai.thinking')) : '')
-            )
-        );
+        const bubble = div({ class: 'ai-bubble ai-md' });
+        this._fillAssistantBubble(bubble, message);
+        message._bubble = bubble;
+        return div({ class: 'ai-msg assistant' }, bubble);
+    }
+
+    _fillAssistantBubble(bubble, message) {
+        if (!message.content && message.streaming) {
+            bubble.replaceChildren(span({ class: 'ai-typing' }, t('ai.thinking')));
+            return;
+        }
+        const frag = renderMarkdownFragment(message.content || '');
+        if (message.streaming) {
+            frag.appendChild(span({ class: 'ai-stream-cursor', 'aria-hidden': 'true' }));
+        }
+        bubble.replaceChildren(frag);
     }
 
     _proposalNode(message, index) {
@@ -468,6 +477,11 @@ export class AssistantPage extends Component {
         this._scrollToEnd();
     }
 
+    _isNearBottom(thread) {
+        if (!thread) return true;
+        return thread.scrollHeight - thread.scrollTop - thread.clientHeight < 96;
+    }
+
     _scrollToEnd() {
         const thread = this.$('#aiThread');
         if (thread) thread.scrollTop = thread.scrollHeight;
@@ -477,7 +491,14 @@ export class AssistantPage extends Component {
         if (this._raf) return;
         this._raf = requestAnimationFrame(() => {
             this._raf = null;
-            this._renderThread();
+            const thread = this.$('#aiThread');
+            const stickToBottom = this._isNearBottom(thread);
+            if (message?._bubble && message._bubble.isConnected) {
+                this._fillAssistantBubble(message._bubble, message);
+                if (stickToBottom) this._scrollToEnd();
+            } else {
+                this._renderThread();
+            }
         });
     }
 

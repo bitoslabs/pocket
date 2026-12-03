@@ -4911,15 +4911,26 @@ impl DesktopApp {
                                 );
                             }
                             AiRole::Assistant => {
-                                if message.streaming && message.text.is_empty() {
-                                    ui.label(RichText::new("Thinking…").size(11.0).color(pz().muted));
-                                } else {
-                                    ui.label(
-                                        RichText::new(&message.text)
-                                            .size(12.0)
-                                            .color(pz().text),
-                                    );
-                                }
+                                egui::Frame::NONE
+                                    .fill(pz().surface2)
+                                    .stroke(egui::Stroke::new(1.0_f32, pz().border_soft))
+                                    .corner_radius(egui::CornerRadius::same(12))
+                                    .inner_margin(egui::Margin::symmetric(12, 9))
+                                    .show(ui, |ui| {
+                                        if message.streaming && message.text.is_empty() {
+                                            ui.label(
+                                                RichText::new("Thinking…")
+                                                    .size(11.5)
+                                                    .color(pz().muted),
+                                            );
+                                        } else {
+                                            render_markdown_egui(
+                                                ui,
+                                                &message.text,
+                                                message.streaming,
+                                            );
+                                        }
+                                    });
                             }
                             AiRole::Tool => {
                                 ui.label(
@@ -7006,6 +7017,197 @@ fn open_core() -> Result<(PocketZapCore, String), String> {
         Ok(core) => Ok((core, "in-memory".to_string())),
         Err(error) => Err(format!("could not initialize in-memory core: {error}")),
     }
+}
+
+fn render_markdown_egui(ui: &mut egui::Ui, markdown: &str, streaming: bool) {
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut i = 0;
+    let mut in_code = false;
+    let mut code_buf = String::new();
+
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if let Some(rest) = trimmed.strip_prefix("```") {
+            let _ = rest;
+            if in_code {
+                in_code = false;
+                egui::Frame::NONE
+                    .fill(pz().surface)
+                    .stroke(egui::Stroke::new(1.0_f32, pz().border_soft))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(10, 7))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(code_buf.trim_end())
+                                .size(11.0)
+                                .monospace()
+                                .color(pz().text),
+                        );
+                    });
+                code_buf.clear();
+            } else {
+                in_code = true;
+            }
+            i += 1;
+            continue;
+        }
+        if in_code {
+            if !code_buf.is_empty() {
+                code_buf.push('\n');
+            }
+            code_buf.push_str(lines[i]);
+            i += 1;
+            continue;
+        }
+        if trimmed.is_empty() {
+            ui.add_space(3.0);
+            i += 1;
+            continue;
+        }
+        if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+            ui.separator();
+            i += 1;
+            continue;
+        }
+        let hashes = trimmed.chars().take_while(|&c| c == '#').count();
+        if (1..=4).contains(&hashes) && trimmed.chars().nth(hashes) == Some(' ') {
+            let heading = trimmed[hashes + 1..].trim();
+            let size = if hashes <= 2 { 14.0 } else { 12.5 };
+            ui.label(markdown_inline_job(heading, size, true, pz().text));
+            i += 1;
+            continue;
+        }
+        if let Some(quote) = trimmed.strip_prefix('>') {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("│").strong().color(pz().accent));
+                ui.label(markdown_inline_job(quote.trim_start(), 12.0, false, pz().text2));
+            });
+            i += 1;
+            continue;
+        }
+        if let Some(bullet) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+            .or_else(|| trimmed.strip_prefix("+ "))
+        {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("•").strong().color(pz().accent));
+                ui.label(markdown_inline_job(bullet, 12.0, false, pz().text));
+            });
+            i += 1;
+            continue;
+        }
+        if let Some(dot) = trimmed.find(". ") {
+            if dot > 0 && trimmed[..dot].chars().all(|c| c.is_ascii_digit()) {
+                let num = &trimmed[..=dot];
+                let item = &trimmed[dot + 2..];
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(num).size(11.5).strong().color(pz().muted));
+                    ui.label(markdown_inline_job(item, 12.0, false, pz().text));
+                });
+                i += 1;
+                continue;
+            }
+        }
+        ui.label(markdown_inline_job(lines[i], 12.0, false, pz().text));
+        i += 1;
+    }
+
+    if in_code && !code_buf.is_empty() {
+        egui::Frame::NONE
+            .fill(pz().surface)
+            .stroke(egui::Stroke::new(1.0_f32, pz().border_soft))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(10, 7))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(code_buf.trim_end())
+                        .size(11.0)
+                        .monospace()
+                        .color(pz().text),
+                );
+            });
+    }
+
+    if streaming {
+        ui.label(RichText::new("▌").size(12.0).color(pz().accent));
+    }
+}
+
+fn markdown_inline_job(
+    text: &str,
+    base_size: f32,
+    force_bold: bool,
+    base_color: Color32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut plain_start = 0;
+
+    let push_plain = |job: &mut egui::text::LayoutJob, s: &str| {
+        if s.is_empty() {
+            return;
+        }
+        let font = egui::FontId::proportional(base_size);
+        let format = egui::TextFormat {
+            font_id: font,
+            color: base_color,
+            ..Default::default()
+        };
+        if force_bold {
+            let mut f = format;
+            f.extra_letter_spacing = 0.2;
+            job.append(s, 0.0, f);
+        } else {
+            job.append(s, 0.0, format);
+        }
+    };
+
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            if let Some(end) = text[i + 1..].find('`') {
+                push_plain(&mut job, &text[plain_start..i]);
+                let code = &text[i + 1..i + 1 + end];
+                job.append(
+                    code,
+                    0.0,
+                    egui::TextFormat {
+                        font_id: egui::FontId::monospace((base_size - 0.5).max(10.0)),
+                        color: base_color,
+                        background: pz().surface,
+                        ..Default::default()
+                    },
+                );
+                i = i + 1 + end + 1;
+                plain_start = i;
+                continue;
+            }
+        }
+        if text[i..].starts_with("**") {
+            if let Some(end) = text[i + 2..].find("**") {
+                push_plain(&mut job, &text[plain_start..i]);
+                let bold = &text[i + 2..i + 2 + end];
+                job.append(
+                    bold,
+                    0.0,
+                    egui::TextFormat {
+                        font_id: egui::FontId::proportional(base_size),
+                        color: pz().text,
+                        extra_letter_spacing: 0.2,
+                        ..Default::default()
+                    },
+                );
+                i = i + 2 + end + 2;
+                plain_start = i;
+                continue;
+            }
+        }
+        let ch_len = text[i..].chars().next().map(|c| c.len_utf8()).unwrap_or(1);
+        i += ch_len;
+    }
+    push_plain(&mut job, &text[plain_start..]);
+    job
 }
 
 fn format_credit_str(raw: &str) -> String {

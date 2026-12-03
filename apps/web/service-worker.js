@@ -54,6 +54,7 @@ const STATIC_ASSETS = [
     'js/services/ai-tools.js',
     'js/utils/icons.js',
     'js/utils/ledger.js',
+    'js/utils/markdown.js',
     'js/utils/ui.js',
     'js/components/toast.js',
     'js/components/modal.js',

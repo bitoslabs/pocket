@@ -640,6 +640,14 @@ public struct RecurringStatsDTO: Codable, Sendable, Hashable {
     public var yearlyTotal: Double
 }
 
+public struct SyncedPreferencesDTO: Codable, Sendable, Hashable {
+    public var id: String
+    public var owner: String
+    public var appLang: String?
+    public var hideBalances: Bool?
+    public var updatedAt: Int64
+}
+
 // MARK: - Auth, sync, price, relays
 
 public struct RemoteSignerConnectDTO: Codable, Sendable, Hashable {

@@ -222,6 +222,18 @@ public extension PocketZapCoreClient {
         try await invokeDecoded(RecurringStatsDTO.self, method: "recurring.stats")
     }
 
+    func preferences() async throws -> SyncedPreferencesDTO {
+        try await invokeDecoded(SyncedPreferencesDTO.self, method: "preferences.get")
+    }
+
+    @discardableResult
+    func savePreferences(appLang: String? = nil, hideBalances: Bool? = nil) async throws -> SyncedPreferencesDTO {
+        var params: [String: Any] = [:]
+        if let appLang { params["appLang"] = appLang }
+        if let hideBalances { params["hideBalances"] = hideBalances }
+        return try await invokeDecoded(SyncedPreferencesDTO.self, method: "preferences.save", params: params)
+    }
+
     // Price -------------------------------------------------------------------
 
     func refreshPrice(currency: String) async throws -> PriceQuoteDTO {

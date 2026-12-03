@@ -1909,6 +1909,15 @@ impl DesktopApp {
         self.refresh_relays();
         self.refresh_rates();
         self.refresh_account_info();
+        if let Ok(synced) = self.core.get_preferences() {
+            if let Some(code) = synced.app_lang {
+                let remote_lang = i18n::PzLang::from_key(&code);
+                if remote_lang != self.appearance.lang {
+                    self.appearance.lang = remote_lang;
+                    self.appearance.save(self.appearance_path.as_deref());
+                }
+            }
+        }
     }
 
     fn refresh_accounts(&mut self) {
@@ -6352,6 +6361,11 @@ impl DesktopApp {
                         && self.appearance.lang != option
                     {
                         self.appearance.lang = option;
+                        let _ = self.core.save_preferences(
+                            Some(option.key().to_string()),
+                            None,
+                            now_ms(),
+                        );
                         appearance_changed = true;
                     }
                 }

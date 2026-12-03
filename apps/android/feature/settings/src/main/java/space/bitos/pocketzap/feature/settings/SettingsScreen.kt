@@ -345,7 +345,14 @@ fun SettingsScreen(
             state = state,
             onBack = { pageKey = null },
             appearance = { AppearanceSection() },
-            language = { LanguageSection(onSelected = { pageKey = null }) },
+            language = {
+                LanguageSection(
+                    onLanguageChanged = { lang ->
+                        viewModel.saveSyncedPreferences(appLang = lang.code)
+                    },
+                    onSelected = { pageKey = null },
+                )
+            },
             identity = {
                 IdentitySection(
                     state = state,
@@ -1119,7 +1126,10 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun LanguageSection(onSelected: () -> Unit) {
+private fun LanguageSection(
+    onLanguageChanged: (PzLanguage) -> Unit = {},
+    onSelected: () -> Unit,
+) {
     val localization = LocalPzLocalization.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     PzCard {
@@ -1146,6 +1156,7 @@ private fun LanguageSection(onSelected: () -> Unit) {
                         )
                         if (!selected) {
                             localization.setLanguage(lang)
+                            onLanguageChanged(lang)
                         }
                         onSelected()
                     }

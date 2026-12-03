@@ -12,6 +12,7 @@ pub enum SyncEntity {
     Journal,
     Account,
     Asset,
+    Preferences,
 }
 
 impl SyncEntity {
@@ -24,6 +25,7 @@ impl SyncEntity {
             Self::Journal => "journal",
             Self::Account => "account",
             Self::Asset => "asset",
+            Self::Preferences => "preferences",
         }
     }
 
@@ -36,9 +38,23 @@ impl SyncEntity {
             "journal" => Some(Self::Journal),
             "account" => Some(Self::Account),
             "asset" => Some(Self::Asset),
+            "preferences" => Some(Self::Preferences),
             _ => None,
         }
     }
+}
+
+/// Cross-device synced user preferences (language & privacy mode).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncedPreferences {
+    pub id: String,
+    pub owner: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_balances: Option<bool>,
+    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

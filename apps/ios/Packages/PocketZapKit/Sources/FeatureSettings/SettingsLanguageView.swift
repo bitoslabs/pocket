@@ -10,6 +10,7 @@ import UIKit
 struct LanguagePickerDetailView: View {
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @Environment(\.dismiss) private var dismiss
+    var onSelectLanguage: ((PocketZapLanguage) -> Void)? = nil
 
     var body: some View {
         ScrollView {
@@ -30,6 +31,7 @@ struct LanguagePickerDetailView: View {
                                 withAnimation(.easeOut(duration: 0.18)) {
                                     i18n.language = lang
                                 }
+                                onSelectLanguage?(lang)
                             }
                             dismiss()
                         } label: {

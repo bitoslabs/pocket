@@ -18,7 +18,8 @@ use pocketzap_domain::{
     evaluate_budget_progress, fiat_to_sats, parse_d_tag, period_totals_in_range, sats_to_fiat,
     AssetPosition, Budget, BudgetHealth, BudgetPeriod, BudgetProgress, Category, CategoryType,
     CurrencyCode, DomainError, InvestmentAsset, JournalEntry, LedgerAccount, OutboxOp, OwnerScope,
-    PeriodTotals, RecurringRule, SyncEntity, SyncStatusSnapshot, Transaction, TxType, GUEST_OWNER,
+    PeriodTotals, RecurringRule, SyncEntity, SyncStatusSnapshot, SyncedPreferences, Transaction,
+    TxType, GUEST_OWNER,
 };
 use pocketzap_nostr::{
     build_signed_sync_event, decrypt_sync_envelope, fetch_btc_rate, now_ms, now_secs,
@@ -1360,6 +1361,48 @@ impl PocketZapCore {
         self.delete_and_queue(SyncEntity::Recurring, id, at_ms)
     }
 
+    pub fn get_preferences(&self) -> Result<SyncedPreferences, ContractError> {
+        let mut prefs = self.list_typed::<SyncedPreferences>(SyncEntity::Preferences)?;
+        prefs.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
+        Ok(prefs.into_iter().next().unwrap_or_else(|| SyncedPreferences {
+            id: "preferences_default".to_string(),
+            owner: self.active_owner().unwrap_or_else(|_| GUEST_OWNER.to_string()),
+            app_lang: None,
+            hide_balances: None,
+            updated_at: 0,
+        }))
+    }
+
+    pub fn save_preferences(
+        &self,
+        app_lang: Option<String>,
+        hide_balances: Option<bool>,
+        at_ms: i64,
+    ) -> Result<SyncedPreferences, ContractError> {
+        let existing = self.get_preferences()?;
+        let owner = self.active_owner()?;
+        let normalized_lang = app_lang
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| matches!(v.as_str(), "lo" | "th" | "en"))
+            .or(existing.app_lang);
+        let prefs = SyncedPreferences {
+            id: "preferences_default".to_string(),
+            owner: owner.clone(),
+            app_lang: normalized_lang,
+            hide_balances: hide_balances.or(existing.hide_balances),
+            updated_at: at_ms.max(existing.updated_at + 1),
+        };
+        self.save_and_queue(
+            SyncEntity::Preferences,
+            &prefs.id,
+            &owner,
+            prefs.updated_at,
+            &prefs,
+            at_ms,
+        )?;
+        Ok(prefs)
+    }
+
     /// Generate every transaction that has become due, matching
     /// `recurring-service.js::_generatePendingTransactions`.
     pub fn generate_due_recurring(&self, at_ms: i64) -> Result<usize, ContractError> {
@@ -2148,6 +2191,15 @@ impl PocketZapCore {
                 serde_json::to_value(self.upcoming_recurring(days, at_ms)?)?
             }
             "recurring.stats" => serde_json::to_value(self.recurring_stats(at_ms)?)?,
+            "preferences.get" => serde_json::to_value(self.get_preferences()?)?,
+            "preferences.save" => {
+                let app_lang = params
+                    .get("appLang")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string);
+                let hide_balances = params.get("hideBalances").and_then(Value::as_bool);
+                serde_json::to_value(self.save_preferences(app_lang, hide_balances, at_ms)?)?
+            }
             "sync.status" => serde_json::to_value(self.sync_status()?)?,
             "sync.flush" => serde_json::to_value(self.sync_flush(at_ms)?)?,
             "sync.pull" => serde_json::to_value(self.sync_pull(at_ms)?)?,
@@ -2814,5 +2866,29 @@ mod tests {
             .unwrap();
         assert!(signed.get("sig").is_some());
         assert_eq!(signed["pubkey"], Value::String(info.pubkey));
+    }
+
+    #[test]
+    fn preferences_roundtrip_and_partial_merge() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        let initial = core.get_preferences().unwrap();
+        assert_eq!(initial.app_lang, None);
+        assert_eq!(initial.hide_balances, None);
+
+        let saved_lang = core
+            .save_preferences(Some("lo".to_string()), None, 100)
+            .unwrap();
+        assert_eq!(saved_lang.app_lang.as_deref(), Some("lo"));
+        assert_eq!(saved_lang.hide_balances, None);
+
+        let saved_privacy = core.save_preferences(None, Some(true), 200).unwrap();
+        assert_eq!(saved_privacy.app_lang.as_deref(), Some("lo"));
+        assert_eq!(saved_privacy.hide_balances, Some(true));
+
+        let raw = core.invoke_json(&json!({"method": "preferences.get", "params": {}}).to_string());
+        let via_json: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(via_json["ok"], json!(true));
+        assert_eq!(via_json["data"]["appLang"], json!("lo"));
+        assert_eq!(via_json["data"]["hideBalances"], json!(true));
     }
 }

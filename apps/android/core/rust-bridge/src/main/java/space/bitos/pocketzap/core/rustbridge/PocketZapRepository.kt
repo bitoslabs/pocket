@@ -443,6 +443,22 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
             RecurringStats(),
         )
 
+    suspend fun getPreferences(): SyncedPreferences =
+        call(
+            "preferences.get",
+            JsonObject(emptyMap()),
+            SyncedPreferences.serializer(),
+            SyncedPreferences(),
+        )
+
+    suspend fun savePreferences(appLang: String? = null, hideBalances: Boolean? = null): SyncedPreferences {
+        val params = buildJsonObject {
+            if (appLang != null) put("appLang", appLang)
+            if (hideBalances != null) put("hideBalances", hideBalances)
+        }
+        return callWrite("preferences.save", params, SyncedPreferences.serializer())
+    }
+
     // ---- Sync ------------------------------------------------------------
 
     suspend fun syncStatus(): SyncStatus =

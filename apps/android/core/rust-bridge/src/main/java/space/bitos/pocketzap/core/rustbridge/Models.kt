@@ -331,6 +331,15 @@ data class RecurringStats(
     val yearlyTotal: Double = 0.0,
 )
 
+@Serializable
+data class SyncedPreferences(
+    val id: String = "preferences_default",
+    val owner: String = "guest",
+    val appLang: String? = null,
+    val hideBalances: Boolean? = null,
+    val updatedAt: Long = 0L,
+)
+
 // ---- Auth / sync / price ------------------------------------------------
 
 @Serializable

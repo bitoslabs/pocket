@@ -101,7 +101,9 @@ public struct SettingsView: View {
                             title: i18n.t("profile.language"),
                             subtitle: "\(i18n.language.flag) \(i18n.language.nativeLabel)"
                         ) {
-                            LanguagePickerDetailView()
+                            LanguagePickerDetailView { lang in
+                                Task { await model.saveSyncedPreferences(appLang: lang.rawValue) }
+                            }
                         }
                         rowDivider
                         settingsRow(

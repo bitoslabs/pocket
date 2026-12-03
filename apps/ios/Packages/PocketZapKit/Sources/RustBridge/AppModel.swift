@@ -440,6 +440,21 @@ public final class AppModel {
         do { relays = try await client.listRelays() } catch { handle(error) }
     }
 
+    public func fetchSyncedPreferences() async -> SyncedPreferencesDTO? {
+        guard isAvailable else { return nil }
+        return try? await client.preferences()
+    }
+
+    public func saveSyncedPreferences(appLang: String? = nil, hideBalances: Bool? = nil) async {
+        guard isAvailable else { return }
+        do {
+            _ = try await client.savePreferences(appLang: appLang, hideBalances: hideBalances)
+            scheduleAutoFlush()
+        } catch {
+            handle(error)
+        }
+    }
+
     // MARK: - Ledger mutations
 
     @discardableResult

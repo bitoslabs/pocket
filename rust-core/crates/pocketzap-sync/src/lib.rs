@@ -167,6 +167,7 @@ impl SyncEngine {
             SyncEntity::Journal,
             SyncEntity::Account,
             SyncEntity::Asset,
+            SyncEntity::Preferences,
         ];
         let mut claimed = 0usize;
         for entity in entities {

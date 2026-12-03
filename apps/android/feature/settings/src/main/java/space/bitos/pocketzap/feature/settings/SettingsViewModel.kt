@@ -879,4 +879,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             }
         }
     }
+
+    fun saveSyncedPreferences(appLang: String? = null, hideBalances: Boolean? = null) {
+        viewModelScope.launch {
+            runCatching {
+                repository.savePreferences(appLang = appLang, hideBalances = hideBalances)
+            }
+        }
+    }
 }

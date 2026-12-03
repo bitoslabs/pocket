@@ -470,6 +470,7 @@ fun TransactionsScreen(
             fiatRate = viewModel.fiatRate(),
             priceCurrency = state.priceCurrency,
             prices = state.prices,
+            onEnsureRate = viewModel::ensurePriceCached,
             onDismiss = {
                 showEditor = false
                 editing = null
@@ -1253,6 +1254,7 @@ private fun TransactionEditorSheet(
     fiatRate: Double,
     priceCurrency: String,
     prices: List<PriceQuote> = emptyList(),
+    onEnsureRate: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (Transaction) -> Unit,
 ) {
@@ -1312,7 +1314,11 @@ private fun TransactionEditorSheet(
         currency.uppercase()
     }
     val effectiveFiatRate = rateForCurrency(fiatCode, prices, priceCurrency, fiatRate)
-    val canToggleInput = (type == TxTypes.INCOME || type == TxTypes.EXPENSE) && effectiveFiatRate > 0
+    LaunchedEffect(fiatCode) {
+        onEnsureRate(fiatCode)
+    }
+    val showUnitToggle = type == TxTypes.INCOME || type == TxTypes.EXPENSE
+    val canToggleInput = showUnitToggle && effectiveFiatRate > 0
     var inputInFiat by remember(initial?.id, currency) {
         mutableStateOf(!currency.equals("SATS", ignoreCase = true))
     }
@@ -1481,7 +1487,7 @@ private fun TransactionEditorSheet(
                         },
                     )
 
-                    if (canToggleInput) {
+                    if (showUnitToggle) {
                         val toggleShape = RoundedCornerShape(999.dp)
                         Row(
                             modifier = Modifier
@@ -1499,7 +1505,7 @@ private fun TransactionEditorSheet(
                                     .background(if (satsSelected) PzColors.zap else Color.Transparent)
                                     .clickable {
                                         if (inputInFiat) {
-                                            if (parsedAmount > 0) {
+                                            if (parsedAmount > 0 && effectiveFiatRate > 0) {
                                                 amount = (parsedAmount / effectiveFiatRate * 100_000_000.0)
                                                     .roundToLong()
                                                     .toString()
@@ -1523,7 +1529,7 @@ private fun TransactionEditorSheet(
                                     .background(if (inputInFiat) PzColors.zap else Color.Transparent)
                                     .clickable {
                                         if (!inputInFiat) {
-                                            if (parsedAmount > 0) {
+                                            if (parsedAmount > 0 && effectiveFiatRate > 0) {
                                                 amount = formatEditorInput(
                                                     parsedAmount / 100_000_000.0 * effectiveFiatRate,
                                                     fiatCode,
@@ -1557,8 +1563,9 @@ private fun TransactionEditorSheet(
                     }
                 }
 
-                if (canToggleInput) {
+                if (showUnitToggle) {
                     val conversionText = when {
+                        effectiveFiatRate <= 0.0 -> "Loading $fiatCode rate…"
                         parsedAmount <= 0.0 -> "Tap sats or $fiatCode to auto-convert"
                         computedSats != null && computedFiat != null ->
                             "${formatAmount(computedSats.toDouble(), "SATS")} sats ~ ${formatAmount(computedFiat, fiatCode)} $fiatCode"

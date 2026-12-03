@@ -85,16 +85,12 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
                     priceCurrency = savedPriceCurrency(),
                     displayUnit = savedDisplayUnit(),
                 )
-                if (prices.isEmpty()) {
-                    viewModelScope.launch {
-                        runCatching { repository.refreshPrice(savedPriceCurrency()) }
-                        val refreshed = runCatching { repository.cachedPrices() }
-                            .getOrDefault(emptyList())
-                        if (refreshed.isNotEmpty()) {
-                            state = state.copy(prices = refreshed)
-                        }
-                    }
-                }
+                val neededCurrencies = buildSet {
+                    add(savedPriceCurrency())
+                    accounts.forEach { add(it.currency.uppercase()) }
+                    transactions.forEach { add(it.unit.uppercase()) }
+                }.filter { it.isNotBlank() && it != "SATS" && it != "BTC" }
+                neededCurrencies.forEach { code -> ensurePriceCached(code) }
             } catch (t: Throwable) {
                 state = state.copy(
                     loading = false,
@@ -134,6 +130,28 @@ class TransactionsViewModel(application: Application) : AndroidViewModel(applica
         ?: 0.0
 
     fun hasFiatRate(): Boolean = fiatRate() > 0
+
+    /**
+     * Ensures a BTC rate for [currency] is cached locally (fetching from API via
+     * Rust core if missing or older than 15 minutes, matching apps/web).
+     */
+    fun ensurePriceCached(currency: String) {
+        val code = currency.trim().uppercase()
+        if (code.isBlank() || code == "SATS" || code == "BTC") return
+        val existing = state.prices.firstOrNull { it.currency.equals(code, ignoreCase = true) }
+        val staleMs = 15L * 60L * 1000L
+        val nowMs = System.currentTimeMillis()
+        val isFresh = existing != null && existing.btcRate > 0 &&
+            (existing.updatedAtMs <= 0L || (nowMs - existing.updatedAtMs) < staleMs)
+        if (isFresh) return
+        viewModelScope.launch {
+            runCatching { repository.refreshPrice(code) }
+            val refreshed = runCatching { repository.cachedPrices() }.getOrDefault(emptyList())
+            if (refreshed.isNotEmpty()) {
+                state = state.copy(prices = refreshed)
+            }
+        }
+    }
 
     private fun savedPriceCurrency(): String = preferences
         .getString(KEY_PRICE_CURRENCY, "USD")

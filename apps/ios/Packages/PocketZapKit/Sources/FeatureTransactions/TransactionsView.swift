@@ -40,8 +40,19 @@ public struct TransactionsView: View {
         .background(PocketZapColors.bg)
         .task {
             await model.bootstrap()
-            if fiatQuote == nil {
-                _ = await model.refreshRate(currency: priceCurrency)
+            var codes = Set([priceCurrency.uppercased()])
+            for account in model.accounts { codes.insert(account.currency.uppercased()) }
+            for tx in model.transactions { codes.insert(tx.unit.uppercased()) }
+            codes.remove("SATS")
+            codes.remove("BTC")
+            codes.remove("")
+            for code in codes {
+                let hasRate = model.prices.contains {
+                    $0.currency.caseInsensitiveCompare(code) == .orderedSame && $0.btcRate > 0
+                }
+                if !hasRate {
+                    _ = await model.refreshRate(currency: code)
+                }
             }
         }
         .onAppear { consumeIntent() }
@@ -1380,6 +1391,11 @@ struct TransactionEditorView: View {
             }
         }
         .onAppear(perform: applyDefaults)
+        .task(id: editorFiatCode) {
+            if editorQuote == nil {
+                _ = await model.refreshRate(currency: editorFiatCode)
+            }
+        }
         #if os(iOS)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

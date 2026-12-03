@@ -22,6 +22,7 @@ public struct AIAssistantView: View {
     @State private var attachment: ComposerImage?
     @StateObject private var dictation = SpeechDictation()
     @State private var dictationBase = ""
+    @FocusState private var isInputFocused: Bool
 
     public init(model: AppModel, vault: any SecretKeyVault) {
         self.appModel = model
@@ -38,13 +39,18 @@ public struct AIAssistantView: View {
 
             if appModel.authenticated {
                 conversation
-                composer
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        composer
+                    }
             } else {
                 connectState
             }
         }
         .background(PocketZapColors.bg)
         .navigationTitle("Assistant")
+        #if os(iOS)
+        .toolbar(isInputFocused ? .hidden : .visible, for: .tabBar)
+        #endif
         .task { await assistant.load() }
         .onChange(of: photoItem) { _, item in
             Task { await loadPhoto(item) }
@@ -117,8 +123,12 @@ public struct AIAssistantView: View {
                     }
                     .padding(PocketZapSpacing.lg)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: assistant.messages.count) { _, _ in scroll(proxy) }
                 .onChange(of: assistant.messages.last?.text) { _, _ in scroll(proxy) }
+                .onChange(of: isInputFocused) { _, focused in
+                    if focused { scroll(proxy) }
+                }
             }
         }
     }
@@ -181,6 +191,7 @@ public struct AIAssistantView: View {
             .frame(maxWidth: .infinity)
             .padding(24)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder
@@ -333,14 +344,15 @@ public struct AIAssistantView: View {
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .font(.callout)
+                    .focused($isInputFocused)
                     .padding(.horizontal, 2)
                     .onSubmit { send() }
 
-                HStack(spacing: 2) {
+                HStack(spacing: 4) {
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Image(systemName: "photo.on.rectangle.angled")
                             .font(.system(size: 17, weight: .medium))
-                            .frame(width: 34, height: 34)
+                            .frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(PocketZapColors.text2)
@@ -351,7 +363,11 @@ public struct AIAssistantView: View {
                     } label: {
                         Image(systemName: dictation.isListening ? "mic.fill" : "mic")
                             .font(.system(size: 17, weight: .medium))
-                            .frame(width: 34, height: 34)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                dictation.isListening ? PocketZapColors.expense.opacity(0.14) : .clear,
+                                in: Circle()
+                            )
                             .foregroundStyle(
                                 dictation.isListening ? PocketZapColors.expense : PocketZapColors.text2
                             )
@@ -366,8 +382,8 @@ public struct AIAssistantView: View {
                             assistant.stop()
                         } label: {
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 14, weight: .bold))
-                                .frame(width: 40, height: 40)
+                                .font(.system(size: 13, weight: .bold))
+                                .frame(width: 36, height: 36)
                                 .background(PocketZapColors.surface2, in: Circle())
                                 .foregroundStyle(PocketZapColors.text)
                         }
@@ -378,7 +394,7 @@ public struct AIAssistantView: View {
                         } label: {
                             Image(systemName: "arrow.up")
                                 .font(.system(size: 15, weight: .bold))
-                                .frame(width: 40, height: 40)
+                                .frame(width: 36, height: 36)
                                 .background(
                                     canSend ? PocketZapColors.accent : PocketZapColors.surface2,
                                     in: Circle()
@@ -390,14 +406,20 @@ public struct AIAssistantView: View {
                     }
                 }
             }
-            .padding(10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(PocketZapColors.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(PocketZapColors.accent.opacity(0.7), lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(
+                        isInputFocused ? PocketZapColors.accent : PocketZapColors.border,
+                        lineWidth: isInputFocused ? 1.5 : 1
+                    )
             )
-            .padding(12)
+            .animation(.easeOut(duration: 0.15), value: isInputFocused)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             if let error = dictation.errorMessage {
                 Text(error)
                     .font(.caption2)
@@ -406,6 +428,7 @@ public struct AIAssistantView: View {
                     .padding(.bottom, 8)
             }
         }
+        .background(PocketZapColors.bg)
     }
 
     private var canSend: Bool {

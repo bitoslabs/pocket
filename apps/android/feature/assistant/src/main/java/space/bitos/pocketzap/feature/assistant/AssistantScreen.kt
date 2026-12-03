@@ -21,11 +21,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +36,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,11 +71,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -106,7 +114,10 @@ fun AssistantScreen(
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var attachment by remember { mutableStateOf<ComposerImage?>(null) }
+    var isInputFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
     val scope = rememberCoroutineScope()
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -157,7 +168,7 @@ fun AssistantScreen(
         }
     }
 
-    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text) {
+    LaunchedEffect(state.messages.size, state.messages.lastOrNull()?.text, imeBottom) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.lastIndex)
         }
@@ -166,8 +177,7 @@ fun AssistantScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(PzColors.bg)
-            .imePadding(),
+            .background(PzColors.bg),
     ) {
         Row(
             modifier = Modifier
@@ -243,18 +253,27 @@ fun AssistantScreen(
 
         if (state.authenticated) {
             val canSend = draft.isNotBlank() || attachment != null
+            val composerShape = RoundedCornerShape(22.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .background(PzColors.bg)
+                    .navigationBarsPadding()
+                    .imePadding(),
             ) {
+                HorizontalDivider(color = PzColors.borderSoft)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .clip(composerShape)
                         .background(PzColors.surface)
-                        .border(1.5.dp, PzColors.accent.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-                        .padding(10.dp),
+                        .border(
+                            width = if (isInputFocused) 1.5.dp else 1.dp,
+                            color = if (isInputFocused) PzColors.accent else PzColors.border,
+                            shape = composerShape,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     attachment?.let { image ->
@@ -285,36 +304,42 @@ fun AssistantScreen(
                         value = draft,
                         onValueChange = { draft = it },
                         enabled = !state.busy,
-                        textStyle = TextStyle(color = PzColors.text, fontSize = 14.sp),
+                        textStyle = TextStyle(color = PzColors.text, fontSize = 15.sp, lineHeight = 22.sp),
                         cursorBrush = SolidColor(PzColors.accent),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 28.dp, max = 120.dp),
+                            .heightIn(min = 24.dp, max = 132.dp)
+                            .onFocusChanged { isInputFocused = it.isFocused },
                         decorationBox = { inner ->
                             Box {
                                 if (draft.isEmpty()) {
                                     Text(
                                         "Ask about spending, budgets, zaps or notes…",
                                         color = PzColors.muted,
-                                        fontSize = 14.sp,
+                                        fontSize = 15.sp,
                                     )
                                 }
                                 inner()
                             }
                         },
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         IconButton(
                             onClick = {
                                 imagePicker.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
-                            }
+                            },
+                            modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
                                 Icons.Filled.Image,
                                 contentDescription = "Attach image",
                                 tint = PzColors.text2,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                         IconButton(
@@ -326,12 +351,14 @@ fun AssistantScreen(
                                 } else {
                                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                                 }
-                            }
+                            },
+                            modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
                                 Icons.Filled.Mic,
                                 contentDescription = "Voice input",
                                 tint = PzColors.text2,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                         Spacer(Modifier.weight(1f))
@@ -339,14 +366,14 @@ fun AssistantScreen(
                             IconButton(
                                 onClick = viewModel::stop,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(36.dp)
                                     .background(PzColors.surface2, CircleShape),
                             ) {
                                 Icon(
                                     Icons.Filled.Stop,
                                     contentDescription = "Stop",
                                     tint = PzColors.text,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         } else {
@@ -360,7 +387,7 @@ fun AssistantScreen(
                                 },
                                 enabled = canSend,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(36.dp)
                                     .background(
                                         if (canSend) PzColors.accent else PzColors.surface2,
                                         CircleShape,
@@ -370,7 +397,7 @@ fun AssistantScreen(
                                     Icons.Filled.Send,
                                     contentDescription = "Send",
                                     tint = if (canSend) Color.White else PzColors.muted,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
@@ -444,6 +471,7 @@ private fun EmptyState(prompt: (String) -> Unit, modifier: Modifier = Modifier) 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

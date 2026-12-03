@@ -9,8 +9,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -95,9 +99,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -115,6 +125,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import java.util.Locale
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AssetPosition
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
@@ -1042,7 +1053,7 @@ private fun SettingsRow(
 private fun AppearanceSection() {
     val controller = LocalPocketZapThemeController.current ?: return
     val state = controller.state
-    var accentInput by remember(state.accentHex) { mutableStateOf(state.accentHex) }
+    var showCustomPicker by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp)) {
         SettingsGroup("Theme Mode") {
@@ -1070,9 +1081,9 @@ private fun AppearanceSection() {
             val selectedName = PzAccents.presets.firstOrNull {
                 it.hex.equals(state.accentHex, ignoreCase = true)
             }?.name
-            val draftColor = remember(accentInput) {
-                runCatching { Color(android.graphics.Color.parseColor(accentInput)) }.getOrNull()
-            }
+            val accentPreview = runCatching {
+                Color(android.graphics.Color.parseColor(state.accentHex))
+            }.getOrDefault(PzColors.accent)
 
             Column(
                 modifier = Modifier.padding(vertical = PocketZapSpacing.xs.dp),
@@ -1118,32 +1129,43 @@ private fun AppearanceSection() {
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PzColors.surface2)
+                        .border(1.dp, PzColors.borderSoft, RoundedCornerShape(12.dp))
+                        .clickable { showCustomPicker = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(26.dp)
                             .clip(CircleShape)
-                            .background(draftColor ?: PzColors.surface2)
-                            .border(1.dp, PzColors.borderSoft, CircleShape),
+                            .background(accentPreview)
+                            .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape),
                     )
-                    PzField(
-                        value = accentInput,
-                        onValueChange = { accentInput = it },
-                        label = "Custom color (#RRGGBB)",
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        enabled = draftColor != null,
-                        onClick = { controller.setAccent(accentInput) },
-                    ) {
+                    Spacer(Modifier.width(PocketZapSpacing.sm.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Apply",
-                            color = if (draftColor != null) PzColors.accent else PzColors.muted,
+                            "Custom color",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.text,
+                        )
+                        Text(
+                            state.accentHex.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = PzColors.muted,
                         )
                     }
+                    Icon(
+                        Icons.Filled.Palette,
+                        contentDescription = null,
+                        tint = PzColors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
 
                 TextButton(
@@ -1251,6 +1273,17 @@ private fun AppearanceSection() {
                 }
             }
         }
+    }
+
+    if (showCustomPicker) {
+        CustomAccentSheet(
+            initialHex = state.accentHex,
+            onDismiss = { showCustomPicker = false },
+            onApply = { hex ->
+                controller.setAccent(hex)
+                showCustomPicker = false
+            },
+        )
     }
 }
 
@@ -1389,6 +1422,361 @@ private fun AccentSwatch(
             )
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomAccentSheet(
+    initialHex: String,
+    onDismiss: () -> Unit,
+    onApply: (String) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val initialColor = remember(initialHex) {
+        parseAccentColor(initialHex) ?: Color(0xFF22D3EE)
+    }
+    val initialHsv = remember(initialColor) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor.toArgb(), it) }
+    }
+    var hue by remember(initialHex) { mutableStateOf(initialHsv[0]) }
+    var saturation by remember(initialHex) { mutableStateOf(initialHsv[1]) }
+    var brightness by remember(initialHex) { mutableStateOf(initialHsv[2]) }
+    var hexInput by remember(initialHex) { mutableStateOf(initialHex.uppercase()) }
+
+    val selectedColor = Color.hsv(hue, saturation, brightness)
+    val onColor = if (selectedColor.luminance() > 0.45f) {
+        Color.Black.copy(alpha = 0.78f)
+    } else {
+        Color.White
+    }
+    val contrast = whiteContrast(selectedColor)
+    val hexIsValid = parseAccentColor(hexInput) != null
+
+    fun syncFromHex(raw: String) {
+        val parsed = parseAccentColor(raw) ?: return
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(parsed.toArgb(), hsv)
+        hue = hsv[0]
+        saturation = hsv[1]
+        brightness = hsv[2]
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        containerColor = PzColors.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = PocketZapSpacing.lg.dp)
+                .padding(bottom = PocketZapSpacing.xl.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp),
+        ) {
+            Text(
+                "Custom accent",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(selectedColor)
+                        .border(1.dp, Color.Black.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = onColor,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        colorToHex(selectedColor),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        "Accent preview",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Zap",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = onColor,
+                            modifier = Modifier
+                                .background(selectedColor, RoundedCornerShape(50))
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                        Text(
+                            "Selected",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = selectedColor,
+                            modifier = Modifier
+                                .background(selectedColor.copy(alpha = 0.14f), RoundedCornerShape(50))
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+
+            SaturationValueBox(
+                hue = hue,
+                saturation = saturation,
+                brightness = brightness,
+                onPick = { nextSaturation, nextBrightness ->
+                    saturation = nextSaturation
+                    brightness = nextBrightness
+                    hexInput = colorToHex(Color.hsv(hue, nextSaturation, nextBrightness))
+                },
+            )
+
+            HueBar(
+                hue = hue,
+                onPick = { nextHue ->
+                    hue = nextHue
+                    hexInput = colorToHex(Color.hsv(nextHue, saturation, brightness))
+                },
+            )
+
+            PzField(
+                value = hexInput,
+                onValueChange = { raw ->
+                    hexInput = raw
+                    syncFromHex(raw)
+                },
+                label = "Hex color",
+            )
+
+            if (!hexIsValid) {
+                Text(
+                    "Enter a hex color like #22D3EE.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.expense,
+                )
+            }
+
+            if (contrast < 3f) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PzColors.expense.copy(alpha = 0.08f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "White text on this accent is low contrast (${String.format(Locale.US, "%.1f", contrast)}:1).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.expense,
+                    )
+                    TextButton(
+                        onClick = {
+                            darkenForContrast(colorToHex(selectedColor))?.let { deeper ->
+                                hexInput = deeper
+                                syncFromHex(deeper)
+                            }
+                        },
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Text(
+                            "Use a deeper shade",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.accent,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            ) {
+                PzSecondaryButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                PzPrimaryButton(
+                    text = "Apply",
+                    onClick = {
+                        onApply(colorToHex(selectedColor))
+                        onDismiss()
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = hexIsValid,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaturationValueBox(
+    hue: Float,
+    saturation: Float,
+    brightness: Float,
+    onPick: (Float, Float) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                fun update(position: Offset) {
+                    val width = size.width.toFloat()
+                    val height = size.height.toFloat()
+                    if (width <= 0f || height <= 0f) return
+                    onPick(
+                        (position.x / width).coerceIn(0f, 1f),
+                        1f - (position.y / height).coerceIn(0f, 1f),
+                    )
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    update(down.position)
+                    down.consume()
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { change ->
+                            if (change.pressed) {
+                                update(change.position)
+                                change.consume()
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Brush.horizontalGradient(listOf(Color.White, Color.hsv(hue, 1f, 1f))))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+
+            val x = saturation.coerceIn(0f, 1f) * size.width
+            val y = (1f - brightness.coerceIn(0f, 1f)) * size.height
+            val center = Offset(x, y)
+            drawCircle(
+                color = Color.White,
+                radius = 9.dp.toPx(),
+                center = center,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.35f),
+                radius = 10.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HueBar(
+    hue: Float,
+    onPick: (Float) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                fun update(position: Offset) {
+                    if (size.width <= 0) return
+                    onPick((position.x / size.width.toFloat()).coerceIn(0f, 1f) * 360f)
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    update(down.position)
+                    down.consume()
+                    do {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { change ->
+                            if (change.pressed) {
+                                update(change.position)
+                                change.consume()
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                Brush.horizontalGradient(
+                    listOf(
+                        Color.Red,
+                        Color.Yellow,
+                        Color.Green,
+                        Color.Cyan,
+                        Color.Blue,
+                        Color.Magenta,
+                        Color.Red,
+                    ),
+                ),
+            )
+            val x = (hue / 360f).coerceIn(0f, 1f) * size.width
+            val center = Offset(x, size.height / 2f)
+            drawCircle(
+                color = Color.White,
+                radius = 8.dp.toPx(),
+                center = center,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.35f),
+                radius = 9.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+    }
+}
+
+private fun colorToHex(color: Color): String =
+    String.format(Locale.US, "#%06X", 0xFFFFFF and color.toArgb())
+
+private fun parseAccentColor(raw: String): Color? {
+    var value = raw.trim().removePrefix("#")
+    if (value.length == 3) value = value.map { "$it$it" }.joinToString("")
+    if (value.length != 6) return null
+    return runCatching { Color(android.graphics.Color.parseColor("#$value")) }.getOrNull()
+}
+
+private fun whiteContrast(color: Color): Float =
+    1.05f / (color.luminance() + 0.05f)
+
+private fun darkenForContrast(hex: String): String? {
+    var color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull() ?: return null
+    var steps = 0
+    while (whiteContrast(color) < 3f && steps < 12) {
+        color = lerp(color, Color.Black, 0.15f)
+        steps++
+    }
+    return colorToHex(color)
 }
 
 @Composable

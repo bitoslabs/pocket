@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 import DesignSystem
 import CoreUI
 import RustBridge
@@ -117,7 +118,7 @@ public struct SettingsView: View {
     @State private var assetDraft: AssetEditorDraft?
     @State private var categoryDraft: CategoryEditorDraft?
     @State private var pendingCategoryDelete: CategoryDTO?
-    @State private var accentDraft = ""
+    @State private var showingAccentPicker = false
     @State private var confirmLogout = false
     @State private var confirmErase = false
     @State private var confirmGenerate = false
@@ -257,7 +258,6 @@ public struct SettingsView: View {
             await loadProfileIfNeeded()
             await loadAIBalance()
         }
-        .onAppear { accentDraft = theme.accentHex }
         .sheet(isPresented: Binding(
             get: { generatedNsec != nil },
             set: { if !$0 { generatedNsec = nil } }
@@ -1883,28 +1883,47 @@ public struct SettingsView: View {
                 }
             }
 
-            HStack(spacing: PocketZapSpacing.sm) {
-                Circle()
-                    .fill(Color(hex: accentDraft) ?? PocketZapColors.surface2)
-                    .frame(width: 28, height: 28)
-                    .overlay(Circle().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1))
+            Button {
+                showingAccentPicker = true
+            } label: {
+                HStack(spacing: PocketZapSpacing.sm) {
+                    Circle()
+                        .fill(Color(hex: theme.accentHex) ?? theme.accent)
+                        .frame(width: 26, height: 26)
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
 
-                TextField("#RRGGBB", text: $accentDraft)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.caption.monospaced())
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.characters)
-                    #endif
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Custom color")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.text)
+                        Text(theme.accentHex.uppercased())
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
 
-                Button("Apply") {
-                    guard let color = Color(hex: accentDraft) else { return }
-                    theme.accentHex = color.pocketZapHex ?? accentDraft.uppercased()
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "eyedropper")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accent)
                 }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.bordered)
-                .tint(theme.accent)
-                .disabled(Color(hex: accentDraft) == nil)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(PocketZapColors.surface2)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Custom color")
+            .accessibilityValue(theme.accentHex.uppercased())
+            .sheet(isPresented: $showingAccentPicker) {
+                CustomAccentSheet(initialHex: theme.accentHex) { hex in
+                    withAnimation(.easeInOut(duration: 0.2)) { theme.accentHex = hex }
+                }
             }
 
             Button {
@@ -2083,6 +2102,236 @@ public struct SettingsView: View {
         case .light: return "Always light theme"
         case .dark: return "Always dark theme"
         }
+    }
+}
+
+private struct CustomAccentSheet: View {
+    let onApply: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var hex: String
+    @State private var fallbackColor: Color
+
+    init(initialHex: String, onApply: @escaping (String) -> Void) {
+        self.onApply = onApply
+        let normalized = initialHex.uppercased()
+        _hex = State(initialValue: normalized)
+        _fallbackColor = State(initialValue: Color(hex: normalized) ?? .cyan)
+    }
+
+    private var color: Color { Color(hex: hex) ?? fallbackColor }
+    private var onColor: Color { color.pocketZapOnColor }
+    private var isValidHex: Bool { Color(hex: hex) != nil }
+    private var contrastWithWhite: Double { Self.contrast(whiteOn: color) }
+
+    private var pickerBinding: Binding<Color> {
+        Binding(
+            get: { color },
+            set: { newValue in
+                fallbackColor = newValue
+                if let value = newValue.pocketZapHex {
+                    hex = value.uppercased()
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
+                    previewCard
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Pick a color")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.text)
+                        ColorPicker("Accent color", selection: pickerBinding, supportsOpacity: false)
+                            .labelsHidden()
+                            .accessibilityLabel("Accent color picker")
+                    }
+
+                    hexField
+
+                    if contrastWithWhite < 3 {
+                        contrastHint
+                    }
+                }
+                .padding(PocketZapSpacing.lg)
+            }
+            .background(PocketZapColors.bg)
+            .navigationTitle("Custom accent")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        onApply(color.pocketZapHex ?? hex.uppercased())
+                        dismiss()
+                    }
+                    .disabled(!isValidHex)
+                }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
+    }
+
+    private var previewCard: some View {
+        HStack(spacing: PocketZapSpacing.md) {
+            ZStack {
+                Circle()
+                    .fill(color)
+                    .frame(width: 64, height: 64)
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.10), lineWidth: 1))
+                Image(systemName: "checkmark")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(onColor)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(hex.uppercased())
+                    .font(.subheadline.monospaced().weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text)
+                Text("Accent preview")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.muted)
+                HStack(spacing: 6) {
+                    Text("Zap")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(onColor)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(color)
+                        .clipShape(Capsule())
+                    Text("Selected")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(color.opacity(0.14))
+                        .clipShape(Capsule())
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(PocketZapSpacing.lg)
+        .background(PocketZapColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PocketZapRadius.card, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
+    }
+
+    private var hexField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Hex")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PocketZapColors.muted)
+            HStack(spacing: PocketZapSpacing.sm) {
+                TextField("#RRGGBB", text: $hex)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.body.monospaced())
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+                if !isValidHex {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(PocketZapColors.expense)
+                }
+            }
+            if !isValidHex {
+                Text("Enter a hex color like #22D3EE.")
+                    .font(.caption2)
+                    .foregroundStyle(PocketZapColors.expense)
+            }
+        }
+    }
+
+    private var contrastHint: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(
+                "White text on this accent is low contrast (\(String(format: "%.1f", contrastWithWhite)):1).",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.caption2)
+            .foregroundStyle(PocketZapColors.expense)
+
+            Button {
+                if let deeper = Self.darkened(hex) {
+                    hex = deeper
+                }
+            } label: {
+                Text("Use a deeper shade")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PocketZapColors.expense.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private static func relativeLuminance(of color: Color) -> Double? {
+        guard let hex = color.pocketZapHex,
+              let rgb = UInt64(hex.dropFirst(), radix: 16) else {
+            return nil
+        }
+        func linear(_ value: UInt64) -> Double {
+            let channel = Double(value & 0xFF) / 255
+            return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb >> 16)
+            + 0.7152 * linear(rgb >> 8)
+            + 0.0722 * linear(rgb)
+    }
+
+    private static func contrast(whiteOn color: Color) -> Double {
+        guard let luminance = relativeLuminance(of: color) else { return 1 }
+        return 1.05 / (luminance + 0.05)
+    }
+
+    private static func darkened(_ hex: String) -> String? {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") { value.removeFirst() }
+        guard value.count == 6, let rgb = UInt64(value, radix: 16) else { return nil }
+
+        var red = Double((rgb >> 16) & 0xFF)
+        var green = Double((rgb >> 8) & 0xFF)
+        var blue = Double(rgb & 0xFF)
+
+        func luminance() -> Double {
+            func linear(_ channel: Double) -> Double {
+                let value = channel / 255
+                return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        }
+
+        var steps = 0
+        while luminance() > 0.30 && steps < 12 {
+            red *= 0.85
+            green *= 0.85
+            blue *= 0.85
+            steps += 1
+        }
+
+        return String(
+            format: "#%02X%02X%02X",
+            Int(red.rounded()),
+            Int(green.rounded()),
+            Int(blue.rounded())
+        )
     }
 }
 

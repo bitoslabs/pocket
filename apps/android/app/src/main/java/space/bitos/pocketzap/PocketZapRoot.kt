@@ -93,47 +93,49 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     Scaffold(
         containerColor = PzColors.bg,
         bottomBar = {
-            PocketZapBottomBar(
-                selectedRoute = selectedTab,
-                onSelect = { route ->
-                    selectedTab = route
-                    navController.navigate(route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+            if (currentRoute != "assistant") {
+                PocketZapBottomBar(
+                    selectedRoute = selectedTab,
+                    onSelect = { route ->
+                        selectedTab = route
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                onAdd = {
-                    val target = when (selectedTab) {
-                        "budgets" -> "budgets"
-                        "journal" -> "journal"
-                        else -> "ledger"
-                    }
-                    when (target) {
-                        "budgets" -> budgetQuickAdd = true
-                        "journal" -> {
-                            journalInitialMood = ""
-                            journalQuickAdd = true
+                    },
+                    onAdd = {
+                        val target = when (selectedTab) {
+                            "budgets" -> "budgets"
+                            "journal" -> "journal"
+                            else -> "ledger"
                         }
-                        else -> ledgerQuickAdd = true
-                    }
-                    selectedTab = target
-                    navController.navigate(target) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                        when (target) {
+                            "budgets" -> budgetQuickAdd = true
+                            "journal" -> {
+                                journalInitialMood = ""
+                                journalQuickAdd = true
+                            }
+                            else -> ledgerQuickAdd = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                addLabel = when (selectedTab) {
-                    "budgets" -> "Add budget"
-                    "journal" -> "Add journal entry"
-                    else -> "Add transaction"
-                },
-            )
+                        selectedTab = target
+                        navController.navigate(target) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    addLabel = when (selectedTab) {
+                        "budgets" -> "Add budget"
+                        "journal" -> "Add journal entry"
+                        else -> "Add transaction"
+                    },
+                )
+            }
         },
     ) { padding ->
         NavHost(

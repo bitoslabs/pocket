@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +95,7 @@ import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.formatAmount
@@ -179,41 +181,54 @@ fun AssistantScreen(
             .fillMaxSize()
             .background(PzColors.bg),
     ) {
+        val headerShape = RoundedCornerShape(20.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = PocketZapSpacing.lg.dp, vertical = PocketZapSpacing.md.dp),
+                .padding(horizontal = PocketZapSpacing.lg.dp, vertical = PocketZapSpacing.md.dp)
+                .clip(headerShape)
+                .background(PzColors.surface)
+                .border(1.dp, PzColors.borderSoft, headerShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = PzColors.text2,
-                )
-            }
+            PzHeaderIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                onClick = onBack,
+            )
             Column(Modifier.weight(1f)) {
-                Text("PocketZap assistant", fontWeight = FontWeight.Bold, color = PzColors.text)
+                Text(
+                    "PocketZap AI",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text,
+                    maxLines = 1,
+                )
                 Text(
                     state.balance?.let { "$it credits · private" }
                         ?: "Local data in, private answers out",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
+                    maxLines = 1,
                 )
             }
-            IconButton(
+            PzHeaderIconButton(
+                icon = Icons.Filled.Edit,
+                contentDescription = "New chat",
                 onClick = {
                     viewModel.newChat()
                     draft = ""
                     attachment = null
-                }
-            ) {
-                Icon(Icons.Filled.Edit, contentDescription = "New chat", tint = PzColors.text2)
-            }
-            IconButton(onClick = viewModel::openTopup) {
-                Icon(Icons.Filled.Bolt, contentDescription = "Top up AI credits", tint = PzColors.accent)
-            }
+                },
+            )
+            PzHeaderIconButton(
+                icon = Icons.Filled.Bolt,
+                contentDescription = "Top up AI credits",
+                accentStyle = true,
+                onClick = viewModel::openTopup,
+            )
         }
 
         state.error?.let {
@@ -493,13 +508,55 @@ private fun EmptyState(prompt: (String) -> Unit, modifier: Modifier = Modifier) 
             fontSize = 12.sp,
             color = PzColors.muted,
         )
-        Spacer(Modifier.height(16.dp))
-        suggestions.forEach { text ->
-            TextButton(onClick = { prompt(text) }, modifier = Modifier.fillMaxWidth()) {
-                Text(text, Modifier.fillMaxWidth(), color = PzColors.text)
+        Spacer(Modifier.height(18.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            suggestions.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { text ->
+                        val cardShape = RoundedCornerShape(16.dp)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(cardShape)
+                                .background(PzColors.surface)
+                                .border(1.dp, PzColors.borderSoft, cardShape)
+                                .clickable { prompt(text) }
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(PzColors.accent.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = PzColors.accent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PzColors.text,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             "Zero-retention by default · aggregates only · no private keys",
             fontSize = 10.sp,

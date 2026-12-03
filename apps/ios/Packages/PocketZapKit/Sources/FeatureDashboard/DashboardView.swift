@@ -136,60 +136,39 @@ public struct DashboardView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .center, spacing: PocketZapSpacing.md) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(PocketZapTheme.accentGradient)
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 42, height: 42)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(greeting)
-                    .font(.title3.bold())
-                    .foregroundStyle(PocketZapColors.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                HStack(spacing: 5) {
-                    Text(
-                        model.authenticated
-                            ? (profileNip05.isEmpty ? shortIdentity : profileNip05)
-                            : "Guest workspace"
-                    )
-                    .font(profileNip05.isEmpty
-                          ? .system(size: 9.5, weight: .medium)
-                          : .system(size: 10, weight: .medium))
-                    .foregroundStyle(PocketZapColors.muted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    if let sync = model.syncStatus {
-                        Circle()
-                            .fill(sync.online == true ? PocketZapColors.income : PocketZapColors.muted)
-                            .frame(width: 5, height: 5)
-                        Text(
-                            (sync.pending ?? 0) > 0
-                                ? "\(sync.pending ?? 0) pending"
-                                : (sync.online == true ? "Synced" : "Offline")
-                        )
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(PocketZapColors.muted)
-                    }
-                }
-            }
-            Spacer(minLength: PocketZapSpacing.sm)
-            assistantButton
+        let syncSubtitle: String = {
+            let base = model.authenticated
+                ? (profileNip05.isEmpty ? shortIdentity : profileNip05)
+                : "Guest workspace"
+            guard let sync = model.syncStatus else { return base }
+            let stateText = (sync.pending ?? 0) > 0
+                ? "\(sync.pending ?? 0) pending"
+                : (sync.online == true ? "Synced" : "Offline")
+            return "\(base) · \(stateText)"
+        }()
+        return PocketZapPageHeader(
+            systemImage: "bolt.fill",
+            title: greeting,
+            subtitle: syncSubtitle,
+            useGradientIcon: true
+        ) {
             alertsButton
+            PocketZapHeaderIconButton(
+                systemImage: "sparkles",
+                label: "AI assistant",
+                accentStyle: true,
+                action: onOpenAssistant
+            )
             Button(action: onOpenSettings) {
                 PocketZapProfileAvatar(
                     name: avatarName,
                     pictureURL: profilePicture,
-                    size: 38
+                    size: 34,
+                    statusColor: model.authenticated ? PocketZapColors.income : PocketZapColors.accent
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Account settings")
+            .accessibilityLabel("Profile and settings")
         }
     }
 
@@ -226,8 +205,8 @@ public struct DashboardView: View {
                 Image(systemName: "bell.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(PocketZapColors.text2)
-                    .frame(width: 38, height: 38)
-                    .background(Circle().fill(PocketZapColors.surface2))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(PocketZapColors.surface2.opacity(0.7)))
                     .overlay(
                         Circle().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
                     )

@@ -12,6 +12,7 @@ public struct TransactionsView: View {
 
     @State private var filter: TxType? = nil
     @State private var searchText = ""
+    @State private var isSearchExpanded = false
     @State private var sheet: TxSheet?
     @State private var pendingDelete: TransactionDTO?
     @AppStorage("pocketzap.ledgerUnit") private var ledgerUnit = "sats"
@@ -92,6 +93,16 @@ public struct TransactionsView: View {
             title: "Ledger",
             subtitle: subtitle
         ) {
+            PocketZapHeaderIconButton(
+                systemImage: isSearchExpanded ? "xmark" : "magnifyingglass",
+                label: isSearchExpanded ? "Close search" : "Search ledger",
+                active: isSearchExpanded || !searchText.isEmpty
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isSearchExpanded.toggle()
+                    if !isSearchExpanded { searchText = "" }
+                }
+            }
             PocketZapHeaderIconButton(
                 systemImage: "slider.horizontal.3",
                 label: "Manage accounts & assets",
@@ -208,7 +219,10 @@ public struct TransactionsView: View {
                     }
 
                     filterBar
-                    searchField
+                    if isSearchExpanded || !searchText.isEmpty {
+                        searchField
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
 
                     if filteredTransactions.isEmpty {
                         let hasAnyData = !model.transactions.isEmpty

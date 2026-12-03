@@ -174,6 +174,35 @@ public struct SettingsView: View {
                         }
                     }
 
+                    HStack(spacing: 6) {
+                        ForEach(PocketZapThemeMode.allCases) { mode in
+                            let selected = theme.mode == mode
+                            Button {
+                                theme.mode = mode
+                            } label: {
+                                Text(mode.title)
+                                    .font(.caption.weight(selected ? .bold : .medium))
+                                    .foregroundStyle(selected ? .white : PocketZapColors.text2)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(
+                                        selected ? PocketZapColors.accent : PocketZapColors.surface2,
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(PocketZapColors.surface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                    )
+
                     settingsGroup("AI assistant") {
                         settingsRow(
                             icon: "sparkles",

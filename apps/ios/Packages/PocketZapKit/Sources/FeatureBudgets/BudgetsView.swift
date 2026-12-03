@@ -150,6 +150,8 @@ public struct BudgetsView: View {
                         message: "Create a budget to track category spending.",
                         systemImage: "chart.pie"
                     )
+                } else {
+                    budgetsOverviewCard
                 }
                 ForEach(model.budgets) { budget in
                     budgetCard(budget)
@@ -172,6 +174,83 @@ public struct BudgetsView: View {
             .padding(.bottom, PocketZapSpacing.xl)
         }
         .refreshable { await model.refreshAll() }
+    }
+
+    @ViewBuilder
+    private var budgetsOverviewCard: some View {
+        let items = model.budgets.compactMap { model.progress(for: $0.id) }
+        if !items.isEmpty {
+            let budgeted = items.reduce(0.0) { $0 + $1.limit }
+            let spent = items.reduce(0.0) { $0 + $1.spent }
+            let remaining = max(0.0, budgeted - spent)
+            let used = budgeted > 0 ? min(1.0, max(0.0, spent / budgeted)) : 0.0
+            let tint: Color = used >= 1.0
+                ? PocketZapColors.expense
+                : (used >= 0.8 ? PocketZapColors.zap : PocketZapColors.income)
+
+            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Overview")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(PocketZapColors.text)
+                        Text("Across \(items.count) \(items.count == 1 ? "budget" : "budgets")")
+                            .font(.caption)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                    Spacer()
+                    Text("\(Int((used * 100).rounded()))% used")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(tint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(tint.opacity(0.14), in: Capsule())
+                }
+
+                HStack(spacing: PocketZapSpacing.sm) {
+                    overviewMetric(title: "Budgeted", value: PocketZapFormat.amount(budgeted, currency: model.primaryCurrency), tint: PocketZapColors.accent)
+                    overviewMetric(title: "Spent", value: PocketZapFormat.amount(spent, currency: model.primaryCurrency), tint: PocketZapColors.expense)
+                    overviewMetric(title: "Left", value: PocketZapFormat.amount(remaining, currency: model.primaryCurrency), tint: tint)
+                }
+
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(PocketZapColors.surface2)
+                        Capsule()
+                            .fill(tint)
+                            .frame(width: proxy.size.width * used)
+                    }
+                }
+                .frame(height: 8)
+            }
+            .padding(PocketZapSpacing.md)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(PocketZapColors.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+            )
+        }
+    }
+
+    private func overviewMetric(title: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(PocketZapColors.muted)
+            Text(value)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(PocketZapColors.surface2.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func budgetCard(_ budget: BudgetDTO) -> some View {

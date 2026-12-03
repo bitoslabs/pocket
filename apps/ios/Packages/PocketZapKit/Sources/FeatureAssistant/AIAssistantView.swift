@@ -35,7 +35,6 @@ public struct AIAssistantView: View {
 
         VStack(spacing: 0) {
             header
-            Divider().overlay(PocketZapColors.borderSoft)
 
             if appModel.authenticated {
                 conversation
@@ -47,8 +46,8 @@ public struct AIAssistantView: View {
             }
         }
         .background(PocketZapColors.bg)
-        .navigationTitle("Assistant")
         #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(isInputFocused ? .hidden : .visible, for: .tabBar)
         #endif
         .task { await assistant.load() }
@@ -61,51 +60,33 @@ public struct AIAssistantView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(PocketZapColors.accent.opacity(0.14))
-                    .frame(width: 38, height: 38)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(PocketZapColors.accent)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("PocketZap assistant")
-                    .font(.headline)
-                    .foregroundStyle(PocketZapColors.text)
-                Text(
-                    assistant.balanceUnits.map { "\($0) credits · private" }
-                        ?? "Local data in, private answers out"
-                )
-                .font(.caption2)
-                .foregroundStyle(PocketZapColors.muted)
-            }
-            Spacer()
-            Button {
+        PocketZapPageHeader(
+            systemImage: "sparkles",
+            title: "PocketZap AI",
+            subtitle: assistant.balanceUnits.map { "\($0) credits · private" }
+                ?? "Local data in, private answers out"
+        ) {
+            PocketZapHeaderIconButton(
+                systemImage: "square.and.pencil",
+                label: "New chat"
+            ) {
                 dictation.stop()
                 draft = ""
                 attachment = nil
                 photoItem = nil
                 assistant.newChat()
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .foregroundStyle(PocketZapColors.text2)
             }
-            .buttonStyle(.borderless)
-            .help("New chat")
-            .accessibilityLabel("New chat")
-            Button {
+            PocketZapHeaderIconButton(
+                systemImage: "bolt.badge.plus",
+                label: "Top up AI credits",
+                accentStyle: true
+            ) {
                 Task { await assistant.loadTopup() }
-            } label: {
-                Image(systemName: "bolt.badge.plus")
-                    .foregroundStyle(PocketZapColors.accent)
             }
-            .buttonStyle(.borderless)
-            .help("Top up AI credits")
         }
         .padding(.horizontal, PocketZapSpacing.lg)
-        .padding(.vertical, PocketZapSpacing.md)
+        .padding(.top, PocketZapSpacing.sm)
+        .padding(.bottom, PocketZapSpacing.sm)
     }
 
     @ViewBuilder
@@ -160,28 +141,42 @@ public struct AIAssistantView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
 
-                VStack(spacing: 8) {
-                    ForEach(suggestions, id: \.self) { prompt in
+                let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+                let promptIcons = ["target", "chart.pie.fill", "bolt.fill", "book.closed.fill"]
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(Array(suggestions.enumerated()), id: \.offset) { idx, prompt in
                         Button {
                             draft = prompt
                             send()
                         } label: {
-                            Text(prompt)
-                                .font(.caption.weight(.semibold))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 9)
-                                .background(PocketZapColors.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-                                )
+                            VStack(alignment: .leading, spacing: 8) {
+                                Image(systemName: promptIcons[idx % promptIcons.count])
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(PocketZapColors.accent)
+                                    .frame(width: 28, height: 28)
+                                    .background(
+                                        PocketZapColors.accent.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
+                                Text(prompt)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(PocketZapColors.text)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(3)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+                            .padding(12)
+                            .background(PocketZapColors.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                            )
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .frame(maxWidth: 420)
+                .frame(maxWidth: 440)
                 .padding(.top, 6)
 
                 Text("Zero-retention by default · aggregates only · no private keys")

@@ -614,7 +614,8 @@ private fun SettingsHome(
 ) {
     val identity = state.authInfo.npub ?: state.authInfo.owner
     val initial = identity.firstOrNull()?.uppercaseChar()?.toString() ?: "P"
-    val themeState = LocalPocketZapThemeController.current?.state
+    val themeController = LocalPocketZapThemeController.current
+    val themeState = themeController?.state
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -733,6 +734,39 @@ private fun SettingsHome(
         }
 
         item { SettingsStatus(state) }
+
+        themeController?.let { controller ->
+            item {
+                val activeMode = controller.state.mode
+                PzCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        PzThemeMode.entries.forEach { mode ->
+                            val selected = activeMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) PzColors.accent else PzColors.surface2)
+                                    .clickable { controller.setMode(mode) }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else PzColors.text2,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (state.loading) {
             item { PzLoading() }

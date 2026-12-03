@@ -114,8 +114,10 @@ import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzConfirmDialog
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
+import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.journalMoodEmoji
@@ -404,18 +406,18 @@ fun JournalScreen(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                FilterChip(
+                                PzFilterChip(
                                     selected = state.filterTag == null,
+                                    label = "All (${state.entries.size})",
                                     onClick = { viewModel.setFilterTag(null) },
-                                    label = { Text("All (${state.entries.size})") },
                                 )
                                 state.tags.entries.sortedByDescending { it.value }.forEach { (tag, count) ->
-                                    FilterChip(
+                                    PzFilterChip(
                                         selected = state.filterTag == tag,
+                                        label = "#$tag ($count)",
                                         onClick = {
                                             viewModel.setFilterTag(if (state.filterTag == tag) null else tag)
                                         },
-                                        label = { Text("#$tag ($count)") },
                                     )
                                 }
                             }
@@ -425,15 +427,10 @@ fun JournalScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             JournalMoods.all.forEach { mood ->
-                                FilterChip(
+                                PzFilterChip(
                                     selected = filterMood == mood,
+                                    label = "${journalMoodEmoji(mood)} ${journalMoodLabel(mood)}",
                                     onClick = { filterMood = if (filterMood == mood) null else mood },
-                                    label = { Text("${journalMoodEmoji(mood)} ${journalMoodLabel(mood)}") },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = PzColors.surface2,
-                                        selectedContainerColor = PzColors.accent.copy(alpha = 0.18f),
-                                        selectedLabelColor = PzColors.accent,
-                                    ),
                                 )
                             }
                         }
@@ -490,19 +487,16 @@ fun JournalScreen(
     }
 
     pendingDelete?.let { entry ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete journal entry?") },
-            text = { Text("This private note will be removed on every synced device.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteEntry(entry.id)
-                    pendingDelete = null
-                }) { Text("Delete", color = PzColors.expense) }
+        PzConfirmDialog(
+            title = "Delete journal entry?",
+            message = "This private note will be removed on every synced device.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                viewModel.deleteEntry(entry.id)
+                pendingDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingDelete = null },
         )
     }
 }

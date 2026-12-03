@@ -108,6 +108,7 @@ import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzConfirmDialog
 import space.bitos.pocketzap.core.ui.PzDivider
 import space.bitos.pocketzap.core.ui.PzDropdown
 import space.bitos.pocketzap.core.ui.PzEmpty
@@ -493,19 +494,16 @@ fun TransactionsScreen(
     }
 
     pendingDelete?.let { tx ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete transaction?") },
-            text = { Text("This removes the record from the local ledger and sync outbox.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteTransaction(tx.id)
-                    pendingDelete = null
-                }) { Text("Delete", color = PzColors.expense) }
+        PzConfirmDialog(
+            title = "Delete transaction?",
+            message = "This removes the record from the local ledger and sync outbox.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                viewModel.deleteTransaction(tx.id)
+                pendingDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingDelete = null },
         )
     }
 }
@@ -1381,8 +1379,9 @@ private fun TransactionEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 typeOptions.forEach { (value, label) ->
-                    FilterChip(
+                    PzFilterChip(
                         selected = type == value,
+                        label = label,
                         onClick = {
                             type = value
                             if (value == TxTypes.TRANSFER) {
@@ -1392,7 +1391,6 @@ private fun TransactionEditorSheet(
                                 }
                             }
                         },
-                        label = { Text(label) },
                     )
                 }
             }

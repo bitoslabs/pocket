@@ -76,6 +76,7 @@ import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzConfirmDialog
 import space.bitos.pocketzap.core.ui.PzDivider
 import space.bitos.pocketzap.core.ui.PzDropdown
 import space.bitos.pocketzap.core.ui.PzEmpty
@@ -354,36 +355,30 @@ fun BudgetsScreen(
     }
 
     pendingBudgetDelete?.let { budget ->
-        AlertDialog(
-            onDismissRequest = { pendingBudgetDelete = null },
-            title = { Text("Delete budget?") },
-            text = { Text("Delete ${budget.name}?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteBudget(budget.id)
-                    pendingBudgetDelete = null
-                }) { Text("Delete", color = PzColors.expense) }
+        PzConfirmDialog(
+            title = "Delete budget?",
+            message = "Delete ${budget.name}?",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                viewModel.deleteBudget(budget.id)
+                pendingBudgetDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingBudgetDelete = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingBudgetDelete = null },
         )
     }
 
     pendingRecurringDelete?.let { rule ->
-        AlertDialog(
-            onDismissRequest = { pendingRecurringDelete = null },
-            title = { Text("Delete recurring rule?") },
-            text = { Text("Delete ${rule.name}?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteRecurring(rule.id)
-                    pendingRecurringDelete = null
-                }) { Text("Delete", color = PzColors.expense) }
+        PzConfirmDialog(
+            title = "Delete recurring rule?",
+            message = "Delete ${rule.name}?",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                viewModel.deleteRecurring(rule.id)
+                pendingRecurringDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRecurringDelete = null }) { Text("Cancel") }
-            },
+            onDismiss = { pendingRecurringDelete = null },
         )
     }
 }

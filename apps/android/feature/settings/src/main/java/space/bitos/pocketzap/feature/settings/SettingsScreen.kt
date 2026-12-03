@@ -142,10 +142,12 @@ import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzConfirmDialog
 import space.bitos.pocketzap.core.ui.PzDivider
 import space.bitos.pocketzap.core.ui.PzDropdown
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
+import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzFontStyle
 import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzKeyValueRow
@@ -2685,16 +2687,10 @@ private fun CategoriesSection(
             horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         ) {
             categoryFilters.forEach { (value, label) ->
-                FilterChip(
+                PzFilterChip(
                     selected = filter == value,
+                    label = label,
                     onClick = { onFilterChange(value) },
-                    label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = PzColors.surface2,
-                        labelColor = PzColors.text2,
-                        selectedContainerColor = PzColors.accent.copy(alpha = 0.18f),
-                        selectedLabelColor = PzColors.accent,
-                    ),
                 )
             }
         }
@@ -2934,16 +2930,10 @@ private fun CategoryEditorSheet(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
                 categoryFilters.drop(1).forEach { (value, label) ->
-                    FilterChip(
+                    PzFilterChip(
                         selected = type == value,
+                        label = label,
                         onClick = { type = value },
-                        label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = PzColors.surface2,
-                            labelColor = PzColors.text2,
-                            selectedContainerColor = PzColors.accent.copy(alpha = 0.18f),
-                            selectedLabelColor = PzColors.accent,
-                        ),
                     )
                 }
             }

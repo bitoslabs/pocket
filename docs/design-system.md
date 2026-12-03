@@ -74,4 +74,5 @@ Every top-level tab uses the same elevated pill header pattern:
 | Header Circle Action | `PzHeaderIconButton` | `PocketZapHeaderIconButton` |
 | Profile Avatar | `PzProfileAvatar`, `PzProfileHeaderButton` | `PocketZapProfileAvatar` |
 | Brand Filter Chip | `PzFilterChip` | Styled `Capsule` button with `PocketZapColors.accent` |
+| Confirmation Dialog | `PzConfirmDialog` (`22dp`, `surface`) | Native `.confirmationDialog` |
 | Cross-Tab Intents | `PocketZapRoot` state flags | `PocketZapIntent` (`.quickAdd`, `.newExpense`, `.newIncome`, `.newJournal`, `.newBudget`) |

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -418,6 +419,58 @@ fun PzFilterChip(
             borderColor = PzColors.borderSoft,
             selectedBorderColor = PzColors.accent,
         ),
+    )
+}
+
+/** Brand-styled confirmation dialog replacing raw Material AlertDialog. */
+@Composable
+fun PzConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    destructive: Boolean = false,
+    cancelLabel: String = "Cancel",
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(22.dp),
+        containerColor = PzColors.surface,
+        titleContentColor = PzColors.text,
+        textContentColor = PzColors.text2,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = PzColors.text2,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = confirmLabel,
+                    fontWeight = FontWeight.Bold,
+                    color = if (destructive) PzColors.expense else PzColors.accent,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = cancelLabel,
+                    color = PzColors.muted,
+                )
+            }
+        },
     )
 }
 

@@ -20,6 +20,8 @@ public struct PocketZapRootView: View {
     @State private var showLogin = false
     @State private var showSettings = false
     @State private var showAssistant = false
+    @State private var showOnboarding = false
+    @State private var onboardingOwner = "guest"
     @State private var isLocked = false
     @State private var isBooting = true
     @State private var didRunUnlock = false
@@ -92,7 +94,17 @@ public struct PocketZapRootView: View {
         ) {
             LoginView(model: model, vault: vault, biometricGate: biometricGate) {
                 showLogin = false
+                Task { await evaluateOnboardingIfNeeded() }
             }
+        }
+        .sheet(isPresented: $showOnboarding) {
+            LedgerOnboardingView(
+                model: model,
+                owner: onboardingOwner
+            ) {
+                showOnboarding = false
+            }
+            .tint(theme.accent)
         }
         #if os(iOS)
         .sheet(isPresented: $showSettings) {
@@ -141,6 +153,20 @@ public struct PocketZapRootView: View {
         await minSplash
         withAnimation(.easeOut(duration: 0.3)) {
             isBooting = false
+        }
+        await evaluateOnboardingIfNeeded()
+    }
+
+    private func evaluateOnboardingIfNeeded() async {
+        guard !isBooting, !isLocked, !showLogin, model.isAvailable else { return }
+        let owner = model.owner.isEmpty ? "guest" : model.owner
+        guard !LedgerOnboardingPrefs.isCompleted(for: owner) else { return }
+        await model.refreshAccounts()
+        if model.accounts.isEmpty {
+            onboardingOwner = owner
+            showOnboarding = true
+        } else {
+            LedgerOnboardingPrefs.markCompleted(for: owner)
         }
     }
 

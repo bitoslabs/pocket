@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -46,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +59,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.feature.assistant.AssistantScreen
 import space.bitos.pocketzap.feature.budgets.BudgetsScreen
@@ -90,6 +95,26 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     var journalEditorOpen by remember { mutableStateOf(false) }
     var settingsInitialPage by remember { mutableStateOf<String?>(null) }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
+    val context = LocalContext.current
+    val repository = remember { PocketZapRepository() }
+    var showOnboarding by remember { mutableStateOf(false) }
+    var onboardingOwner by remember { mutableStateOf("guest") }
+
+    LaunchedEffect(Unit) {
+        if (!repository.isCoreAvailable) return@LaunchedEffect
+        runCatching {
+            val owner = repository.authInfo().npub.orEmpty().ifBlank { "guest" }
+            onboardingOwner = owner
+            if (!OnboardingPrefs.isCompleted(context, owner)) {
+                val existing = repository.accounts()
+                if (existing.isEmpty()) {
+                    showOnboarding = true
+                } else {
+                    OnboardingPrefs.markCompleted(context, owner)
+                }
+            }
+        }
+    }
     val openAssistant: () -> Unit = {
         navController.navigate("assistant") { launchSingleTop = true }
     }
@@ -108,8 +133,9 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
         }
     }
 
-    val showBottomBar = currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen
+    val showBottomBar = currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen && !showOnboarding
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = PzColors.bg,
         bottomBar = {
@@ -260,6 +286,20 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                 )
             }
         }
+    }
+
+    AnimatedVisibility(
+        visible = showOnboarding,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(180)),
+    ) {
+        LedgerOnboardingOverlay(
+            owner = onboardingOwner,
+            repository = repository,
+            onCompleted = { showOnboarding = false },
+            onSkipped = { showOnboarding = false },
+        )
+    }
     }
 }
 

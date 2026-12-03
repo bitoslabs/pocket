@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import space.bitos.pocketzap.core.ui.PzBrandMark
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
@@ -84,16 +85,17 @@ internal fun AboutSection(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(PzColors.accent.copy(alpha = 0.14f)),
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(PzColors.accent.copy(alpha = 0.14f))
+                        .border(1.dp, PzColors.borderSoft, RoundedCornerShape(15.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = null,
-                        tint = PzColors.accent,
-                        modifier = Modifier.size(26.dp),
+                    PzBrandMark(
+                        modifier = Modifier.size(38.dp, 32.dp),
+                        accent = PzColors.accent,
+                        outlineColor = PzColors.text,
+                        wingColor = PzColors.surface2,
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

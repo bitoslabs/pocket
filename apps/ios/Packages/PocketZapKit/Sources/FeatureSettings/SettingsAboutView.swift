@@ -66,14 +66,21 @@ internal struct SettingsAboutView: View {
     private var heroCard: some View {
         aboutCard {
             HStack(spacing: 12) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(PocketZapColors.accent)
-                    .frame(width: 48, height: 48)
-                    .background(
-                        PocketZapColors.accent.opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
+                PocketZapBrandMark(
+                    accent: PocketZapColors.accent,
+                    outlineColor: PocketZapColors.text,
+                    wingColor: PocketZapColors.surface2
+                )
+                .frame(width: 34, height: 30)
+                .frame(width: 52, height: 52)
+                .background(
+                    PocketZapColors.accent.opacity(0.14),
+                    in: RoundedRectangle(cornerRadius: 15, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("PocketZap")

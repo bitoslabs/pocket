@@ -10,7 +10,7 @@
 export default {
   common: {
     appName: 'PocketZap',
-    tagline: 'A personal zap journal by bitOS.',
+    tagline: 'Sovereign ledger - private journal & Sats by bitOS.',
     byBitOS: 'PocketZap by bitOS',
     cancel: 'Cancel',
     save: 'Save',
@@ -469,7 +469,7 @@ export default {
   about: {
     title: 'About',
     tagline:
-      'A personal zap journal by bitOS.',
+      'Sovereign ledger - private journal & Sats by bitOS.',
     source: 'Source',
     whatsInside: "What's inside",
     featurePrivateTitle: 'Private journal',

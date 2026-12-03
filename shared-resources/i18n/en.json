@@ -1,7 +1,7 @@
 {
   "common": {
     "appName": "PocketZap",
-    "tagline": "A personal zap journal by bitOS.",
+    "tagline": "Sovereign ledger - private journal & Sats by bitOS.",
     "byBitOS": "PocketZap by bitOS",
     "cancel": "Cancel",
     "save": "Save",
@@ -435,7 +435,7 @@
   },
   "about": {
     "title": "About",
-    "tagline": "A personal zap journal by bitOS.",
+    "tagline": "Sovereign ledger - private journal & Sats by bitOS.",
     "source": "Source",
     "whatsInside": "What's inside",
     "featurePrivateTitle": "Private journal",

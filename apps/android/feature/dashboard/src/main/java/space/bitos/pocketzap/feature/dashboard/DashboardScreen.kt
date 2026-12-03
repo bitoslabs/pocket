@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Eco
@@ -101,9 +102,11 @@ import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzGradients
+import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzHeroCard
 import space.bitos.pocketzap.core.ui.PzIconChip
 import space.bitos.pocketzap.core.ui.PzKeyValueRow
+import space.bitos.pocketzap.core.ui.PzPageHeader
 import space.bitos.pocketzap.core.ui.LocalPocketZapCompact
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
 import space.bitos.pocketzap.core.ui.PzThemeMode
@@ -327,88 +330,48 @@ private fun DashboardHeader(
         }
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(PzGradients.accent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Bolt,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = greetingLine,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = PzColors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = statusLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.xs.dp),
-        ) {
-            PzAssistantButton(onClick = onOpenAssistant)
-
-            IconButton(onClick = onOpenAlerts) {
-                BadgedBox(
-                    badge = {
-                        if (alertCount > 0) {
-                            Badge(
-                                containerColor = PzColors.expense,
-                                contentColor = Color.White,
-                            ) {
-                                Text("$alertCount")
-                            }
+    PzPageHeader(
+        icon = Icons.Filled.Bolt,
+        title = greetingLine,
+        useGradientIcon = true,
+        subtitleContent = {
+            Text(
+                text = statusLine,
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        actions = {
+            BadgedBox(
+                badge = {
+                    if (alertCount > 0) {
+                        Badge(
+                            containerColor = PzColors.expense,
+                            contentColor = Color.White,
+                        ) {
+                            Text("$alertCount")
                         }
-                    },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(PzColors.surface2.copy(alpha = 0.72f))
-                            .border(1.dp, PzColors.borderSoft, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Filled.Notifications,
-                            contentDescription = "Notifications",
-                            tint = PzColors.text2,
-                            modifier = Modifier.size(20.dp),
-                        )
                     }
-                }
+                },
+            ) {
+                PzHeaderIconButton(
+                    icon = Icons.Filled.Notifications,
+                    contentDescription = "Notifications",
+                    onClick = onOpenAlerts,
+                )
             }
-
+            PzHeaderIconButton(
+                icon = Icons.Filled.AutoAwesome,
+                contentDescription = "AI assistant",
+                accentStyle = true,
+                onClick = onOpenAssistant,
+            )
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .semantics { contentDescription = "Profile and settings" }
                     .clickable { onNavigate("settings") },
@@ -419,12 +382,12 @@ private fun DashboardHeader(
                         if (sync?.authenticated == true) "Nostr" else "Profile"
                     },
                     pictureUrl = profilePicture,
-                    size = 40.dp,
+                    size = 36.dp,
                     statusColor = if (sync?.authenticated == true) PzColors.income else PzColors.accent,
                 )
             }
-        }
-    }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

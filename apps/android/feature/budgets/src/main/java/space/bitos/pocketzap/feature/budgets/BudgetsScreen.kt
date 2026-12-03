@@ -20,10 +20,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +70,8 @@ import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzAssistantButton
+import space.bitos.pocketzap.core.ui.PzHeaderIconButton
+import space.bitos.pocketzap.core.ui.PzPageHeader
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
@@ -142,39 +146,23 @@ fun BudgetsScreen(
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Budgets",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = PzColors.text,
+                PzPageHeader(
+                    icon = Icons.Filled.Savings,
+                    title = "Goals",
+                    subtitle = if (tab == 0) "Category spending limits" else "Scheduled recurring rules",
+                    actions = {
+                        PzHeaderIconButton(
+                            icon = Icons.Filled.AutoAwesome,
+                            contentDescription = "AI assistant",
+                            accentStyle = true,
+                            onClick = onOpenAssistant,
                         )
-                        Text(
-                            "Track spending limits and recurring rules.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PzColors.muted,
+                        PzProfileHeaderButton(
+                            onClick = onOpenProfile,
+                            size = 36.dp,
                         )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PzAssistantButton(onClick = onOpenAssistant)
-                        TextButton(onClick = {
-                            if (tab == 0) {
-                                editingBudget = null
-                                showBudgetEditor = true
-                            } else {
-                                editingRecurring = null
-                                showRecurringEditor = true
-                            }
-                        }) {
-                            Text(if (tab == 0) "New budget" else "New rule", color = PzColors.accent)
-                        }
-                        PzProfileHeaderButton(onClick = onOpenProfile)
-                    }
-                }
+                    },
+                )
             }
 
             if (!state.coreAvailable) {

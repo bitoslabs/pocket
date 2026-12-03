@@ -9,13 +9,22 @@
 - `apps/linux/` — Native Linux desktop shell linked to `pocketzap-ffi`
 - `rust-core/` — Shared Rust workspace (`pocketzap-domain`, `pocketzap-storage`, `pocketzap-nostr`, `pocketzap-sync`, `pocketzap-ffi`)
 - `shared-resources/` — Canonical brand icons, fonts, and `i18n/{en,th,lo}.json`
-- `docs/` — Architecture, Rust contract (`docs/rust-contract.md`), Clean Code (`docs/clean-code.md`)
+- `docs/` — Architecture (`docs/architecture.md`), Design System (`docs/design-system.md`), Clean Code & SRP (`docs/clean-code.md`), Rust contract (`docs/rust-contract.md`)
+
+## Design System & Clean Code Rules (Summary)
+Follow `docs/design-system.md` and `docs/clean-code.md` for all UI and code changes:
+- **SRP & Modularity:** Keep each file, View/Composable, ViewModel, and helper focused on one responsibility; split large screens into sibling files (`*Header`, `*Card`, `*Editor`, `*Helpers`) rather than growing monoliths.
+- **Shared CoreUI First:** Always use shared primitives (`PzPageHeader`, `PzHeaderIconButton`, `PzProfileHeaderButton`, `PzFilterChip` on Android; `PocketZapPageHeader`, `PocketZapHeaderIconButton`, `PocketZapProfileAvatar` on iOS). Never leak default Material 3 purple chips on Android.
+- **Navigation & Header Parity:** Bottom bar is `Home | Ledger | + Add | Goals | Journal` with context-aware `+ Add` (no duplicate FABs or header `+` buttons). Top-right Profile icon uses a clean person icon (no `'G'`/`'P'` letter fallback) and opens Profile & Settings in 1 tap (no dropdown).
+- **Platform Safety:** Keep `PocketZapKit` macOS-compatible (`#if os(iOS)` for iOS-only modifiers). Render Android full-screen editors in-window (not `Dialog`) with `BackHandler` + `.imePadding()` so `adjustResize` keeps top bars and keyboard toolbars visible.
+- **Single Source of Truth:** Never duplicate ledger math or Nostr formatting outside `rust-core/`.
 
 ## Verification Commands
 ```sh
 make test-all       # Web tests + deploy check + Rust tests + Rust clippy + i18n check
-make check-macos    # Verify macOS SwiftUI package compiles
+make check-macos    # Verify macOS/iOS SwiftUI package compiles
 make check-desktop  # Verify Windows & Linux desktop shells compile
+cd apps/android && ./gradlew :app:compileDebugKotlin --no-daemon  # Verify Android Kotlin build (JDK 21)
 ```
 
 Desktop voice uses bundled whisper.cpp: install `cmake` before building. Linux

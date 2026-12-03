@@ -81,49 +81,26 @@ public struct TransactionsView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Ledger")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(PocketZapColors.text)
-                if let stats = model.stats {
-                    Text("\(stats.transactionCount) transactions · balance \(PocketZapFormat.amount(stats.balance, currency: model.primaryCurrency))")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-                }
+        let subtitle: String = {
+            if let stats = model.stats {
+                return "\(stats.transactionCount) transactions · \(PocketZapFormat.amount(stats.balance, currency: model.primaryCurrency))"
             }
-            Spacer()
-            HStack(spacing: PocketZapSpacing.xs) {
-                Menu {
-                    Button {
-                        onManageAccounts()
-                    } label: {
-                        Label("Manage accounts & assets", systemImage: "creditcard")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(PocketZapColors.text2)
-                        .frame(width: 38, height: 38)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-
-                Button {
-                    sheet = .quickAdd
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 38, height: 38)
-                        .background(PocketZapTheme.accentGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Quick add")
-            }
+            return "\(model.transactions.count) transactions"
+        }()
+        return PocketZapPageHeader(
+            systemImage: "list.bullet.rectangle",
+            title: "Ledger",
+            subtitle: subtitle
+        ) {
+            PocketZapHeaderIconButton(
+                systemImage: "slider.horizontal.3",
+                label: "Manage accounts & assets",
+                action: onManageAccounts
+            )
         }
-        .padding(PocketZapSpacing.lg)
+        .padding(.horizontal, PocketZapSpacing.lg)
+        .padding(.top, PocketZapSpacing.sm)
+        .padding(.bottom, PocketZapSpacing.sm)
     }
 
     private var filterBar: some View {
@@ -755,8 +732,8 @@ public struct TransactionsView: View {
             sheet = .create(type: .expense)
         case .newIncome:
             sheet = .create(type: .income)
-        case .newJournal:
-            break
+        case .newJournal, .newBudget:
+            return
         }
         intent.wrappedValue = nil
     }

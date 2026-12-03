@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -37,9 +38,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePicker
@@ -98,6 +101,9 @@ import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzAssistantButton
+import space.bitos.pocketzap.core.ui.PzFilterChip
+import space.bitos.pocketzap.core.ui.PzHeaderIconButton
+import space.bitos.pocketzap.core.ui.PzPageHeader
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
@@ -134,6 +140,7 @@ fun TransactionsScreen(
     var editing by remember { mutableStateOf<Transaction?>(null) }
     var createType by remember { mutableStateOf(initialCreateType) }
     var pendingDelete by remember { mutableStateOf<Transaction?>(null) }
+    var showSearch by remember { mutableStateOf(false) }
     val visible = viewModel.visibleTransactions()
     val snackbarHostState = remember { SnackbarHostState() }
     val filtersActive = state.filterType != null ||
@@ -187,41 +194,37 @@ fun TransactionsScreen(
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text(
-                            "Ledger",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = PzColors.text,
+                PzPageHeader(
+                    icon = Icons.Filled.AccountBalanceWallet,
+                    title = "Ledger",
+                    subtitle = "${visible.size} transaction${if (visible.size == 1) "" else "s"}",
+                    actions = {
+                        PzHeaderIconButton(
+                            icon = if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = "Search ledger",
+                            active = showSearch || state.query.isNotBlank(),
+                            onClick = {
+                                showSearch = !showSearch
+                                if (!showSearch) viewModel.setQuery("")
+                            },
                         )
-                        Text(
-                            "${visible.size} transaction${if (visible.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PzColors.muted,
+                        PzHeaderIconButton(
+                            icon = Icons.Filled.Tune,
+                            contentDescription = "Manage accounts",
+                            onClick = onManageAccounts,
                         )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PzAssistantButton(onClick = onOpenAssistant)
-                        if (filtersActive) {
-                            TextButton(onClick = {
-                                viewModel.setQuery("")
-                                viewModel.setFilterType(null)
-                                viewModel.setFilterCategory(null)
-                            }) {
-                                Text("Clear", color = PzColors.muted)
-                            }
-                        }
-                        TextButton(onClick = onManageAccounts) {
-                            Text("Manage", color = PzColors.accent)
-                        }
-                        PzProfileHeaderButton(onClick = onOpenProfile)
-                    }
-                }
+                        PzHeaderIconButton(
+                            icon = Icons.Filled.AutoAwesome,
+                            contentDescription = "AI assistant",
+                            accentStyle = true,
+                            onClick = onOpenAssistant,
+                        )
+                        PzProfileHeaderButton(
+                            onClick = onOpenProfile,
+                            size = 36.dp,
+                        )
+                    },
+                )
             }
 
             item {
@@ -278,26 +281,28 @@ fun TransactionsScreen(
                     PzBanner(message = message, isError = true)
                 }
             }
-            item {
-                PzField(
-                    value = state.query,
-                    onValueChange = viewModel::setQuery,
-                    label = "Search description, category or type",
-                    trailingIcon = if (state.query.isBlank()) {
-                        null
-                    } else {
-                        {
-                            IconButton(onClick = { viewModel.setQuery("") }) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = "Clear search",
-                                    tint = PzColors.muted,
-                                    modifier = Modifier.size(18.dp),
-                                )
+            if (showSearch || state.query.isNotBlank()) {
+                item {
+                    PzField(
+                        value = state.query,
+                        onValueChange = viewModel::setQuery,
+                        label = "Search description, category or type",
+                        trailingIcon = if (state.query.isBlank()) {
+                            null
+                        } else {
+                            {
+                                IconButton(onClick = { viewModel.setQuery("") }) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Clear search",
+                                        tint = PzColors.muted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
 
             item {
@@ -306,16 +311,27 @@ fun TransactionsScreen(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        FilterChip(
+                        PzFilterChip(
                             selected = state.filterType == null,
+                            label = "All",
                             onClick = { viewModel.setFilterType(null) },
-                            label = { Text("All") },
                         )
                         TxTypes.all.forEach { type ->
-                            FilterChip(
+                            PzFilterChip(
                                 selected = state.filterType == type,
+                                label = txTypeLabel(type),
                                 onClick = { viewModel.setFilterType(type) },
-                                label = { Text(txTypeLabel(type)) },
+                            )
+                        }
+                        if (filtersActive) {
+                            PzFilterChip(
+                                selected = false,
+                                label = "Clear",
+                                onClick = {
+                                    viewModel.setQuery("")
+                                    viewModel.setFilterType(null)
+                                    viewModel.setFilterCategory(null)
+                                },
                             )
                         }
                         Spacer(Modifier.width(8.dp))

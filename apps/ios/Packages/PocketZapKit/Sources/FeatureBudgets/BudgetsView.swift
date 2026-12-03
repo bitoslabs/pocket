@@ -5,6 +5,7 @@ import RustBridge
 
 public struct BudgetsView: View {
     private let model: AppModel
+    private let intent: Binding<PocketZapIntent?>
 
     @State private var tab: BudgetTab = .budgets
     @State private var sheet: BudgetSheet?
@@ -12,8 +13,9 @@ public struct BudgetsView: View {
     @State private var pendingBudgetDelete: BudgetDTO?
     @State private var pendingRecurringDelete: RecurringRuleDTO?
 
-    public init(model: AppModel) {
+    public init(model: AppModel, intent: Binding<PocketZapIntent?> = .constant(nil)) {
         self.model = model
+        self.intent = intent
     }
 
     public var body: some View {
@@ -48,6 +50,8 @@ public struct BudgetsView: View {
         }
         .background(PocketZapColors.bg)
         .task { await model.bootstrap() }
+        .onAppear { consumeIntent() }
+        .onChange(of: intent.wrappedValue) { _, _ in consumeIntent() }
         .confirmationDialog(
             "Delete budget?",
             isPresented: Binding(
@@ -94,17 +98,21 @@ public struct BudgetsView: View {
         }
     }
 
+    private func consumeIntent() {
+        guard intent.wrappedValue == .newBudget else { return }
+        switch tab {
+        case .budgets: sheet = .budget(nil)
+        case .recurring: sheet = .recurring(nil)
+        }
+        intent.wrappedValue = nil
+    }
+
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(tab == .budgets ? "Budgets" : "Recurring")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(PocketZapColors.text)
-                Text(tab == .budgets ? "Category spending limits and health" : "Scheduled transactions and upcoming dues")
-                    .font(.caption)
-                    .foregroundStyle(PocketZapColors.muted)
-            }
-            Spacer()
+        PocketZapPageHeader(
+            systemImage: "target",
+            title: "Goals",
+            subtitle: tab == .budgets ? "Category spending limits" : "Scheduled recurring rules"
+        ) {
             if tab == .recurring {
                 Button {
                     generateDue()
@@ -112,26 +120,21 @@ public struct BudgetsView: View {
                     if isGenerating {
                         ProgressView().controlSize(.small)
                     } else {
-                        Label("Generate due", systemImage: "bolt.fill")
+                        Label("Due", systemImage: "bolt.fill")
                             .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(PocketZapColors.accent.opacity(0.14), in: Capsule())
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(isGenerating)
             }
-            Button {
-                switch tab {
-                case .budgets: sheet = .budget(nil)
-                case .recurring: sheet = .recurring(nil)
-                }
-            } label: {
-                Image(systemName: "plus.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(PocketZapColors.accent)
-            }
-            .buttonStyle(.plain)
         }
-        .padding(PocketZapSpacing.lg)
+        .padding(.horizontal, PocketZapSpacing.lg)
+        .padding(.top, PocketZapSpacing.sm)
+        .padding(.bottom, PocketZapSpacing.sm)
     }
 
     @ViewBuilder

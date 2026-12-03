@@ -26,6 +26,7 @@ public struct PocketZapRootView: View {
     private let biometricGate: BiometricGate
 
     @State private var showLogin = false
+    @State private var showSettings = false
     @State private var isLocked = false
     @State private var isBooting = true
     @State private var didRunUnlock = false
@@ -98,6 +99,31 @@ public struct PocketZapRootView: View {
                 showLogin = false
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                SettingsView(
+                    model: model,
+                    vault: vault,
+                    biometricGate: biometricGate,
+                    onLock: {
+                        showSettings = false
+                        lockApp()
+                    },
+                    onLoggedOut: {
+                        showSettings = false
+                        showLogin = true
+                    }
+                )
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showSettings = false }
+                    }
+                }
+            }
+            .tint(theme.accent)
+        }
+        #endif
         .task { await start() }
     }
 
@@ -116,9 +142,12 @@ public struct PocketZapRootView: View {
             tabView
                 .toolbar(.hidden, for: .tabBar)
             PocketZapBottomBar(selection: $selectedTab) {
-                if selectedTab == .journal {
+                switch selectedTab {
+                case .journal:
                     pendingIntent = .newJournal
-                } else {
+                case .budgets:
+                    pendingIntent = .newBudget
+                default:
                     pendingIntent = .quickAdd
                     selectedTab = .ledger
                 }
@@ -135,7 +164,7 @@ public struct PocketZapRootView: View {
                 DashboardView(
                     model: model,
                     onOpenLedger: { selectedTab = .ledger },
-                    onOpenSettings: { selectedTab = .settings },
+                    onOpenSettings: { openProfileSettings() },
                     onOpenAssistant: { selectedTab = .assistant },
                     onOpenBudgets: { selectedTab = .budgets },
                     onAddExpense: {
@@ -161,7 +190,7 @@ public struct PocketZapRootView: View {
                 TransactionsView(
                     model: model,
                     intent: $pendingIntent,
-                    onManageAccounts: { selectedTab = .settings }
+                    onManageAccounts: { openProfileSettings() }
                 )
                 .toolbar {
                     ToolbarItem(placement: .automatic) { assistantToolbarButton }
@@ -182,7 +211,7 @@ public struct PocketZapRootView: View {
             .tag(AppTab.journal)
 
             NavigationStack {
-                BudgetsView(model: model)
+                BudgetsView(model: model, intent: $pendingIntent)
                     .toolbar {
                         ToolbarItem(placement: .automatic) { assistantToolbarButton }
                         ToolbarItem(placement: .automatic) { accountMenu }
@@ -227,9 +256,17 @@ public struct PocketZapRootView: View {
         .accessibilityLabel("AI assistant")
     }
 
+    private func openProfileSettings() {
+        #if os(iOS)
+        showSettings = true
+        #else
+        selectedTab = .settings
+        #endif
+    }
+
     private var accountMenu: some View {
         Button {
-            selectedTab = .settings
+            openProfileSettings()
         } label: {
             PocketZapProfileAvatar(
                 name: profileName.isEmpty ? (model.authenticated ? model.owner : "Guest") : profileName,

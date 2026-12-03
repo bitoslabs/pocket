@@ -7,4 +7,5 @@ public enum PocketZapIntent: Equatable {
     case newExpense
     case newIncome
     case newJournal
+    case newBudget
 }

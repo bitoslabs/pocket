@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -252,7 +255,7 @@ fun PzProfileHeaderButton(
 
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(size)
             .clip(CircleShape)
             .semantics { contentDescription = "Profile and settings" }
             .clickable(onClick = onClick),
@@ -265,6 +268,157 @@ fun PzProfileHeaderButton(
             statusColor = if (authenticated) PzColors.income else PzColors.accent,
         )
     }
+}
+
+/** Uniform 36dp circular action button for top pill headers. */
+@Composable
+fun PzHeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    accentStyle: Boolean = false,
+) {
+    val bg = when {
+        accentStyle -> PzColors.accent.copy(alpha = 0.12f)
+        active -> PzColors.accent.copy(alpha = 0.14f)
+        else -> PzColors.surface2.copy(alpha = 0.72f)
+    }
+    val tint = if (active || accentStyle) PzColors.accent else PzColors.text2
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .then(
+                if (accentStyle) {
+                    Modifier.border(1.dp, PzColors.accent.copy(alpha = 0.25f), CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .semantics { this.contentDescription = contentDescription }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/** Unified top-of-page pill header shared across Home, Ledger, Goals, and Journal. */
+@Composable
+fun PzPageHeader(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    subtitleContent: (@Composable () -> Unit)? = null,
+    useGradientIcon: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PzColors.surface)
+            .border(1.dp, PzColors.borderSoft, shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .then(
+                    if (useGradientIcon) {
+                        Modifier.background(PzGradients.accent)
+                    } else {
+                        Modifier.background(PzColors.accent.copy(alpha = 0.14f))
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (useGradientIcon) Color.White else PzColors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitleContent != null) {
+                subtitleContent()
+            } else if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PzColors.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            content = actions,
+        )
+    }
+}
+
+/** Brand-consistent PocketZap filter chip using PzColors.accent instead of Material purple. */
+@Composable
+fun PzFilterChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        label = {
+            Text(
+                text = label,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = PzColors.surface2,
+            labelColor = PzColors.text2,
+            selectedContainerColor = PzColors.accent,
+            selectedLabelColor = Color.White,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = PzColors.borderSoft,
+            selectedBorderColor = PzColors.accent,
+        ),
+    )
 }
 
 @Composable

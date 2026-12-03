@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,8 +24,6 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -42,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -249,61 +244,90 @@ private fun PocketZapBottomBar(
     addLabel: String,
 ) {
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 28.dp)
-                .background(PzColors.surface, shape)
-                .border(1.dp, PzColors.borderSoft, shape)
-                .navigationBarsPadding()
-                .padding(top = 10.dp, bottom = 8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                destinations.take(2).forEach { destination ->
-                    BottomBarItem(
-                        destination = destination,
-                        selected = selectedRoute == destination.route,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect(destination.route) },
-                    )
-                }
-
-                Box(modifier = Modifier.width(76.dp))
-
-                destinations.drop(2).forEach { destination ->
-                    BottomBarItem(
-                        destination = destination,
-                        selected = selectedRoute == destination.route,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onSelect(destination.route) },
-                    )
-                }
-            }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PzColors.surface, shape)
+            .border(1.dp, PzColors.borderSoft, shape)
+            .navigationBarsPadding()
+            .padding(top = 8.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        destinations.take(2).forEach { destination ->
+            BottomBarItem(
+                destination = destination,
+                selected = selectedRoute == destination.route,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(destination.route) },
+            )
         }
 
+        BottomBarAddItem(
+            label = addLabel,
+            modifier = Modifier.weight(1f),
+            onClick = onAdd,
+        )
+
+        destinations.drop(2).forEach { destination ->
+            BottomBarItem(
+                destination = destination,
+                selected = selectedRoute == destination.route,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(destination.route) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomBarAddItem(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val fill by animateColorAsState(
+        targetValue = if (pressed) PzColors.surface2 else Color.Transparent,
+        label = "bottomBarAddPressFill",
+    )
+    val shape = RoundedCornerShape(16.dp)
+
+    Column(
+        modifier = modifier
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .clip(shape)
+            .background(fill)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .size(76.dp)
-                .background(PzColors.surface, CircleShape)
-                .border(1.dp, PzColors.borderSoft, CircleShape),
+                .size(width = 44.dp, height = 30.dp)
+                .clip(CircleShape)
+                .background(PzColors.accent),
             contentAlignment = Alignment.Center,
         ) {
-            FloatingActionButton(
-                onClick = onAdd,
-                modifier = Modifier.size(56.dp),
-                containerColor = PzColors.accent,
-                contentColor = Color.White,
-                shape = CircleShape,
-                elevation = FloatingActionButtonDefaults.elevation(0.dp),
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = addLabel)
-            }
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = label,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
         }
+        Text(
+            text = "Add",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = PzColors.accent,
+            maxLines = 1,
+        )
     }
 }
 

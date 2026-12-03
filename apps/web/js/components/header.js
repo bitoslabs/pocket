@@ -25,6 +25,7 @@ const SEARCH_ROUTES = new Set(['journal', 'money']);
 export class Header extends Component {
   beforeMount() {
     this._searchOpen = van.state(false);
+    this._route = this.storeState('ui.currentRoute');
     this._query = this.storeState('ui.query');
     this._theme = this.storeState('theme');
     this._sync = this.storeState('sync');
@@ -213,6 +214,16 @@ export class Header extends Component {
       { class: 'top-actions' },
       () => this._chipNode(),
       themeToggle,
+      a(
+        {
+          class: () =>
+            `icon-btn ai-nav-btn${(this._route.val || '') === 'assistant' ? ' on' : ''}`,
+          href: '#assistant',
+          'aria-label': t('nav.assistant'),
+          title: t('nav.assistant'),
+        },
+        span({ class: 'ic', innerHTML: Icons.spark })
+      ),
       button(
         {
           class: 'icon-btn search-toggle',

@@ -1620,6 +1620,12 @@
   transform: scale(0.93);
 }
 
+.icon-btn.ai-nav-btn.on {
+  color: var(--accent-2);
+  background: var(--accent-soft);
+  border-color: var(--accent-2);
+}
+
 /* ==================== Badges / Progress ==================== */
 
 .badge {

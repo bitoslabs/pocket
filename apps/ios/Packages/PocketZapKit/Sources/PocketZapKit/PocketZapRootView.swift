@@ -343,34 +343,28 @@ private struct PocketZapBottomBar: View {
     private let order: [AppTab] = [.dashboard, .ledger, .budgets, .settings]
 
     var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 28)
-            HStack(spacing: 0) {
-                item(order[0])
-                item(order[1])
-                Color.clear.frame(width: 76)
-                item(order[2])
-                item(order[3])
-            }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 8)
-            .background {
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 24,
-                    topTrailingRadius: 24,
-                    style: .continuous
-                )
-                .fill(PocketZapColors.surface)
-                .ignoresSafeArea(edges: .bottom)
-            }
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(PocketZapColors.borderSoft)
-                    .frame(height: 1)
-            }
+        HStack(spacing: 0) {
+            item(order[0])
+            item(order[1])
+            addButton
+            item(order[2])
+            item(order[3])
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background {
+            UnevenRoundedRectangle(
+                topLeadingRadius: 24,
+                topTrailingRadius: 24,
+                style: .continuous
+            )
+            .fill(PocketZapColors.surface)
+            .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            addButton
+            Rectangle()
+                .fill(PocketZapColors.borderSoft)
+                .frame(height: 1)
         }
     }
 
@@ -398,23 +392,24 @@ private struct PocketZapBottomBar: View {
 
     private var addButton: some View {
         Button(action: onAdd) {
-            ZStack {
-                Circle()
-                    .fill(PocketZapColors.surface)
-                    .frame(width: 64, height: 64)
-                Circle()
-                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-                    .frame(width: 64, height: 64)
+            VStack(spacing: 3) {
                 Image(systemName: "plus")
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
-                    .background(PocketZapTheme.accentGradient)
-                    .clipShape(Circle())
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(PocketZapColors.accent)
+                    .frame(width: 34, height: 21)
+                    .background(
+                        PocketZapColors.accent.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                Text("Add")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(PocketZapColors.accent)
             }
-            .frame(width: 76)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PocketZapBarItemStyle(selected: false))
         .accessibilityLabel("Add transaction")
     }
 

@@ -1,6 +1,6 @@
 /**
  * Dock Component - PocketZap (mobile / tablet navigation)
- * Replaces the legacy tab bar. Includes the centre FAB.
+ * Replaces the legacy tab bar. Includes the centre create action.
  *
  * Reference VanJS component: `template()` returns DOM nodes and the active
  * route is bound through `this.storeState(...)` so no manual re-render or
@@ -21,7 +21,6 @@ const NAV = [
   { id: 'home', labelKey: 'nav.today', icon: 'home' },
   { id: 'journal', labelKey: 'nav.journal', icon: 'book' },
   { id: 'money', labelKey: 'nav.money', icon: 'wallet' },
-  { id: 'assistant', labelKey: 'nav.assistantShort', icon: 'spark' },
   { id: 'profile', labelKey: 'nav.profile', icon: 'user' },
 ];
 
@@ -48,16 +47,16 @@ export class Dock extends Component {
       navLink(NAV[1]),
       button(
         {
-          class: 'fab',
+          class: 'dock-btn dock-compose',
           'data-action': 'open-quick',
           'aria-label': t('nav.quickAdd'),
           onclick: () => openQuickAdd(),
         },
-        span({ class: 'ic', innerHTML: Icons.plus })
+        span({ class: 'ic', innerHTML: Icons.plus }),
+        t('nav.quickAdd')
       ),
       navLink(NAV[2]),
       navLink(NAV[3]),
-      navLink(NAV[4]),
     ];
   }
 }

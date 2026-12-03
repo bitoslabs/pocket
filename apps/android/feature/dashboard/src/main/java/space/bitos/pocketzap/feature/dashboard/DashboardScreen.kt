@@ -273,13 +273,14 @@ fun DashboardScreen(
                     BudgetGoalCard(
                         progress = state.budgetProgress.first(),
                         nameFor = viewModel::budgetName,
+                        hideBalances = hideBalances,
                         onNavigate = onNavigate,
                     )
                 }
             }
 
             item(key = "period_totals", contentType = "totals") {
-                PeriodTotalsCard(snapshot.periodTotals)
+                PeriodTotalsCard(snapshot.periodTotals, hideBalances = hideBalances)
             }
 
             if (state.budgetAlerts.isNotEmpty()) {
@@ -290,19 +291,20 @@ fun DashboardScreen(
 
             if (state.spending.isNotEmpty()) {
                 item(key = "spending_by_category", contentType = "spending") {
-                    SpendingCard(state.spending)
+                    SpendingCard(state.spending, hideBalances = hideBalances)
                 }
             }
 
             item(key = "recent_activity", contentType = "recent_activity") {
                 RecentActivityCard(
                     transactions = state.recentTransactions,
+                    hideBalances = hideBalances,
                     onNavigate = onNavigate,
                 )
             }
 
                 item(key = "assets", contentType = "assets") {
-                    AssetsCard(snapshot, viewModel::assetName)
+                    AssetsCard(snapshot, viewModel::assetName, hideBalances = hideBalances)
                 }
             }
         }
@@ -891,7 +893,7 @@ private fun JournalCheckInCard(
 }
 
 @Composable
-private fun PeriodTotalsCard(totals: PeriodTotals) {
+private fun PeriodTotalsCard(totals: PeriodTotals, hideBalances: Boolean = false) {
     PzCard {
         PzSectionTitle(
             title = "Cash flow",
@@ -904,14 +906,14 @@ private fun PeriodTotalsCard(totals: PeriodTotals) {
         ) {
             PzStatTile(
                 title = "Income",
-                value = formatAmount(totals.income),
+                value = if (hideBalances) "••••" else formatAmount(totals.income),
                 tint = PzColors.income,
                 icon = Icons.Filled.ArrowDownward,
                 modifier = Modifier.weight(1f),
             )
             PzStatTile(
                 title = "Expenses",
-                value = formatAmount(totals.expenses),
+                value = if (hideBalances) "••••" else formatAmount(totals.expenses),
                 tint = PzColors.expense,
                 icon = Icons.Filled.ArrowUpward,
                 modifier = Modifier.weight(1f),
@@ -923,23 +925,23 @@ private fun PeriodTotalsCard(totals: PeriodTotals) {
         ) {
             PzStatTile(
                 title = "Invested",
-                value = formatAmount(totals.invested),
+                value = if (hideBalances) "••••" else formatAmount(totals.invested),
                 tint = PzColors.zap,
                 icon = Icons.Filled.ShowChart,
                 modifier = Modifier.weight(1f),
             )
             PzStatTile(
                 title = "Net flow",
-                value = formatAmount(totals.netCashFlow),
+                value = if (hideBalances) "••••" else formatAmount(totals.netCashFlow),
                 tint = if (totals.netCashFlow >= 0) PzColors.income else PzColors.expense,
                 icon = Icons.Filled.AccountBalanceWallet,
                 modifier = Modifier.weight(1f),
             )
         }
         PzDivider()
-        PzKeyValueRow(label = "Returned", value = formatAmount(totals.returned), valueColor = PzColors.income)
+        PzKeyValueRow(label = "Returned", value = if (hideBalances) "••••" else formatAmount(totals.returned), valueColor = PzColors.income)
         if (totals.adjustments != 0.0) {
-            PzKeyValueRow(label = "Adjustments", value = formatAmount(totals.adjustments))
+            PzKeyValueRow(label = "Adjustments", value = if (hideBalances) "••••" else formatAmount(totals.adjustments))
         }
     }
 }
@@ -1111,6 +1113,7 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
 private fun BudgetGoalCard(
     progress: BudgetProgress,
     nameFor: (String) -> String,
+    hideBalances: Boolean = false,
     onNavigate: (String) -> Unit,
 ) {
     val tint = budgetHealthColor(progress.health)
@@ -1169,7 +1172,7 @@ private fun BudgetGoalCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${formatAmount(progress.spent)} of ${formatAmount(progress.limit)}",
+                    if (hideBalances) "•••• of ••••" else "${formatAmount(progress.spent)} of ${formatAmount(progress.limit)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = PzColors.text2,
                 )
@@ -1186,7 +1189,7 @@ private fun BudgetGoalCard(
 }
 
 @Composable
-private fun SpendingCard(spending: List<CategorySpending>) {
+private fun SpendingCard(spending: List<CategorySpending>, hideBalances: Boolean = false) {
     PzCard {
         PzSectionTitle(
             title = "Spending by category",
@@ -1220,7 +1223,7 @@ private fun SpendingCard(spending: List<CategorySpending>) {
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = formatAmount(item.amount),
+                            text = if (hideBalances) "••••" else formatAmount(item.amount),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = PzColors.text2,
@@ -1246,6 +1249,7 @@ private fun SpendingCard(spending: List<CategorySpending>) {
 @Composable
 private fun RecentActivityCard(
     transactions: List<Transaction>,
+    hideBalances: Boolean = false,
     onNavigate: (String) -> Unit,
 ) {
     PzCard {
@@ -1273,7 +1277,7 @@ private fun RecentActivityCard(
             )
         } else {
             transactions.forEachIndexed { index, tx ->
-                TransactionRow(tx)
+                TransactionRow(tx, hideBalances = hideBalances)
                 if (index != transactions.lastIndex) {
                     PzDivider()
                 }
@@ -1283,7 +1287,7 @@ private fun RecentActivityCard(
 }
 
 @Composable
-private fun TransactionRow(tx: Transaction) {
+private fun TransactionRow(tx: Transaction, hideBalances: Boolean = false) {
     val tint = txTypeColor(tx.type)
     Row(
         modifier = Modifier.fillMaxWidth().padding(
@@ -1310,7 +1314,7 @@ private fun TransactionRow(tx: Transaction) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = signedValue(tx),
+                text = if (hideBalances) "••••" else signedValue(tx),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = tint,
@@ -1342,7 +1346,11 @@ private fun txIcon(type: String): ImageVector = when (type) {
 }
 
 @Composable
-private fun AssetsCard(snapshot: DashboardSnapshot, nameFor: (String) -> String) {
+private fun AssetsCard(
+    snapshot: DashboardSnapshot,
+    nameFor: (String) -> String,
+    hideBalances: Boolean = false,
+) {
     PzCard {
         PzSectionTitle(
             title = "Asset positions",
@@ -1357,14 +1365,19 @@ private fun AssetsCard(snapshot: DashboardSnapshot, nameFor: (String) -> String)
             )
         } else {
             snapshot.assetPositions.forEach { (assetId, position) ->
-                AssetRow(assetId, position, nameFor)
+                AssetRow(assetId, position, nameFor, hideBalances = hideBalances)
             }
         }
     }
 }
 
 @Composable
-private fun AssetRow(assetId: String, position: AssetPosition, nameFor: (String) -> String) {
+private fun AssetRow(
+    assetId: String,
+    position: AssetPosition,
+    nameFor: (String) -> String,
+    hideBalances: Boolean = false,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
@@ -1390,13 +1403,13 @@ private fun AssetRow(assetId: String, position: AssetPosition, nameFor: (String)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "${formatAmount(position.quantity)} units",
+                text = if (hideBalances) "•••• units" else "${formatAmount(position.quantity)} units",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = PzColors.text,
             )
             Text(
-                text = "Cost ${formatAmount(position.costBasis)}",
+                text = if (hideBalances) "Cost ••••" else "Cost ${formatAmount(position.costBasis)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = PzColors.muted,
             )

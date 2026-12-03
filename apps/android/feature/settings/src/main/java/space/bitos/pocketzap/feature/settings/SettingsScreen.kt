@@ -3165,6 +3165,54 @@ private fun AccountsSection(state: SettingsUiState, viewModel: SettingsViewModel
                 color = PzColors.muted,
             )
         }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "QUICK ADD",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.muted,
+            )
+            val quickPresets = remember {
+                listOf(
+                    Triple("+ ⚡ Sats", "Lightning Sats", "SATS"),
+                    Triple("+ 🇱🇦 Kip", "Kip Cash", "LAK"),
+                    Triple("+ 🇹🇭 Baht", "Baht Cash", "THB"),
+                    Triple("+ 🇺🇸 USD", "USD Cash", "USD"),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                quickPresets.forEach { (label, name, currency) ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(PzColors.accent.copy(alpha = 0.12f))
+                            .clickable {
+                                viewModel.saveAccount(
+                                    existing = null,
+                                    name = name,
+                                    currency = currency,
+                                    openingBalance = "0",
+                                    makeDefault = state.accounts.isEmpty(),
+                                )
+                            }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.accent,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (editorVisible) {

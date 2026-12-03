@@ -87,3 +87,9 @@ Private keys (`nsec`) **never** live in plaintext SQLite rows:
 - **Windows:** Windows Credential Manager / DPAPI
 - **Linux:** Freedesktop Secret Service (`libsecret`)
 - **Web:** NIP-07 extension or NIP-46 remote signer
+
+---
+
+## 6. Localization Boundary
+
+`rust-core/` is **locale-agnostic**: domain structs, default categories, and errors return canonical IDs and machine-readable codes rather than translated UI strings. All **Lao (`lo`)**, **Thai (`th`)**, and **English (`en`)** copy lives in `shared-resources/i18n/{en,th,lo}.json` and is resolved by each client UI per `docs/i18n-contract.md`.

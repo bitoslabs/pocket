@@ -9,15 +9,16 @@
 - `apps/linux/` — Native Linux desktop shell linked to `pocketzap-ffi`
 - `rust-core/` — Shared Rust workspace (`pocketzap-domain`, `pocketzap-storage`, `pocketzap-nostr`, `pocketzap-sync`, `pocketzap-ffi`)
 - `shared-resources/` — Canonical brand icons, fonts, and `i18n/{en,th,lo}.json`
-- `docs/` — Architecture (`docs/architecture.md`), Design System (`docs/design-system.md`), Clean Code & SRP (`docs/clean-code.md`), Rust contract (`docs/rust-contract.md`)
+- `docs/` — Architecture (`docs/architecture.md`), Design System (`docs/design-system.md`), Clean Code & SRP (`docs/clean-code.md`), Rust contract (`docs/rust-contract.md`), i18n contract (`docs/i18n-contract.md`)
 
 ## Design System & Clean Code Rules (Summary)
-Follow `docs/design-system.md` and `docs/clean-code.md` for all UI and code changes:
+Follow `docs/design-system.md`, `docs/clean-code.md`, and `docs/i18n-contract.md` for all UI and code changes:
 - **SRP & Modularity:** Keep each file, View/Composable, ViewModel, and helper focused on one responsibility; split large screens into sibling files (`*Header`, `*Card`, `*Editor`, `*Helpers`) rather than growing monoliths.
 - **Shared CoreUI First:** Always use shared primitives (`PzPageHeader`, `PzHeaderIconButton`, `PzProfileHeaderButton`, `PzFilterChip` on Android; `PocketZapPageHeader`, `PocketZapHeaderIconButton`, `PocketZapProfileAvatar` on iOS). Never leak default Material 3 purple chips on Android.
 - **Navigation & Header Parity:** Bottom bar is `Home | Ledger | + Add | Goals | Journal` with context-aware `+ Add` (no duplicate FABs or header `+` buttons). Top-right Profile icon uses a clean person icon (no `'G'`/`'P'` letter fallback) and opens Profile & Settings in 1 tap (no dropdown).
 - **Platform Safety:** Keep `PocketZapKit` macOS-compatible (`#if os(iOS)` for iOS-only modifiers). Render Android full-screen editors in-window (not `Dialog`) with `BackHandler` + `.imePadding()` so `adjustResize` keeps top bars and keyboard toolbars visible.
 - **Single Source of Truth:** Never duplicate ledger math or Nostr formatting outside `rust-core/`.
+- **i18n & Locale Parity (`lo`, `th`, `en`):** Never hardcode user-facing UI strings; add keys to `shared-resources/i18n/{en,th,lo}.json` with 100% key and `{placeholder}` parity, keep `rust-core/` locale-agnostic (return canonical IDs/codes only), and verify with `make sync-i18n`. See `docs/i18n-contract.md`.
 
 ## Verification Commands
 ```sh

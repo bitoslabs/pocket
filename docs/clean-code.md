@@ -14,6 +14,7 @@
    - `apps/web/` remains a zero-build offline-first PWA (VanJS vendored, ES modules, service worker precache verified by `npm test`).
 5. **Shared Resources (`shared-resources/`):**
    - Brand icons, fonts, and canonical i18n JSON catalogs (`en.json`, `th.json`, `lo.json`) live once in `shared-resources/` and are verified with `make sync-i18n`.
+   - Follow `docs/i18n-contract.md`: `rust-core/` must stay locale-agnostic (return canonical IDs/codes only), never hand-edit generated locale files, and ship `en`, `th`, and `lo` keys with identical `{placeholder}` tokens in every UI change.
 
 ---
 
@@ -35,3 +36,6 @@
    - Keep `PocketZapKit` compilable on both iOS and macOS by guarding iOS-only modifiers (`.fullScreenCover`, `.toolbar(.hidden, for: .tabBar)`) with `#if os(iOS)`.
    - On Android, render full-screen text editors **in-window** (not in `Dialog`) with `BackHandler` and `.imePadding()` so `MainActivity`'s `adjustResize` keeps toolbars reliably above the keyboard.
    - Prefer non-deprecated APIs (`HorizontalDivider`, `Icons.AutoMirrored.*`, `PzFilterChip`) in all new and edited code.
+6. **Zero Hardcoded User-Facing Strings (i18n):**
+   - Feature views must resolve visible text through the platform's centralized i18n helper (`core/i18n` on Web, `PocketZapLocalization` on iOS/macOS, `LocalPzStrings` on Android, `desktop-ui::i18n` on Windows/Linux) rather than embedding English literals.
+   - Pass the active app language (`lo` | `th` | `en`)—not only OS `Locale.current`—into date formatters, AI prompts, and speech dictation. See `docs/i18n-contract.md`.

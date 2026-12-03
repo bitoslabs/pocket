@@ -76,3 +76,14 @@ Every top-level tab uses the same elevated pill header pattern:
 | Brand Filter Chip | `PzFilterChip` | Styled `Capsule` button with `PocketZapColors.accent` |
 | Confirmation Dialog | `PzConfirmDialog` (`22dp`, `surface`) | Native `.confirmationDialog` |
 | Cross-Tab Intents | `PocketZapRoot` state flags | `PocketZapIntent` (`.quickAdd`, `.newExpense`, `.newIncome`, `.newJournal`, `.newBudget`) |
+| Localization (`lo`/`th`/`en`) | `LocalPzStrings` / `pzString` (`:core:ui`) | `PocketZapLocalization` (`@Observable`, `CoreUI`) |
+
+---
+
+## 6. Localization, Lao/Thai Typography & Layout Resilience
+
+All UI labels follow `docs/i18n-contract.md` and support **Lao (`lo`)**, **Thai (`th`)**, and **English (`en`)** in display order `ລາວ · ไทย · English`:
+- **Concise Tab & Header Copy:** Bottom navigation labels (`nav.*`) must stay 1 short word in `lo`, `th`, and `en` so all 5 slots fit on `360dp` / `375pt` screens without wrapping.
+- **No Clipping of Tone Marks:** Lao and Thai scripts stack vowel/tone marks above and below consonants (`່ ້ ໊ ໋ ັ ິ ີ ຶ ື`). Preserve comfortable line-height (e.g., `26sp` / `.lineSpacing(6)` in editors) and avoid overly tight vertical clipping on pills, chips, and subtitles.
+- **Flexible Widths & Single-Line Ellipsis:** Lao and Thai strings can be 20–40% longer than English without word-boundary spaces. Keep pill headers and chips `maxLines = 1` with ellipsis or allow flexible button widths so text never wraps awkwardly or overflows cards.
+- **Font Fallback:** Ensure Lao and Thai glyphs render cleanly on every platform (including registering `shared-resources/fonts/chanthavong.ttf` and Thai font fallback in `apps/desktop-ui`).

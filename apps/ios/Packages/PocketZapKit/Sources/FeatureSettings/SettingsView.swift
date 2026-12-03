@@ -1325,7 +1325,55 @@ public struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.muted)
             }
+            quickAddAccountPresetsRow
         }
+    }
+
+    private var quickAddAccountPresetsRow: some View {
+        let presets: [(label: String, name: String, currency: String)] = [
+            ("+ ⚡ Sats", "Lightning Sats", "SATS"),
+            ("+ 🇱🇦 Kip", "Kip Cash", "LAK"),
+            ("+ 🇹🇭 Baht", "Baht Cash", "THB"),
+            ("+ 🇺🇸 USD", "USD Cash", "USD"),
+        ]
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("QUICK ADD")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(PocketZapColors.muted)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(presets, id: \.currency) { preset in
+                        Button {
+                            Task {
+                                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                                let dto = LedgerAccountDTO(
+                                    owner: model.owner.isEmpty ? "guest" : model.owner,
+                                    name: preset.name,
+                                    currency: preset.currency,
+                                    openingBalance: 0,
+                                    isDefault: model.accounts.isEmpty,
+                                    createdAt: now,
+                                    updatedAt: now
+                                )
+                                _ = await model.saveAccount(dto)
+                            }
+                        } label: {
+                            Text(preset.label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PocketZapColors.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    PocketZapColors.accent.opacity(0.12),
+                                    in: Capsule(style: .continuous)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private var accountTotalsRow: some View {

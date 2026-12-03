@@ -560,7 +560,7 @@ public struct DashboardView: View {
                             .font(.headline)
                             .foregroundStyle(PocketZapColors.text)
                             .lineLimit(1)
-                        Text("\(PocketZapFormat.number(progress.spent, decimals: 0)) of \(PocketZapFormat.number(progress.limit, decimals: 0)) \(model.primaryCurrency)")
+                        Text(hideBalances ? "•••• of •••• \(model.primaryCurrency)" : "\(PocketZapFormat.number(progress.spent, decimals: 0)) of \(PocketZapFormat.number(progress.limit, decimals: 0)) \(model.primaryCurrency)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(PocketZapColors.text2)
                         Button("View goal", action: onOpenBudgets)
@@ -603,13 +603,13 @@ public struct DashboardView: View {
                 HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                     PocketZapStatTile(
                         title: "Income",
-                        value: PocketZapFormat.amount(totals?.income ?? 0, currency: model.primaryCurrency),
+                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.income ?? 0, currency: model.primaryCurrency),
                         tint: PocketZapColors.income,
                         systemImage: "arrow.down.left"
                     )
                     PocketZapStatTile(
                         title: "Expenses",
-                        value: PocketZapFormat.amount(totals?.expenses ?? 0, currency: model.primaryCurrency),
+                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.expenses ?? 0, currency: model.primaryCurrency),
                         tint: PocketZapColors.expense,
                         systemImage: "arrow.up.right"
                     )
@@ -617,13 +617,13 @@ public struct DashboardView: View {
                 HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                     PocketZapStatTile(
                         title: "Invested",
-                        value: PocketZapFormat.amount(totals?.invested ?? 0, currency: model.primaryCurrency),
+                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.invested ?? 0, currency: model.primaryCurrency),
                         tint: PocketZapColors.zap,
                         systemImage: "chart.line.uptrend.xyaxis"
                     )
                     PocketZapStatTile(
                         title: "Net flow",
-                        value: PocketZapFormat.amount(totals?.netCashFlow ?? 0, currency: model.primaryCurrency),
+                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.netCashFlow ?? 0, currency: model.primaryCurrency),
                         tint: (totals?.netCashFlow ?? 0) >= 0 ? PocketZapColors.income : PocketZapColors.expense,
                         systemImage: "equal.circle"
                     )
@@ -724,7 +724,7 @@ public struct DashboardView: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                Text("\(signedPrefix(type))\(PocketZapFormat.number(tx.amount, decimals: decimals(for: tx.unit)))")
+                Text(hideBalances ? "••••" : "\(signedPrefix(type))\(PocketZapFormat.number(tx.amount, decimals: decimals(for: tx.unit)))")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(tint(for: type))
                 Text(tx.unit)
@@ -760,7 +760,7 @@ public struct DashboardView: View {
                                     .foregroundStyle(PocketZapColors.text)
                                     .lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text(PocketZapFormat.number(item.amount, decimals: 0))
+                                Text(hideBalances ? "••••" : PocketZapFormat.number(item.amount, decimals: 0))
                                     .font(.callout.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(PocketZapColors.text2)
                                 Text(String(format: "%.0f%%", item.percentage))
@@ -804,10 +804,10 @@ public struct DashboardView: View {
                         }
                         Spacer(minLength: 8)
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(PocketZapFormat.number(position.quantity, decimals: 8))
+                            Text(hideBalances ? "••••" : PocketZapFormat.number(position.quantity, decimals: 8))
                                 .font(.subheadline.weight(.medium).monospacedDigit())
                                 .foregroundStyle(PocketZapColors.text)
-                            Text("Cost \(PocketZapFormat.number(position.costBasis, decimals: 2))")
+                            Text(hideBalances ? "Cost ••••" : "Cost \(PocketZapFormat.number(position.costBasis, decimals: 2))")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(PocketZapColors.muted)
                         }

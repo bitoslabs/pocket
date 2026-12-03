@@ -140,3 +140,11 @@ written to SQLite. Native apps must persist it in the platform secure vault
 Freedesktop Secret Service) and call `auth.import` on launch. The signer lives
 in process memory only. NIP-46 client sessions are likewise stored in the
 secure vault and never in SQLite.
+
+## Localization boundary
+
+The FFI layer is **locale-agnostic** and returns canonical identifiers (e.g.,
+default category IDs, enum values, and error codes). Client apps translate
+user-facing strings for **Lao (`lo`)**, **Thai (`th`)**, and **English (`en`)**
+from `shared-resources/i18n/{en,th,lo}.json` as specified in
+`docs/i18n-contract.md`.

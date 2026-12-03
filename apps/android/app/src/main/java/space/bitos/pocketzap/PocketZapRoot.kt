@@ -1,6 +1,11 @@
 package space.bitos.pocketzap
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -100,10 +108,16 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
         }
     }
 
+    val showBottomBar = currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen
+
     Scaffold(
         containerColor = PzColors.bg,
         bottomBar = {
-            if (currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen) {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = PocketZapMotion.bottomBarEnter,
+                exit = PocketZapMotion.bottomBarExit,
+            ) {
                 PocketZapBottomBar(
                     selectedRoute = selectedTab,
                     onSelect = { route ->
@@ -151,6 +165,10 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
         NavHost(
             navController = navController,
             startDestination = "dashboard",
+            enterTransition = PocketZapMotion::enterTransition,
+            exitTransition = PocketZapMotion::exitTransition,
+            popEnterTransition = PocketZapMotion::popEnterTransition,
+            popExitTransition = PocketZapMotion::popExitTransition,
             modifier = Modifier
                 .padding(padding)
                 .consumeWindowInsets(padding),
@@ -295,23 +313,39 @@ private fun BottomBarAddItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val fill by animateColorAsState(
         targetValue = if (pressed) PzColors.surface2 else Color.Transparent,
         label = "bottomBarAddPressFill",
     )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "bottomBarAddScale",
+    )
     val shape = RoundedCornerShape(16.dp)
 
     Column(
         modifier = modifier
             .padding(horizontal = 4.dp, vertical = 2.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(fill)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
-                onClick = onClick,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
             )
             .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -348,6 +382,7 @@ private fun BottomBarItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val shape = RoundedCornerShape(16.dp)
@@ -355,17 +390,47 @@ private fun BottomBarItem(
         targetValue = if (!selected && pressed) PzColors.surface2 else Color.Transparent,
         label = "bottomBarItemPressFill",
     )
-    val tint = if (selected) PzColors.accent else PzColors.text2
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(220, easing = PocketZapMotion.EmphasizedDecelerate),
+        label = "bottomBarPillColor",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (selected) PzColors.accent else PzColors.text2,
+        animationSpec = tween(200),
+        label = "bottomBarTint",
+    )
+    val scale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.94f
+            selected -> 1.03f
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "bottomBarItemScale",
+    )
 
     Column(
         modifier = modifier
             .padding(horizontal = 4.dp, vertical = 2.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(fill)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
-                onClick = onClick,
+                onClick = {
+                    if (!selected) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    onClick()
+                },
             )
             .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -375,9 +440,7 @@ private fun BottomBarItem(
             modifier = Modifier
                 .size(width = 44.dp, height = 30.dp)
                 .clip(CircleShape)
-                .background(
-                    if (selected) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent,
-                ),
+                .background(pillColor),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

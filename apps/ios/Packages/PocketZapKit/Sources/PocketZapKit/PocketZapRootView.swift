@@ -10,27 +10,21 @@ import FeatureBudgets
 import FeatureSettings
 import FeatureAssistant
 
-private enum AppTab: Hashable {
-    case dashboard
-    case ledger
-    case journal
-    case budgets
-    case assistant
-    case settings
-}
-
 @MainActor
 public struct PocketZapRootView: View {
     private let model: AppModel
     private let vault: any SecretKeyVault
     private let biometricGate: BiometricGate
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showLogin = false
     @State private var showSettings = false
+    @State private var showAssistant = false
     @State private var isLocked = false
     @State private var isBooting = true
     @State private var didRunUnlock = false
     @State private var selectedTab: AppTab = .dashboard
+    @State private var tabDirection: CGFloat = 1
     @State private var pendingIntent: PocketZapIntent?
     @StateObject private var theme = PocketZapThemeStore()
     @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
@@ -124,6 +118,17 @@ public struct PocketZapRootView: View {
             }
             .tint(theme.accent)
         }
+        .sheet(isPresented: $showAssistant) {
+            NavigationStack {
+                AIAssistantView(model: model, vault: vault)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showAssistant = false }
+                        }
+                    }
+            }
+            .tint(theme.accent)
+        }
         #endif
         .task { await start() }
     }
@@ -143,86 +148,146 @@ public struct PocketZapRootView: View {
     private var tabs: some View {
         #if os(iOS)
         VStack(spacing: 0) {
-            tabView
-                .toolbar(.hidden, for: .tabBar)
-            PocketZapBottomBar(selection: $selectedTab) {
-                switch selectedTab {
-                case .journal:
-                    pendingIntent = .newJournal
-                case .budgets:
-                    pendingIntent = .newBudget
-                default:
-                    pendingIntent = .quickAdd
-                    selectedTab = .ledger
+            iosTabContent
+            PocketZapBottomBar(
+                selection: selectedTab,
+                onSelect: { selectTab($0) },
+                onAdd: {
+                    switch selectedTab {
+                    case .journal:
+                        pendingIntent = .newJournal
+                    case .budgets:
+                        pendingIntent = .newBudget
+                    default:
+                        pendingIntent = .quickAdd
+                        selectTab(.ledger)
+                    }
                 }
-            }
+            )
         }
         #else
         tabView
         #endif
     }
 
-    private var tabView: some View {
-        TabView(selection: $selectedTab) {
-            NavigationStack {
-                DashboardView(
-                    model: model,
-                    onOpenLedger: { selectedTab = .ledger },
-                    onOpenSettings: { openProfileSettings() },
-                    onOpenAssistant: { selectedTab = .assistant },
-                    onOpenBudgets: { selectedTab = .budgets },
-                    onAddExpense: {
-                        pendingIntent = .newExpense
-                        selectedTab = .ledger
-                    },
-                    onAddIncome: {
-                        pendingIntent = .newIncome
-                        selectedTab = .ledger
-                    },
-                    onWriteJournal: {
-                        pendingIntent = .newJournal
-                        selectedTab = .journal
-                    }
-                )
-                .background(PocketZapColors.bg)
-                .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
-            }
-            .tabItem { Label("Home", systemImage: "bolt.fill") }
-            .tag(AppTab.dashboard)
+    #if os(iOS)
+    private var iosTabContent: some View {
+        let transition = PocketZapIOSMotion.tabTransition(
+            direction: tabDirection,
+            reduceMotion: reduceMotion
+        )
+        return ZStack {
+            PocketZapColors.bg.ignoresSafeArea()
 
-            NavigationStack {
-                TransactionsView(
-                    model: model,
-                    intent: $pendingIntent,
-                    onManageAccounts: { openProfileSettings() }
-                )
+            switch selectedTab {
+            case .dashboard:
+                dashboardTab
+                    .transition(transition)
+            case .ledger:
+                ledgerTab
+                    .transition(transition)
+            case .budgets:
+                budgetsTab
+                    .transition(transition)
+            case .journal:
+                journalTab
+                    .transition(transition)
+            case .assistant:
+                NavigationStack {
+                    AIAssistantView(model: model, vault: vault)
+                        .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+                }
+                .transition(transition)
+            case .settings:
+                dashboardTab
+                    .transition(transition)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .animation(PocketZapIOSMotion.tabAnimation(reduceMotion: reduceMotion), value: selectedTab)
+        .tint(theme.accent)
+        .id(theme.accentHex)
+    }
+    #endif
+
+    private var dashboardTab: some View {
+        NavigationStack {
+            DashboardView(
+                model: model,
+                onOpenLedger: { selectTab(.ledger) },
+                onOpenSettings: { openProfileSettings() },
+                onOpenAssistant: { openAssistant() },
+                onOpenBudgets: { selectTab(.budgets) },
+                onAddExpense: {
+                    pendingIntent = .newExpense
+                    selectTab(.ledger)
+                },
+                onAddIncome: {
+                    pendingIntent = .newIncome
+                    selectTab(.ledger)
+                },
+                onWriteJournal: {
+                    pendingIntent = .newJournal
+                    selectTab(.journal)
+                }
+            )
+            .background(PocketZapColors.bg)
+            .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+        }
+    }
+
+    private var ledgerTab: some View {
+        NavigationStack {
+            TransactionsView(
+                model: model,
+                intent: $pendingIntent,
+                onManageAccounts: { openProfileSettings() }
+            )
+            .toolbar {
+                ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                ToolbarItem(placement: .automatic) { accountMenu }
+            }
+        }
+    }
+
+    private var journalTab: some View {
+        NavigationStack {
+            JournalView(model: model, intent: $pendingIntent)
                 .toolbar {
                     ToolbarItem(placement: .automatic) { assistantToolbarButton }
                     ToolbarItem(placement: .automatic) { accountMenu }
                 }
-            }
-            .tabItem { Label("Ledger", systemImage: "list.bullet.rectangle") }
-            .tag(AppTab.ledger)
+        }
+    }
 
-            NavigationStack {
-                JournalView(model: model, intent: $pendingIntent)
-                    .toolbar {
-                        ToolbarItem(placement: .automatic) { assistantToolbarButton }
-                        ToolbarItem(placement: .automatic) { accountMenu }
-                    }
-            }
-            .tabItem { Label("Journal", systemImage: "lock.doc") }
-            .tag(AppTab.journal)
+    private var budgetsTab: some View {
+        NavigationStack {
+            BudgetsView(model: model, intent: $pendingIntent)
+                .toolbar {
+                    ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                    ToolbarItem(placement: .automatic) { accountMenu }
+                }
+        }
+    }
 
-            NavigationStack {
-                BudgetsView(model: model, intent: $pendingIntent)
-                    .toolbar {
-                        ToolbarItem(placement: .automatic) { assistantToolbarButton }
-                        ToolbarItem(placement: .automatic) { accountMenu }
-                    }
-            }
-            .tabItem { Label("Budgets", systemImage: "chart.pie") }
-            .tag(AppTab.budgets)
+    private var tabView: some View {
+        TabView(selection: $selectedTab) {
+            dashboardTab
+                .tabItem { Label("Home", systemImage: "bolt.fill") }
+                .tag(AppTab.dashboard)
+
+            ledgerTab
+                .tabItem { Label("Ledger", systemImage: "list.bullet.rectangle") }
+                .tag(AppTab.ledger)
+
+            journalTab
+                .tabItem { Label("Journal", systemImage: "lock.doc") }
+                .tag(AppTab.journal)
+
+            budgetsTab
+                .tabItem { Label("Budgets", systemImage: "chart.pie") }
+                .tag(AppTab.budgets)
 
             NavigationStack {
                 AIAssistantView(model: model, vault: vault)
@@ -251,9 +316,31 @@ public struct PocketZapRootView: View {
         .id(theme.accentHex)
     }
 
+    private func selectTab(_ next: AppTab) {
+        guard next != selectedTab else { return }
+        if let from = selectedTab.peerIndex, let to = next.peerIndex {
+            tabDirection = to >= from ? 1 : -1
+        }
+        #if os(iOS)
+        withAnimation(PocketZapIOSMotion.tabAnimation(reduceMotion: reduceMotion)) {
+            selectedTab = next
+        }
+        #else
+        selectedTab = next
+        #endif
+    }
+
+    private func openAssistant() {
+        #if os(iOS)
+        showAssistant = true
+        #else
+        selectedTab = .assistant
+        #endif
+    }
+
     private var assistantToolbarButton: some View {
         Button {
-            selectedTab = .assistant
+            openAssistant()
         } label: {
             Image(systemName: "sparkles")
         }
@@ -323,124 +410,3 @@ public struct PocketZapRootView: View {
         }
     }
 }
-
-
-#if os(iOS)
-private struct PocketZapBarItemStyle: ButtonStyle {
-    let selected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(
-                        selected
-                            ? Color.clear
-                            : (configuration.isPressed ? PocketZapColors.surface2 : Color.clear)
-                    )
-            }
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-private struct PocketZapBottomBar: View {
-    @Binding var selection: AppTab
-    let onAdd: () -> Void
-
-    private let order: [AppTab] = [.dashboard, .ledger, .budgets, .journal]
-
-    var body: some View {
-        HStack(spacing: 0) {
-            item(order[0])
-            item(order[1])
-            addButton
-            item(order[2])
-            item(order[3])
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 24,
-                topTrailingRadius: 24,
-                style: .continuous
-            )
-            .fill(PocketZapColors.surface)
-            .ignoresSafeArea(edges: .bottom)
-        }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(PocketZapColors.borderSoft)
-                .frame(height: 1)
-        }
-    }
-
-    private func item(_ tab: AppTab) -> some View {
-        let selected = selection == tab
-        return Button {
-            selection = tab
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon(for: tab))
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
-                Text(label(for: tab))
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PocketZapBarItemStyle(selected: selected))
-        .accessibilityLabel(label(for: tab))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var addButton: some View {
-        Button(action: onAdd) {
-            VStack(spacing: 3) {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(PocketZapColors.accent)
-                    .frame(width: 34, height: 21)
-                    .background(
-                        PocketZapColors.accent.opacity(0.14),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                Text("Add")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(PocketZapColors.accent)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PocketZapBarItemStyle(selected: false))
-        .accessibilityLabel("Add transaction")
-    }
-
-    private func label(for tab: AppTab) -> String {
-        switch tab {
-        case .dashboard: return "Home"
-        case .ledger: return "Ledger"
-        case .journal: return "Journal"
-        case .budgets: return "Goals"
-        case .assistant: return "Assistant"
-        case .settings: return "Profile"
-        }
-    }
-
-    private func icon(for tab: AppTab) -> String {
-        switch tab {
-        case .dashboard: return "house.fill"
-        case .ledger: return "list.bullet.rectangle"
-        case .journal: return "book.closed.fill"
-        case .budgets: return "target"
-        case .assistant: return "sparkles"
-        case .settings: return "person.crop.circle"
-        }
-    }
-}
-#endif

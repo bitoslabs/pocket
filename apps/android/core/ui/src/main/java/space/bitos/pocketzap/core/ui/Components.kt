@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -110,7 +111,6 @@ fun PzProfileAvatar(
     size: Dp = 44.dp,
     statusColor: Color? = null,
 ) {
-    val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "G"
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -130,11 +130,11 @@ fun PzProfileAvatar(
                 .border(1.25.dp, PzColors.accent.copy(alpha = 0.45f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = PzColors.accent,
+            Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = name.ifBlank { "Profile" },
+                tint = PzColors.accent,
+                modifier = Modifier.size((size.value * 0.54f).dp),
             )
             if (!pictureUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -238,7 +238,7 @@ fun PzAssistantButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Compact top-header profile avatar button with a quick Profile → Settings link menu. */
+/** Compact top-header profile icon button that directly opens Profile & Settings. */
 @Composable
 fun PzProfileHeaderButton(
     onClick: () -> Unit,
@@ -248,75 +248,22 @@ fun PzProfileHeaderButton(
 ) {
     val context = LocalContext.current
     val snapshot = remember(context) { ProfilePreferences.create(context).snapshot() }
-    val displayName = snapshot.name.ifBlank { if (authenticated) "Nostr" else "Guest" }
-    val themeController = LocalPocketZapThemeController.current
-    val dark = when (themeController?.state?.mode) {
-        PzThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
-        PzThemeMode.Light -> false
-        PzThemeMode.Dark, null -> true
-    }
-    var menuOpen by remember { mutableStateOf(false) }
+    val displayName = snapshot.name.ifBlank { if (authenticated) "Nostr" else "Profile" }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .semantics { contentDescription = "Profile and settings" }
-                .clickable { menuOpen = true },
-            contentAlignment = Alignment.Center,
-        ) {
-            PzProfileAvatar(
-                name = displayName,
-                pictureUrl = snapshot.picture,
-                size = size,
-                statusColor = if (authenticated) PzColors.income else PzColors.accent,
-            )
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(
-                            displayName,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            snapshot.nip05.ifBlank { "Profile & Settings" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PzColors.accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                onClick = {
-                    menuOpen = false
-                    onClick()
-                },
-            )
-            androidx.compose.material3.HorizontalDivider(color = PzColors.borderSoft)
-            DropdownMenuItem(
-                text = { Text("Profile & Settings") },
-                onClick = {
-                    menuOpen = false
-                    onClick()
-                },
-            )
-            if (themeController != null) {
-                DropdownMenuItem(
-                    text = { Text(if (dark) "Light mode" else "Dark mode") },
-                    onClick = {
-                        menuOpen = false
-                        themeController.setMode(
-                            if (dark) PzThemeMode.Light else PzThemeMode.Dark,
-                        )
-                    },
-                )
-            }
-        }
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = "Profile and settings" }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        PzProfileAvatar(
+            name = displayName,
+            pictureUrl = snapshot.picture,
+            size = size,
+            statusColor = if (authenticated) PzColors.income else PzColors.accent,
+        )
     }
 }
 

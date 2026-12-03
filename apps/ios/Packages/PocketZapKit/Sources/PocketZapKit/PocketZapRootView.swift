@@ -228,56 +228,8 @@ public struct PocketZapRootView: View {
     }
 
     private var accountMenu: some View {
-        let displayName = profileName.isEmpty
-            ? (model.authenticated ? (model.npub?.prefix(14).description ?? model.owner) : "Guest")
-            : profileName
-        return Menu {
-            Section {
-                Button {
-                    selectedTab = .settings
-                } label: {
-                    Label("Profile · \(displayName)", systemImage: "person.crop.circle.fill")
-                }
-                Button {
-                    selectedTab = .settings
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                if !profileNip05.isEmpty {
-                    Text(profileNip05)
-                }
-            }
-            Divider()
-            Button {
-                theme.mode = theme.mode == .dark ? .light : .dark
-            } label: {
-                Label(
-                    theme.mode == .dark ? "Light mode" : "Dark mode",
-                    systemImage: theme.mode == .dark ? "sun.max.fill" : "moon.fill"
-                )
-            }
-            if model.authenticated && requireUnlock {
-                Button {
-                    lockApp()
-                } label: {
-                    Label("Lock", systemImage: "lock")
-                }
-            }
-            Button {
-                selectedTab = .assistant
-            } label: {
-                Label("AI assistant", systemImage: "sparkles")
-            }
-            Button {
-                showLogin = true
-            } label: {
-                Label(model.authenticated ? "Switch account" : "Sign in", systemImage: "key")
-            }
-            Button {
-                Task { await model.refreshAll() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-            }
+        Button {
+            selectedTab = .settings
         } label: {
             PocketZapProfileAvatar(
                 name: profileName.isEmpty ? (model.authenticated ? model.owner : "Guest") : profileName,
@@ -286,6 +238,7 @@ public struct PocketZapRootView: View {
                 statusColor: model.authenticated ? PocketZapColors.income : PocketZapColors.accent
             )
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Profile and settings")
     }
 

@@ -406,76 +406,22 @@ private fun DashboardHeader(
                 }
             }
 
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .semantics { contentDescription = "Account menu" }
-                        .clickable { menuOpen = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PzProfileAvatar(
-                        name = profileName.ifBlank {
-                            if (sync?.authenticated == true) "Nostr" else "Guest"
-                        },
-                        pictureUrl = profilePicture,
-                        size = 40.dp,
-                        statusColor = if (sync?.authenticated == true) PzColors.income else PzColors.accent,
-                    )
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    val displayName = profileName.ifBlank {
-                        if (sync?.authenticated == true) "Nostr" else "Guest"
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    displayName,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    profileNip05.ifBlank { "Profile & Settings" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PzColors.accent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onNavigate("settings")
-                        },
-                    )
-                    Divider(color = PzColors.borderSoft)
-                    DropdownMenuItem(
-                        text = { Text("Profile & Settings") },
-                        onClick = {
-                            menuOpen = false
-                            onNavigate("settings")
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Refresh") },
-                        onClick = {
-                            menuOpen = false
-                            onRefresh()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (dark) "Light mode" else "Dark mode") },
-                        onClick = {
-                            menuOpen = false
-                            themeController?.setMode(
-                                if (dark) PzThemeMode.Light else PzThemeMode.Dark,
-                            )
-                        },
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .semantics { contentDescription = "Profile and settings" }
+                    .clickable { onNavigate("settings") },
+                contentAlignment = Alignment.Center,
+            ) {
+                PzProfileAvatar(
+                    name = profileName.ifBlank {
+                        if (sync?.authenticated == true) "Nostr" else "Profile"
+                    },
+                    pictureUrl = profilePicture,
+                    size = 40.dp,
+                    statusColor = if (sync?.authenticated == true) PzColors.income else PzColors.accent,
+                )
             }
         }
     }

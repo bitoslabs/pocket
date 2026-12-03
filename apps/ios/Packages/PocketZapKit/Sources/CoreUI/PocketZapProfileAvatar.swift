@@ -36,8 +36,8 @@ public struct PocketZapProfileAvatar: View {
                         )
                     )
 
-                Text(initial)
-                    .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
+                Image(systemName: "person.fill")
+                    .font(.system(size: size * 0.48, weight: .semibold))
                     .foregroundStyle(PocketZapColors.accent)
 
                 if let url = URL(string: pictureURL), !pictureURL.isEmpty {

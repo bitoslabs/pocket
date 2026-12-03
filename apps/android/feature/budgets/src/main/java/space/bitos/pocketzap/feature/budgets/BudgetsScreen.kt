@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -471,6 +472,34 @@ private fun BudgetOverview(progress: List<BudgetProgress>) {
                 "of ${formatAmount(budgeted)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = PzColors.text2,
+            )
+        }
+        val cal = remember { java.util.Calendar.getInstance() }
+        val daysLeft = remember {
+            val today = cal.get(java.util.Calendar.DAY_OF_MONTH)
+            val total = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            (total - today + 1).coerceAtLeast(1)
+        }
+        val dailySafe = remaining / daysLeft.toDouble()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(PzColors.surface2)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Safe to spend: ${formatAmount(dailySafe)}/day",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.text,
+            )
+            Text(
+                text = "${daysLeft}d left",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
             )
         }
     }

@@ -574,7 +574,7 @@ public struct TransactionsView: View {
     @ViewBuilder
     private var ledgerSection: some View {
         if !groupedTransactions.isEmpty {
-            VStack(spacing: PocketZapSpacing.sm) {
+            LazyVStack(spacing: PocketZapSpacing.sm, pinnedViews: [.sectionHeaders]) {
                 HStack(alignment: .center, spacing: PocketZapSpacing.sm) {
                     Text(filter == nil && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                          ? "All transactions"
@@ -589,33 +589,36 @@ public struct TransactionsView: View {
                 .padding(.top, PocketZapSpacing.xs)
 
                 ForEach(groupedTransactions) { group in
-                    HStack {
-                        Text(dayLabel(group.day))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(PocketZapColors.text2)
-                        Spacer()
-                        Text("\(group.items.count) \(group.items.count == 1 ? "entry" : "entries")")
-                            .font(.caption2)
-                            .foregroundStyle(PocketZapColors.muted)
-                    }
-                    .padding(.top, PocketZapSpacing.xs)
-
-                    ForEach(group.items) { transaction in
-                        transactionRow(transaction)
-                            .contentShape(Rectangle())
-                            .onTapGesture { sheet = .edit(transaction) }
-                            .contextMenu {
-                                Button {
-                                    sheet = .edit(transaction)
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
+                    Section {
+                        ForEach(group.items) { transaction in
+                            transactionRow(transaction)
+                                .contentShape(Rectangle())
+                                .onTapGesture { sheet = .edit(transaction) }
+                                .contextMenu {
+                                    Button {
+                                        sheet = .edit(transaction)
+                                    } label: {
+                                        Label("Edit", systemImage: "pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        pendingDelete = transaction
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
                                 }
-                                Button(role: .destructive) {
-                                    pendingDelete = transaction
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                            }
+                        }
+                    } header: {
+                        HStack {
+                            Text(dayLabel(group.day))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(PocketZapColors.text2)
+                            Spacer()
+                            Text("\(group.items.count) \(group.items.count == 1 ? "entry" : "entries")")
+                                .font(.caption2)
+                                .foregroundStyle(PocketZapColors.muted)
+                        }
+                        .padding(.vertical, 6)
+                        .background(PocketZapColors.bg)
                     }
                 }
             }
@@ -1287,6 +1290,7 @@ struct TransactionEditorView: View {
                             .foregroundStyle(preview.hasValue ? PocketZapColors.zap : PocketZapColors.muted)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
+                    quickAmountChipsBar
                 }
                 if !canToggleEditorUnit {
                     Picker("Currency", selection: $currency) {
@@ -1620,6 +1624,54 @@ struct TransactionEditorView: View {
 
     private var parsedAmount: Double? {
         Double(amountText.replacingOccurrences(of: ",", with: ""))
+    }
+
+    private var quickAmountChipsBar: some View {
+        let activeUnit = currency.uppercased()
+        let presets: [(label: String, value: Double)] = {
+            switch activeUnit {
+            case "SATS":
+                return [("+1k", 1_000), ("+5k", 5_000), ("+21k", 21_000), ("+100k", 100_000)]
+            case "LAK", "VND":
+                return [("+10k", 10_000), ("+50k", 50_000), ("+100k", 100_000), ("+500k", 500_000)]
+            case "THB", "JPY":
+                return [("+50", 50), ("+100", 100), ("+500", 500), ("+1,000", 1_000)]
+            case "BTC":
+                return [("+0.001", 0.001), ("+0.01", 0.01), ("+0.05", 0.05)]
+            default:
+                return [("+5", 5), ("+10", 10), ("+25", 25), ("+100", 100)]
+            }
+        }()
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(presets, id: \.label) { preset in
+                    Button {
+                        let current = parsedAmount ?? 0
+                        let next = current + preset.value
+                        if activeUnit == "BTC" {
+                            amountText = String(format: "%.4f", next)
+                        } else if next.truncatingRemainder(dividingBy: 1) == 0 {
+                            amountText = formatGroupedNumericInput(String(Int(next.rounded())))
+                        } else {
+                            amountText = formatGroupedNumericInput(String(format: "%.2f", next))
+                        }
+                    } label: {
+                        Text(preset.label)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(PocketZapColors.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                PocketZapColors.accent.opacity(0.12),
+                                in: Capsule(style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 2)
+        }
     }
 
     private var parsedQuantity: Double? {

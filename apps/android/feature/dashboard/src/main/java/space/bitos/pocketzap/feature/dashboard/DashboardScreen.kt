@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -59,6 +61,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +75,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -132,6 +136,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     onNavigate: (String) -> Unit = {},
@@ -142,13 +147,22 @@ fun DashboardScreen(
 ) {
     val state = viewModel.state
     val compact = LocalPocketZapCompact.current
+    val context = LocalContext.current
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
+    }
+    var hideBalances by remember {
+        mutableStateOf(uiPrefs.getBoolean("hide_balances", false))
+    }
     var showAlerts by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.refreshIfStale()
         viewModel.refreshProfile()
     }
     val alertCount = state.budgetAlerts.size + state.upcomingRecurring.size
-    Box(
+    PullToRefreshBox(
+        isRefreshing = state.loading && state.snapshot != null,
+        onRefresh = viewModel::load,
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -223,7 +237,16 @@ fun DashboardScreen(
                 }
             }
 
-            item(key = "balance_hero", contentType = "hero") { BalanceHero(snapshot) }
+            item(key = "balance_hero", contentType = "hero") {
+                BalanceHero(
+                    snapshot = snapshot,
+                    hideBalances = hideBalances,
+                    onToggleHideBalances = {
+                        hideBalances = !hideBalances
+                        uiPrefs.edit().putBoolean("hide_balances", hideBalances).apply()
+                    },
+                )
+            }
 
             item(key = "quick_actions", contentType = "quick_actions") {
                 QuickActions(onNavigate, onNewTransaction)
@@ -581,7 +604,11 @@ private fun AlertsSheet(
 }
 
 @Composable
-private fun BalanceHero(snapshot: DashboardSnapshot) {
+private fun BalanceHero(
+    snapshot: DashboardSnapshot,
+    hideBalances: Boolean,
+    onToggleHideBalances: () -> Unit,
+) {
     PzHeroCard(watermark = Icons.Filled.Savings) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -604,17 +631,34 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
                     color = Color.White.copy(alpha = 0.82f),
                 )
             }
-            Text(
-                text = "Private",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.62f),
-            )
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .clickable(onClick = onToggleHideBalances)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = if (hideBalances) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = if (hideBalances) "Show balances" else "Hide balances",
+                    tint = Color.White.copy(alpha = 0.86f),
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (hideBalances) "Hidden" else "Private",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.86f),
+                )
+            }
         }
 
         val primaryUnit = snapshot.balancesByCurrency.keys.firstOrNull()
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = formatAmount(snapshot.primaryCashBalance, primaryUnit),
+                text = if (hideBalances) "••••••" else formatAmount(snapshot.primaryCashBalance, primaryUnit),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -633,14 +677,18 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
         }
 
         val net = snapshot.periodTotals.netCashFlow
-        val netLabel = buildString {
-            append(if (net >= 0) "+" else "-")
-            append(formatAmount(kotlin.math.abs(net), primaryUnit))
-            if (primaryUnit != null) {
-                append(' ')
-                append(primaryUnit)
+        val netLabel = if (hideBalances) {
+            "•••• this month"
+        } else {
+            buildString {
+                append(if (net >= 0) "+" else "-")
+                append(formatAmount(kotlin.math.abs(net), primaryUnit))
+                if (primaryUnit != null) {
+                    append(' ')
+                    append(primaryUnit)
+                }
+                append(" this month")
             }
-            append(" this month")
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -688,7 +736,7 @@ private fun BalanceHero(snapshot: DashboardSnapshot) {
                             color = Color.White.copy(alpha = 0.70f),
                         )
                         Text(
-                            text = formatAmount(amount, unit),
+                            text = if (hideBalances) "••••" else formatAmount(amount, unit),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,

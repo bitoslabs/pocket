@@ -6,6 +6,7 @@ import RustBridge
 public struct DashboardView: View {
     @Environment(\.pocketZapCompact) private var compact
     @AppStorage("pocketzap.showFiat") private var showFiat = true
+    @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     @AppStorage("pocketzap.profileName") private var profileName = ""
     @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
     @AppStorage("pocketzap.profileNip05") private var profileNip05 = ""
@@ -41,7 +42,7 @@ public struct DashboardView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.xl) {
+            LazyVStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.xl) {
                 header
 
                 if !model.isAvailable {
@@ -61,6 +62,7 @@ public struct DashboardView: View {
 
                     balanceHero
                     quickActions
+                    journalCheckInCard
                     if model.isLoadingSecondary && model.spendingTrend == nil {
                         DashboardAnalyticsSkeletonCard()
                     } else {
@@ -249,13 +251,28 @@ public struct DashboardView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.82))
                     Spacer()
-                    Label("Private", systemImage: "lock.fill")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.65))
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            hideBalances.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: hideBalances ? "eye.slash.fill" : "eye.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(hideBalances ? "Hidden" : "Private")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(.white.opacity(0.16), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(hideBalances ? "Show balances" : "Hide balances")
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: PocketZapSpacing.sm) {
-                    Text(PocketZapFormat.number(model.primaryBalance, decimals: decimals(for: model.primaryCurrency)))
+                    Text(hideBalances ? "••••••" : PocketZapFormat.number(model.primaryBalance, decimals: decimals(for: model.primaryCurrency)))
                         .font(.system(size: 42, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
                         .minimumScaleFactor(0.55)
@@ -270,7 +287,7 @@ public struct DashboardView: View {
                     HStack(spacing: 5) {
                         Image(systemName: net >= 0 ? "arrow.up.right" : "arrow.down.right")
                             .font(.system(size: 10, weight: .bold))
-                        Text("\(net >= 0 ? "+" : "−")\(PocketZapFormat.amount(abs(net), currency: model.primaryCurrency)) this month")
+                        Text(hideBalances ? "•••• this month" : "\(net >= 0 ? "+" : "−")\(PocketZapFormat.amount(abs(net), currency: model.primaryCurrency)) this month")
                             .font(.caption.weight(.semibold))
                     }
                     .foregroundStyle(.white.opacity(0.82))
@@ -278,7 +295,7 @@ public struct DashboardView: View {
 
                 if model.primaryCurrency.uppercased() == "SATS" {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("≈ \(PocketZapFormat.btc(fromSats: model.primaryBalance))")
+                        Text(hideBalances ? "≈ •••• BTC" : "≈ \(PocketZapFormat.btc(fromSats: model.primaryBalance))")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.white.opacity(0.78))
                         if showFiat, let quote = model.primaryPrice {
@@ -298,7 +315,7 @@ public struct DashboardView: View {
                                     Text(entry.key)
                                         .font(.caption2.weight(.bold))
                                         .foregroundStyle(.white.opacity(0.7))
-                                    Text(PocketZapFormat.number(entry.value, decimals: decimals(for: entry.key)))
+                                    Text(hideBalances ? "••••" : PocketZapFormat.number(entry.value, decimals: decimals(for: entry.key)))
                                         .font(.caption2.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(.white)
                                 }
@@ -343,6 +360,70 @@ public struct DashboardView: View {
                 action: onWriteJournal
             )
         }
+    }
+
+    private var journalCheckInCard: some View {
+        let moods: [(emoji: String, label: String)] = [
+            ("😊", "Good"),
+            ("🙏", "Grateful"),
+            ("💡", "Focused"),
+            ("😌", "Calm"),
+            ("🔥", "Energized"),
+        ]
+        let latest = model.journal.first
+        return VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Daily check-in")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Text(latest.map { !$0.title.isEmpty ? "Latest: \($0.title)" : "Capture a quick encrypted thought" } ?? "Capture a quick encrypted thought")
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button("Write") {
+                    onWriteJournal()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PocketZapColors.accent)
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(moods, id: \.label) { mood in
+                    Button {
+                        onWriteJournal()
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text(mood.emoji)
+                                .font(.title3)
+                            Text(mood.label)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(PocketZapColors.text2)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(PocketZapColors.surface2)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(PocketZapSpacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(PocketZapColors.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
     }
 
     // MARK: - Weekly analytics

@@ -1641,6 +1641,50 @@ private fun TransactionEditorSheet(
                         )
                     }
                 }
+
+                // Quick-add currency-aware amount chips
+                val activeChipUnit = (if (showUnitToggle && inputInFiat) fiatCode else currency).uppercase()
+                val amountPresets = remember(activeChipUnit) {
+                    when (activeChipUnit) {
+                        "SATS" -> listOf("+1k" to 1_000.0, "+5k" to 5_000.0, "+21k" to 21_000.0, "+100k" to 100_000.0)
+                        "LAK", "VND" -> listOf("+10k" to 10_000.0, "+50k" to 50_000.0, "+100k" to 100_000.0, "+500k" to 500_000.0)
+                        "THB", "JPY" -> listOf("+50" to 50.0, "+100" to 100.0, "+500" to 500.0, "+1,000" to 1_000.0)
+                        "BTC" -> listOf("+0.001" to 0.001, "+0.01" to 0.01, "+0.05" to 0.05)
+                        else -> listOf("+5" to 5.0, "+10" to 10.0, "+25" to 25.0, "+100" to 100.0)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    amountPresets.forEach { (chipLabel, delta) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PzColors.accent.copy(alpha = 0.12f))
+                                .clickable {
+                                    val next = parsedAmount + delta
+                                    amount = if (activeChipUnit == "BTC") {
+                                        String.format(Locale.US, "%.4f", next)
+                                    } else if (next % 1.0 == 0.0) {
+                                        next.roundToLong().toString()
+                                    } else {
+                                        String.format(Locale.US, "%.2f", next)
+                                    }
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = chipLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PzColors.accent,
+                            )
+                        }
+                    }
+                }
             }
 
             if (type == TxTypes.TRANSFER) {

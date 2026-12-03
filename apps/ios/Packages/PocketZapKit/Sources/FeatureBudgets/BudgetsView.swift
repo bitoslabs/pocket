@@ -223,6 +223,27 @@ public struct BudgetsView: View {
                     }
                 }
                 .frame(height: 8)
+
+                let daysLeft = daysRemainingInCurrentMonth
+                let dailySafe = remaining / Double(max(1, daysLeft))
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(tint)
+                    Text("Safe to spend: \(PocketZapFormat.amount(dailySafe, currency: model.primaryCurrency))/day")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                    Spacer()
+                    Text("\(daysLeft)d left")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(PocketZapColors.surface2)
+                )
             }
             .padding(PocketZapSpacing.md)
             .background(
@@ -234,6 +255,14 @@ public struct BudgetsView: View {
                     .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
             )
         }
+    }
+
+    private var daysRemainingInCurrentMonth: Int {
+        let cal = Calendar.current
+        let now = Date()
+        let day = cal.component(.day, from: now)
+        let totalDays = cal.range(of: .day, in: .month, for: now)?.count ?? 30
+        return max(1, totalDays - day + 1)
     }
 
     private func overviewMetric(title: String, value: String, tint: Color) -> some View {

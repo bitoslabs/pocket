@@ -57,8 +57,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -207,6 +209,31 @@ fun PzAssistantButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+/** Compact top-header profile avatar button that opens Profile & Settings. */
+@Composable
+fun PzProfileHeaderButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+) {
+    val context = LocalContext.current
+    val snapshot = remember(context) { ProfilePreferences.create(context).snapshot() }
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = "Profile and settings" }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        PzProfileAvatar(
+            name = snapshot.name.ifBlank { "P" },
+            pictureUrl = snapshot.picture,
+            size = size,
+        )
     }
 }
 

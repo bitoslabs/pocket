@@ -242,6 +242,7 @@ private fun SettingsPage.iconTint(): Color =
 fun SettingsScreen(
     onLoggedOut: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     viewModel: SettingsViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -342,6 +343,7 @@ fun SettingsScreen(
             appVersion = appVersion,
             onOpen = { pageKey = it.key },
             onOpenAssistant = onOpenAssistant,
+            onBack = onBack,
         )
     } else {
         SettingsDetail(
@@ -608,6 +610,7 @@ private fun SettingsHome(
     appVersion: String,
     onOpen: (SettingsPage) -> Unit,
     onOpenAssistant: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val identity = state.authInfo.npub ?: state.authInfo.owner
     val initial = identity.firstOrNull()?.uppercaseChar()?.toString() ?: "P"
@@ -628,9 +631,18 @@ private fun SettingsHome(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = PzColors.text,
+                        )
+                    }
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Settings",
+                        "Profile & Settings",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = PzColors.text,

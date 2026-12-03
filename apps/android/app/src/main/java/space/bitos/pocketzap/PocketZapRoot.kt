@@ -22,8 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -65,7 +65,7 @@ private val destinations = listOf(
     Destination("dashboard", "Home", Icons.Filled.Dashboard),
     Destination("ledger", "Ledger", Icons.Filled.AccountBalanceWallet),
     Destination("budgets", "Goals", Icons.Filled.Savings),
-    Destination("settings", "Profile", Icons.Filled.Settings),
+    Destination("journal", "Journal", Icons.Filled.MenuBook),
 )
 
 @Composable
@@ -83,6 +83,9 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     val openAssistant: () -> Unit = {
         navController.navigate("assistant") { launchSingleTop = true }
     }
+    val openProfile: () -> Unit = {
+        navController.navigate("settings") { launchSingleTop = true }
+    }
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != null && destinations.any { it.route == currentRoute }) {
@@ -93,7 +96,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     Scaffold(
         containerColor = PzColors.bg,
         bottomBar = {
-            if (currentRoute != "assistant") {
+            if (currentRoute != "assistant" && currentRoute != "settings") {
                 PocketZapBottomBar(
                     selectedRoute = selectedTab,
                     onSelect = { route ->
@@ -193,17 +196,9 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         quickAddType = null
                     },
                     onQuickAddConsumed = { ledgerQuickAdd = false },
-                    onManageAccounts = {
-                        selectedTab = "settings"
-                        navController.navigate("settings") {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onManageAccounts = openProfile,
                     onOpenAssistant = openAssistant,
+                    onOpenProfile = openProfile,
                 )
             }
             composable("journal") {
@@ -215,6 +210,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         journalInitialMood = ""
                     },
                     onOpenAssistant = openAssistant,
+                    onOpenProfile = openProfile,
                 )
             }
             composable("budgets") {
@@ -222,6 +218,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                     openCreate = budgetQuickAdd,
                     onConsumed = { budgetQuickAdd = false },
                     onOpenAssistant = openAssistant,
+                    onOpenProfile = openProfile,
                 )
             }
             composable("assistant") {
@@ -231,6 +228,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                 SettingsScreen(
                     onLoggedOut = onLoggedOut,
                     onOpenAssistant = openAssistant,
+                    onBack = { navController.popBackStack() },
                 )
             }
         }

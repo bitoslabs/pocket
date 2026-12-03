@@ -68,6 +68,7 @@ import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzAssistantButton
+import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -93,6 +94,7 @@ fun BudgetsScreen(
     openCreate: Boolean = false,
     onConsumed: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     viewModel: BudgetsViewModel = viewModel(),
 ) {
     val state = viewModel.state
@@ -170,6 +172,7 @@ fun BudgetsScreen(
                         }) {
                             Text(if (tab == 0) "New budget" else "New rule", color = PzColors.accent)
                         }
+                        PzProfileHeaderButton(onClick = onOpenProfile)
                     }
                 }
             }

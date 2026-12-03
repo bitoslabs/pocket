@@ -116,8 +116,12 @@ public struct PocketZapRootView: View {
             tabView
                 .toolbar(.hidden, for: .tabBar)
             PocketZapBottomBar(selection: $selectedTab) {
-                pendingIntent = .quickAdd
-                selectedTab = .ledger
+                if selectedTab == .journal {
+                    pendingIntent = .newJournal
+                } else {
+                    pendingIntent = .quickAdd
+                    selectedTab = .ledger
+                }
             }
         }
         #else
@@ -226,6 +230,18 @@ public struct PocketZapRootView: View {
     private var accountMenu: some View {
         Menu {
             Button {
+                selectedTab = .settings
+            } label: {
+                Label(
+                    profileName.isEmpty ? "Profile & Settings" : "\(profileName) · Settings",
+                    systemImage: "person.crop.circle"
+                )
+            }
+            if !profileNip05.isEmpty {
+                Text(profileNip05)
+            }
+            Divider()
+            Button {
                 theme.mode = theme.mode == .dark ? .light : .dark
             } label: {
                 Label(
@@ -233,22 +249,11 @@ public struct PocketZapRootView: View {
                     systemImage: theme.mode == .dark ? "sun.max.fill" : "moon.fill"
                 )
             }
-            if model.authenticated {
-                Label(
-                    profileName.isEmpty
-                        ? (model.npub?.prefix(18).description ?? model.owner)
-                        : profileName,
-                    systemImage: "person.crop.circle.badge.checkmark"
-                )
-                if !profileNip05.isEmpty {
-                    Text(profileNip05)
-                }
-                if requireUnlock {
-                    Button {
-                        lockApp()
-                    } label: {
-                        Label("Lock", systemImage: "lock")
-                    }
+            if model.authenticated && requireUnlock {
+                Button {
+                    lockApp()
+                } label: {
+                    Label("Lock", systemImage: "lock")
                 }
             }
             Button {
@@ -270,9 +275,10 @@ public struct PocketZapRootView: View {
             PocketZapProfileAvatar(
                 name: profileName.isEmpty ? (model.authenticated ? model.owner : "Guest") : profileName,
                 pictureURL: profilePicture,
-                size: 28
+                size: 30
             )
         }
+        .accessibilityLabel("Profile and settings")
     }
 
     private func lockApp() {
@@ -340,7 +346,7 @@ private struct PocketZapBottomBar: View {
     @Binding var selection: AppTab
     let onAdd: () -> Void
 
-    private let order: [AppTab] = [.dashboard, .ledger, .budgets, .settings]
+    private let order: [AppTab] = [.dashboard, .ledger, .budgets, .journal]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -428,7 +434,7 @@ private struct PocketZapBottomBar: View {
         switch tab {
         case .dashboard: return "house.fill"
         case .ledger: return "list.bullet.rectangle"
-        case .journal: return "lock.doc"
+        case .journal: return "book.closed.fill"
         case .budgets: return "target"
         case .assistant: return "sparkles"
         case .settings: return "person.crop.circle"

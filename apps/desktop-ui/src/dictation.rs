@@ -15,8 +15,10 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-const MODEL_URL: &str =
+const EN_MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin";
+const MULTI_MODEL_URL: &str =
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin";
 const TARGET_RATE: u32 = 16_000;
 const MAX_SECONDS: u64 = 60;
 
@@ -26,9 +28,9 @@ pub enum DictationEvent {
     Error(String),
 }
 
-pub fn start(stop: Arc<AtomicBool>, sender: Sender<DictationEvent>) {
+pub fn start(stop: Arc<AtomicBool>, sender: Sender<DictationEvent>, lang: String) {
     std::thread::spawn(move || {
-        let result = run(&stop, &sender);
+        let result = run(&stop, &sender, &lang);
         match result {
             Ok(text) if text.is_empty() => {
                 let _ = sender.send(DictationEvent::Error("No speech detected.".to_string()));
@@ -43,7 +45,7 @@ pub fn start(stop: Arc<AtomicBool>, sender: Sender<DictationEvent>) {
     });
 }
 
-fn run(stop: &AtomicBool, sender: &Sender<DictationEvent>) -> Result<String, String> {
+fn run(stop: &AtomicBool, sender: &Sender<DictationEvent>, lang: &str) -> Result<String, String> {
     let samples = record(stop)?;
     if samples.len() < TARGET_RATE as usize / 2 {
         return Err("Recording was too short.".to_string());
@@ -53,8 +55,8 @@ fn run(stop: &AtomicBool, sender: &Sender<DictationEvent>) -> Result<String, Str
         return Err("No speech detected.".to_string());
     }
     let _ = sender.send(DictationEvent::Status("Transcribing…".to_string()));
-    let model = ensure_model(sender)?;
-    transcribe(&samples, &model)
+    let model = ensure_model(sender, lang)?;
+    transcribe(&samples, &model, lang)
 }
 
 fn record(stop: &AtomicBool) -> Result<Vec<f32>, String> {
@@ -168,14 +170,19 @@ fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
     output
 }
 
-fn transcribe(samples: &[f32], model: &Path) -> Result<String, String> {
+fn transcribe(samples: &[f32], model: &Path, lang: &str) -> Result<String, String> {
     let context = WhisperContext::new_with_params(model, WhisperContextParameters::default())
         .map_err(|error| format!("Could not load speech model: {error}"))?;
     let mut state = context
         .create_state()
         .map_err(|error| format!("Could not start transcriber: {error}"))?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_language(Some("en"));
+    let whisper_lang = match lang {
+        "th" => "th",
+        "lo" => "lo",
+        _ => "en",
+    };
+    params.set_language(Some(whisper_lang));
     params.set_translate(false);
     params.set_print_special(false);
     params.set_print_progress(false);
@@ -199,8 +206,19 @@ fn transcribe(samples: &[f32], model: &Path) -> Result<String, String> {
     Ok(text.trim().to_string())
 }
 
-fn ensure_model(sender: &Sender<DictationEvent>) -> Result<PathBuf, String> {
-    let path = model_path().ok_or_else(|| "Could not resolve app data directory.".to_string())?;
+fn ensure_model(sender: &Sender<DictationEvent>, lang: &str) -> Result<PathBuf, String> {
+    let use_multi = lang != "en";
+    let filename = if use_multi {
+        "ggml-tiny.bin"
+    } else {
+        "ggml-tiny.en.bin"
+    };
+    let url = if use_multi {
+        MULTI_MODEL_URL
+    } else {
+        EN_MODEL_URL
+    };
+    let path = model_path(filename).ok_or_else(|| "Could not resolve app data directory.".to_string())?;
     if path
         .metadata()
         .map(|meta| meta.len() > 10_000_000)
@@ -215,7 +233,7 @@ fn ensure_model(sender: &Sender<DictationEvent>) -> Result<PathBuf, String> {
     let _ = sender.send(DictationEvent::Status(
         "Downloading speech model (first use)…".to_string(),
     ));
-    let response = ureq::get(MODEL_URL)
+    let response = ureq::get(url)
         .call()
         .map_err(|error| format!("Could not download speech model: {error}"))?;
     let mut reader = response.into_reader();
@@ -231,15 +249,11 @@ fn ensure_model(sender: &Sender<DictationEvent>) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn model_path() -> Option<PathBuf> {
+fn model_path(filename: &str) -> Option<PathBuf> {
     if cfg!(target_os = "windows") {
         std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .map(|base| {
-                base.join("PocketZap")
-                    .join("models")
-                    .join("ggml-tiny.en.bin")
-            })
+            .map(|base| base.join("PocketZap").join("models").join(filename))
     } else {
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -247,11 +261,7 @@ fn model_path() -> Option<PathBuf> {
                 std::env::var_os("HOME")
                     .map(|home| PathBuf::from(home).join(".local").join("share"))
             });
-        base.map(|path| {
-            path.join("pocketzap")
-                .join("models")
-                .join("ggml-tiny.en.bin")
-        })
+        base.map(|path| path.join("pocketzap").join("models").join(filename))
     }
 }
 

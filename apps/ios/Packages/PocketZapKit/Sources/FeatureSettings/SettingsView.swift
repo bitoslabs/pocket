@@ -638,7 +638,7 @@ public struct SettingsView: View {
     // MARK: - Account
 
     private var accountCard: some View {
-        SettingsCard(title: "Account") {
+        SettingsCard(title: i18n.t("profile.account")) {
             Button {
                 showProfileEditor = true
             } label: {
@@ -968,7 +968,7 @@ public struct SettingsView: View {
     // MARK: - Security
 
     private var securityCard: some View {
-        SettingsCard(title: "Security") {
+        SettingsCard(title: i18n.t("profile.security")) {
             Toggle(isOn: $requireUnlock) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Require unlock")
@@ -1044,7 +1044,7 @@ public struct SettingsView: View {
     // MARK: - Relays
 
     private var relaysCard: some View {
-        SettingsCard(title: "Nostr relays") {
+        SettingsCard(title: i18n.t("profile.relays")) {
             if model.relays.isEmpty {
                 Text("No relays configured.")
                     .font(.caption)
@@ -1117,7 +1117,7 @@ public struct SettingsView: View {
     // MARK: - Price
 
     private var priceCard: some View {
-        SettingsCard(title: "BTC price") {
+        SettingsCard(title: i18n.t("profile.moneyRate")) {
             HStack {
                 Text("Market rate")
                     .font(.subheadline.weight(.semibold))
@@ -1256,7 +1256,7 @@ public struct SettingsView: View {
     // MARK: - Sync
 
     private var syncCard: some View {
-        SettingsCard(title: "Sync") {
+        SettingsCard(title: i18n.t("profile.sync")) {
             let status = model.syncStatus
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1607,7 +1607,7 @@ public struct SettingsView: View {
     }
 
     private var categoriesCard: some View {
-        SettingsCard(title: "Categories") {
+        SettingsCard(title: i18n.t("profile.categories")) {
             HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                 Text("Built-in categories are read-only. Custom categories sync with your account.")
                     .font(.caption)
@@ -1818,7 +1818,7 @@ public struct SettingsView: View {
     // MARK: - Encrypted backup
 
     private var backupCard: some View {
-        SettingsCard(title: "Encrypted backup") {
+        SettingsCard(title: i18n.t("profile.export")) {
             Text("Exports every owned record as a NIP-04 document encrypted to your Nostr key.")
                 .font(.caption)
                 .foregroundStyle(PocketZapColors.muted)

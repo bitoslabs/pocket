@@ -597,19 +597,19 @@ public struct DashboardView: View {
         return PocketZapCard {
             VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
                 PocketZapSectionHeader(
-                    "Cash flow",
+                    i18n.t("dashboard.netCashFlow"),
                     subtitle: "Operating totals from the Rust ledger",
-                    eyebrow: "This month"
+                    eyebrow: i18n.t("periods.monthly")
                 )
                 HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                     PocketZapStatTile(
-                        title: "Income",
+                        title: i18n.t("dashboard.incomeMonth"),
                         value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.income ?? 0, currency: model.primaryCurrency),
                         tint: PocketZapColors.income,
                         systemImage: "arrow.down.left"
                     )
                     PocketZapStatTile(
-                        title: "Expenses",
+                        title: i18n.t("dashboard.expensesMonth"),
                         value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.expenses ?? 0, currency: model.primaryCurrency),
                         tint: PocketZapColors.expense,
                         systemImage: "arrow.up.right"
@@ -617,7 +617,7 @@ public struct DashboardView: View {
                 }
                 HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
                     PocketZapStatTile(
-                        title: "Invested",
+                        title: i18n.t("dashboard.invested"),
                         value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.invested ?? 0, currency: model.primaryCurrency),
                         tint: PocketZapColors.zap,
                         systemImage: "chart.line.uptrend.xyaxis"
@@ -682,11 +682,11 @@ public struct DashboardView: View {
             VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
                 HStack(alignment: .center) {
                     PocketZapSectionHeader(
-                        "Recent activity",
+                        i18n.t("dashboard.recentActivity"),
                         subtitle: "Newest first",
-                        eyebrow: "Ledger"
+                        eyebrow: i18n.t("nav.ledger")
                     )
-                    Button("View all", action: onOpenLedger)
+                    Button(i18n.t("dashboard.viewAll"), action: onOpenLedger)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(PocketZapColors.accent)
                 }

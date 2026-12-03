@@ -5356,7 +5356,7 @@ impl DesktopApp {
         self.ai_recording = true;
         self.ai_transcribing = false;
         self.ai_dictation_status = Some("Listening… click the mic to stop.".to_string());
-        dictation::start(stop, sender);
+        dictation::start(stop, sender, self.appearance.lang.key().to_string());
     }
 
     fn pump_dictation_events(&mut self, ctx: &egui::Context) {

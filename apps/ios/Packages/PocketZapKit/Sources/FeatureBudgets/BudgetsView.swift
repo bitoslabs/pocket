@@ -151,8 +151,8 @@ public struct BudgetsView: View {
                 }
                 if model.budgets.isEmpty {
                     PocketZapEmptyState(
-                        title: "No budgets",
-                        message: "Create a budget to track category spending.",
+                        title: i18n.t("money.budgets"),
+                        message: i18n.t("money.noBudgets"),
                         systemImage: "chart.pie"
                     )
                 } else {
@@ -164,12 +164,12 @@ public struct BudgetsView: View {
                             Button {
                                 sheet = .budget(budget)
                             } label: {
-                                Label("Edit", systemImage: "pencil")
+                                Label(i18n.t("common.edit"), systemImage: "pencil")
                             }
                             Button(role: .destructive) {
                                 pendingBudgetDelete = budget
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label(i18n.t("common.delete"), systemImage: "trash")
                             }
                         }
                         .onTapGesture { sheet = .budget(budget) }

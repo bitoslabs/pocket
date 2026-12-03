@@ -141,7 +141,7 @@ public struct TransactionsView: View {
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: PocketZapSpacing.sm) {
-                filterChip(title: "All", active: filter == nil) { filter = nil }
+                filterChip(title: i18n.t("money.filterAll"), active: filter == nil) { filter = nil }
                 ForEach(TxType.allCases) { type in
                     filterChip(title: type.title, active: filter == type) { filter = type }
                 }

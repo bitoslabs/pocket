@@ -897,8 +897,8 @@ private fun JournalCheckInCard(
 private fun PeriodTotalsCard(totals: PeriodTotals, hideBalances: Boolean = false) {
     PzCard {
         PzSectionTitle(
-            title = "Cash flow",
-            eyebrow = "This month",
+            title = pzString("dashboard.netCashFlow"),
+            eyebrow = pzString("periods.monthly"),
             subtitle = "Income, spending and investing at a glance",
         )
         Row(
@@ -906,14 +906,14 @@ private fun PeriodTotalsCard(totals: PeriodTotals, hideBalances: Boolean = false
             horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         ) {
             PzStatTile(
-                title = "Income",
+                title = pzString("dashboard.incomeMonth"),
                 value = if (hideBalances) "••••" else formatAmount(totals.income),
                 tint = PzColors.income,
                 icon = Icons.Filled.ArrowDownward,
                 modifier = Modifier.weight(1f),
             )
             PzStatTile(
-                title = "Expenses",
+                title = pzString("dashboard.expensesMonth"),
                 value = if (hideBalances) "••••" else formatAmount(totals.expenses),
                 tint = PzColors.expense,
                 icon = Icons.Filled.ArrowUpward,
@@ -925,7 +925,7 @@ private fun PeriodTotalsCard(totals: PeriodTotals, hideBalances: Boolean = false
             horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         ) {
             PzStatTile(
-                title = "Invested",
+                title = pzString("dashboard.invested"),
                 value = if (hideBalances) "••••" else formatAmount(totals.invested),
                 tint = PzColors.zap,
                 icon = Icons.AutoMirrored.Filled.ShowChart,
@@ -1259,13 +1259,13 @@ private fun RecentActivityCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PzSectionTitle(
-                title = "Recent activity",
-                eyebrow = "Ledger",
+                title = pzString("dashboard.recentActivity"),
+                eyebrow = pzString("nav.ledger"),
                 subtitle = "Newest first",
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { onNavigate("ledger") }) {
-                Text("View all", color = PzColors.accent, style = MaterialTheme.typography.labelLarge)
+                Text(pzString("dashboard.viewAll"), color = PzColors.accent, style = MaterialTheme.typography.labelLarge)
             }
         }
         if (transactions.isEmpty()) {

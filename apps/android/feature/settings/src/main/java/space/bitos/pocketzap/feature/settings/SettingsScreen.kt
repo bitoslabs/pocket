@@ -1220,7 +1220,7 @@ private fun AppearanceSection() {
     var showCustomPicker by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.lg.dp)) {
-        SettingsGroup("Theme Mode") {
+        SettingsGroup(pzString("profile.appearance")) {
             PzThemeMode.entries.forEachIndexed { index, mode ->
                 ThemeModeRow(
                     icon = when (mode) {
@@ -1241,7 +1241,7 @@ private fun AppearanceSection() {
             }
         }
 
-        SettingsGroup("Theme Color") {
+        SettingsGroup(pzString("profile.accentColor")) {
             val selectedName = PzAccents.presets.firstOrNull {
                 it.hex.equals(state.accentHex, ignoreCase = true)
             }?.name

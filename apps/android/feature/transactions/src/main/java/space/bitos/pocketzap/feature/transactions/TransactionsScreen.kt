@@ -353,7 +353,7 @@ fun TransactionsScreen(
                         ) {
                             PzFilterChip(
                                 selected = state.filterType == null,
-                                label = "All",
+                                label = pzString("money.filterAll"),
                                 onClick = { viewModel.setFilterType(null) },
                             )
                             TxTypes.all.forEach { type ->

@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
@@ -234,6 +235,10 @@ private enum class SettingsPage(
         "backup", "Encrypted backup", "Export and restore your data",
         Icons.Filled.Backup, 0xFF5856D6L, 0xFF5E5CE6L,
     ),
+    About(
+        "about", "About PocketZap", "Version, source code, contributor & donate",
+        Icons.Filled.Info, 0xFFFF9500L, 0xFFFF9F0AL,
+    ),
 }
 
 @Composable
@@ -406,6 +411,13 @@ fun SettingsScreen(
             accounts = { AccountsSection(state = state, viewModel = viewModel) },
             assets = { AssetsSection(state = state, viewModel = viewModel) },
             backup = { BackupSection(state = state, viewModel = viewModel) },
+            about = {
+                AboutSection(
+                    appVersion = appVersion,
+                    clipboard = clipboard,
+                    onMessage = viewModel::showMessage,
+                )
+            },
         )
     }
 
@@ -916,22 +928,13 @@ private fun SettingsHome(
         }
 
         item {
-            PzCard {
-                PzSectionTitle(
-                    title = "About PocketZap",
-                    eyebrow = "Version $appVersion",
-                    subtitle = "Non-custodial Bitcoin journal and multi-currency ledger.",
-                )
-                Text(
-                    "Your keys and ledger stay on this device. Sync is optional and uses your " +
-                        "Nostr identity. PocketZap never asks for a seed phrase.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = PzColors.text2,
-                )
-                Text(
-                    "By BitOS · $appVersion",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
+            SettingsGroup("About") {
+                SettingsRow(
+                    icon = SettingsPage.About.icon,
+                    iconTint = SettingsPage.About.iconTint(),
+                    title = SettingsPage.About.title,
+                    subtitle = "v$appVersion · bitOS · Source & Donate",
+                    onClick = { onOpen(SettingsPage.About) },
                 )
             }
         }
@@ -952,6 +955,7 @@ private fun SettingsDetail(
     accounts: @Composable () -> Unit,
     assets: @Composable () -> Unit,
     backup: @Composable () -> Unit,
+    about: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1004,6 +1008,7 @@ private fun SettingsDetail(
                     SettingsPage.Accounts -> accounts()
                     SettingsPage.Assets -> assets()
                     SettingsPage.Backup -> backup()
+                    SettingsPage.About -> about()
                 }
             }
         }

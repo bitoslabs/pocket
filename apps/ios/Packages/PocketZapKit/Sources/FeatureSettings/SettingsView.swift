@@ -274,7 +274,17 @@ public struct SettingsView: View {
                         }
                     }
 
-                    aboutCard
+                    settingsGroup("About") {
+                        settingsRow(
+                            icon: "info.circle.fill",
+                            title: "About PocketZap",
+                            subtitle: "v\(appVersion) · bitOS · Source & Donate"
+                        ) {
+                            detail("About") {
+                                SettingsAboutView(appVersion: appVersion)
+                            }
+                        }
+                    }
                 }
                 .padding(PocketZapSpacing.lg)
                 .frame(maxWidth: 900, alignment: .leading)
@@ -1227,29 +1237,6 @@ public struct SettingsView: View {
             if let sats = await model.fiatToSats(fiat: fiat, rate: effectiveRate) {
                 conversionResult = "\(PocketZapFormat.fiat(fiat, code: priceCurrency)) = \(sats) sats"
             }
-        }
-    }
-
-    private var aboutCard: some View {
-        SettingsCard(title: "About PocketZap") {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("PocketZap")
-                        .font(.headline)
-                        .foregroundStyle(PocketZapColors.text)
-                    Text("Version \(appVersion)")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-                }
-                Spacer()
-                PocketZapBadge("Non-custodial", tint: PocketZapColors.accent)
-            }
-            Text("A private Bitcoin journal and multi-currency ledger. Your keys and ledger stay on this device; sync is optional and uses your Nostr identity.")
-                .font(.caption)
-                .foregroundStyle(PocketZapColors.text2)
-            Text("By BitOS")
-                .font(.caption2)
-                .foregroundStyle(PocketZapColors.muted)
         }
     }
 

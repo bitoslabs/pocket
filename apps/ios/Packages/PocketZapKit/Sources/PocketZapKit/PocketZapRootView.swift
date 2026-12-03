@@ -228,17 +228,24 @@ public struct PocketZapRootView: View {
     }
 
     private var accountMenu: some View {
-        Menu {
-            Button {
-                selectedTab = .settings
-            } label: {
-                Label(
-                    profileName.isEmpty ? "Profile & Settings" : "\(profileName) · Settings",
-                    systemImage: "person.crop.circle"
-                )
-            }
-            if !profileNip05.isEmpty {
-                Text(profileNip05)
+        let displayName = profileName.isEmpty
+            ? (model.authenticated ? (model.npub?.prefix(14).description ?? model.owner) : "Guest")
+            : profileName
+        return Menu {
+            Section {
+                Button {
+                    selectedTab = .settings
+                } label: {
+                    Label("Profile · \(displayName)", systemImage: "person.crop.circle.fill")
+                }
+                Button {
+                    selectedTab = .settings
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                if !profileNip05.isEmpty {
+                    Text(profileNip05)
+                }
             }
             Divider()
             Button {
@@ -275,7 +282,8 @@ public struct PocketZapRootView: View {
             PocketZapProfileAvatar(
                 name: profileName.isEmpty ? (model.authenticated ? model.owner : "Guest") : profileName,
                 pictureURL: profilePicture,
-                size: 30
+                size: 32,
+                statusColor: model.authenticated ? PocketZapColors.income : PocketZapColors.accent
             )
         }
         .accessibilityLabel("Profile and settings")

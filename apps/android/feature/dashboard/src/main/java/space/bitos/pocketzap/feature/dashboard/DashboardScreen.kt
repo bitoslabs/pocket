@@ -421,37 +421,44 @@ private fun DashboardHeader(
                         },
                         pictureUrl = profilePicture,
                         size = 40.dp,
+                        statusColor = if (sync?.authenticated == true) PzColors.income else PzColors.accent,
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (profileName.isNotBlank()) {
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(
-                                        profileName,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (profileNip05.isNotBlank()) {
-                                        Text(
-                                            profileNip05,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = PzColors.muted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onNavigate("settings")
-                            },
-                        )
-                        Divider(color = PzColors.borderSoft)
+                    val displayName = profileName.ifBlank {
+                        if (sync?.authenticated == true) "Nostr" else "Guest"
                     }
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    displayName,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    profileNip05.ifBlank { "Profile & Settings" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = PzColors.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onNavigate("settings")
+                        },
+                    )
+                    Divider(color = PzColors.borderSoft)
+                    DropdownMenuItem(
+                        text = { Text("Profile & Settings") },
+                        onClick = {
+                            menuOpen = false
+                            onNavigate("settings")
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Refresh") },
                         onClick = {
@@ -466,13 +473,6 @@ private fun DashboardHeader(
                             themeController?.setMode(
                                 if (dark) PzThemeMode.Light else PzThemeMode.Dark,
                             )
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Settings") },
-                        onClick = {
-                            menuOpen = false
-                            onNavigate("settings")
                         },
                     )
                 }

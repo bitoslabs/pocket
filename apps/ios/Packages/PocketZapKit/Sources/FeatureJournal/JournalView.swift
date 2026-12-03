@@ -10,6 +10,9 @@ public struct JournalView: View {
 
     @State private var searchText = ""
     @State private var isSearchExpanded = false
+    @State private var isCalendarMode = false
+    @State private var calendarMonth = Date()
+    @State private var selectedCalendarDay: Date?
     @State private var isFilterExpanded = false
     @State private var sortAscending = false
     @State private var selectedTag: String?
@@ -103,6 +106,24 @@ public struct JournalView: View {
             privacyPill
 
             Spacer()
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isCalendarMode.toggle()
+                    if !isCalendarMode { selectedCalendarDay = nil }
+                }
+            } label: {
+                Image(systemName: isCalendarMode ? "list.bullet" : "calendar")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(isCalendarMode ? PocketZapColors.accent : PocketZapColors.text2)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        (isCalendarMode ? PocketZapColors.accent.opacity(0.14) : PocketZapColors.surface2.opacity(0.7)),
+                        in: Circle()
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isCalendarMode ? "Show timeline" : "Show calendar")
 
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -203,7 +224,12 @@ public struct JournalView: View {
                             .padding(.horizontal, PocketZapSpacing.lg)
                     }
 
-                    storiesSection
+                    if isCalendarMode {
+                        calendarSection
+                            .padding(.horizontal, PocketZapSpacing.lg)
+                    } else {
+                        storiesSection
+                    }
 
                     entriesSectionHeader
 
@@ -265,6 +291,137 @@ public struct JournalView: View {
             }
             .refreshable { await model.refreshAll() }
         }
+    }
+
+    // MARK: - Calendar Heatmap Section
+
+    private var calendarSection: some View {
+        let calendar = Calendar.current
+        let daysWithEntries = Set(model.journal.map {
+            calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval($0.createdAt)))
+        })
+        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: calendarMonth)) ?? calendarMonth
+        let weekdayOffset = (calendar.component(.weekday, from: monthStart) - calendar.firstWeekday + 7) % 7
+        let daysInMonth = calendar.range(of: .day, in: .month, for: monthStart)?.count ?? 30
+        let totalCells = weekdayOffset + daysInMonth
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+        let weekdaySymbols = calendar.veryShortWeekdaySymbols
+
+        return VStack(spacing: PocketZapSpacing.md) {
+            HStack {
+                Button {
+                    if let prev = calendar.date(byAdding: .month, value: -1, to: calendarMonth) {
+                        calendarMonth = prev
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text2)
+                        .frame(width: 32, height: 32)
+                        .background(PocketZapColors.surface2, in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text(Self.monthTitleFormatter.string(from: monthStart))
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(PocketZapColors.text)
+
+                Spacer()
+
+                Button {
+                    if let next = calendar.date(byAdding: .month, value: 1, to: calendarMonth) {
+                        calendarMonth = next
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text2)
+                        .frame(width: 32, height: 32)
+                        .background(PocketZapColors.surface2, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, sym in
+                    Text(sym)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(PocketZapColors.muted)
+                }
+
+                ForEach(0..<totalCells, id: \.self) { index in
+                    if index < weekdayOffset {
+                        Color.clear.frame(height: 36)
+                    } else {
+                        let dayNum = index - weekdayOffset + 1
+                        let cellDate = calendar.date(byAdding: .day, value: dayNum - 1, to: monthStart) ?? monthStart
+                        let startOfCell = calendar.startOfDay(for: cellDate)
+                        let hasEntry = daysWithEntries.contains(startOfCell)
+                        let isSelected = selectedCalendarDay.map { calendar.isDate($0, inSameDayAs: startOfCell) } ?? false
+                        let isToday = calendar.isDateInToday(startOfCell)
+
+                        Button {
+                            if isSelected {
+                                selectedCalendarDay = nil
+                            } else {
+                                selectedCalendarDay = startOfCell
+                            }
+                        } label: {
+                            VStack(spacing: 3) {
+                                Text("\(dayNum)")
+                                    .font(.footnote.weight(isSelected || isToday ? .bold : .medium))
+                                    .foregroundStyle(
+                                        isSelected ? .white : (isToday ? PocketZapColors.accent : PocketZapColors.text)
+                                    )
+                                Circle()
+                                    .fill(hasEntry ? (isSelected ? Color.white : PocketZapColors.accent) : Color.clear)
+                                    .frame(width: 5, height: 5)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .background(
+                                isSelected
+                                    ? PocketZapColors.accent
+                                    : (hasEntry ? PocketZapColors.accent.opacity(0.10) : Color.clear),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if let selectedCalendarDay {
+                HStack {
+                    Text(Self.storyDateFormatter.string(from: selectedCalendarDay))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text2)
+                    Spacer()
+                    Button("Clear") {
+                        self.selectedCalendarDay = nil
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.muted)
+                    Button("Write for day") {
+                        sheet = .create(selectedCalendarDay)
+                    }
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(PocketZapColors.accent)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(PocketZapSpacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(PocketZapColors.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
     }
 
     // MARK: - Stories Section
@@ -513,6 +670,19 @@ public struct JournalView: View {
                     Circle()
                         .fill(model.authenticated ? PocketZapColors.income : PocketZapColors.accent)
                         .frame(width: 7, height: 7)
+                    if let tx = linkedTransaction(for: entry) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(txSummaryLabel(tx))
+                                .lineLimit(1)
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(PocketZapColors.accent.opacity(0.12), in: Capsule())
+                    }
                     if !tags.isEmpty {
                         Text(tags.prefix(3).map { "#\($0)" }.joined(separator: "  "))
                             .font(.caption2.weight(.medium))
@@ -590,7 +760,12 @@ public struct JournalView: View {
 
     private var filteredEntries: [JournalEntryDTO] {
         let needle = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let calendar = Calendar.current
         let list = model.journal.filter { entry in
+            if let selectedCalendarDay {
+                let entryDate = Date(timeIntervalSince1970: TimeInterval(entry.createdAt))
+                if !calendar.isDate(entryDate, inSameDayAs: selectedCalendarDay) { return false }
+            }
             if let selectedTag, !entryTags(entry).contains(selectedTag) { return false }
             guard !needle.isEmpty else { return true }
             let haystack = ([entry.title, entry.text] + entryTags(entry)).joined(separator: " ").lowercased()
@@ -599,6 +774,19 @@ public struct JournalView: View {
         return list.sorted { lhs, rhs in
             sortAscending ? lhs.createdAt < rhs.createdAt : lhs.createdAt > rhs.createdAt
         }
+    }
+
+    private func linkedTransaction(for entry: JournalEntryDTO) -> TransactionDTO? {
+        guard let txId = entry.linkedTransaction, !txId.isEmpty else { return nil }
+        return model.transactions.first { $0.id == txId }
+    }
+
+    private func txSummaryLabel(_ tx: TransactionDTO) -> String {
+        let name = (tx.description?.isEmpty == false ? tx.description : tx.category) ?? tx.type.capitalized
+        let amt = tx.amount.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", tx.amount)
+            : String(format: "%.2f", tx.amount)
+        return "\(name) · \(amt) \(tx.unit)"
     }
 
     private var groupedEntries: [JournalDayGroup] {
@@ -696,6 +884,12 @@ public struct JournalView: View {
         return f
     }()
 
+    private static let monthTitleFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMMM yyyy"
+        return f
+    }()
+
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
@@ -784,6 +978,7 @@ private enum EditorPanel {
     case mood
     case tags
     case templates
+    case transaction
 }
 
 struct JournalEditorView: View {
@@ -797,6 +992,7 @@ struct JournalEditorView: View {
     @State private var tags: [String] = []
     @State private var customTag = ""
     @State private var mood = ""
+    @State private var linkedTransactionId: String?
     @State private var isSaving = false
     @State private var activePanel: EditorPanel = .none
     @State private var showDatePicker = false
@@ -816,6 +1012,7 @@ struct JournalEditorView: View {
                 : existing.tags
             _tags = State(initialValue: initialTags)
             _mood = State(initialValue: existing.mood ?? "")
+            _linkedTransactionId = State(initialValue: existing.linkedTransaction)
             _entryDate = State(
                 initialValue: existing.createdAt > 0
                     ? Date(timeIntervalSince1970: TimeInterval(existing.createdAt))
@@ -830,7 +1027,7 @@ struct JournalEditorView: View {
         VStack(spacing: 0) {
             topBar
 
-            if !mood.isEmpty || !tags.isEmpty {
+            if !mood.isEmpty || !tags.isEmpty || linkedTransactionId != nil {
                 metadataBar
             }
 
@@ -936,6 +1133,27 @@ struct JournalEditorView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(PocketZapColors.accent.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if let txId = linkedTransactionId,
+                   let tx = model.transactions.first(where: { $0.id == txId }) {
+                    Button {
+                        linkedTransactionId = nil
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 10, weight: .bold))
+                            Text(txLabel(tx))
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PocketZapColors.accent.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -1121,6 +1339,47 @@ struct JournalEditorView: View {
                     }
                     .padding(.horizontal, PocketZapSpacing.md)
                 }
+            case .transaction:
+                if model.transactions.isEmpty {
+                    Text("No recent transactions to link yet.")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .padding(.horizontal, PocketZapSpacing.md)
+                        .padding(.vertical, 6)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(model.transactions.prefix(15)) { tx in
+                                let selected = linkedTransactionId == tx.id
+                                Button {
+                                    linkedTransactionId = selected ? nil : tx.id
+                                    if !selected {
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            activePanel = .none
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "bolt.fill")
+                                            .font(.caption2.weight(.bold))
+                                        Text(txLabel(tx))
+                                            .font(.caption.weight(.semibold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(selected ? .white : PocketZapColors.text)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        selected ? PocketZapColors.accent : PocketZapColors.surface2,
+                                        in: Capsule()
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, PocketZapSpacing.md)
+                    }
+                }
             case .none:
                 EmptyView()
             }
@@ -1156,6 +1415,13 @@ struct JournalEditorView: View {
                 label: "Tags"
             ) {
                 togglePanel(.tags)
+            }
+            toolbarIconButton(
+                systemImage: "bolt.fill",
+                active: activePanel == .transaction || linkedTransactionId != nil,
+                label: "Link transaction"
+            ) {
+                togglePanel(.transaction)
             }
             toolbarIconButton(
                 systemImage: "list.bullet",
@@ -1282,6 +1548,7 @@ struct JournalEditorView: View {
         entry.tag = normalizedTags.first ?? "personal"
         entry.tags = normalizedTags
         entry.mood = mood.isEmpty ? nil : mood
+        entry.linkedTransaction = linkedTransactionId
         entry.createdAt = Int64(entryDate.timeIntervalSince1970)
         entry.updatedAt = zapNowMs()
         isSaving = true
@@ -1290,6 +1557,14 @@ struct JournalEditorView: View {
             isSaving = false
             if saved { dismiss() }
         }
+    }
+
+    private func txLabel(_ tx: TransactionDTO) -> String {
+        let name = (tx.description?.isEmpty == false ? tx.description : tx.category) ?? tx.type.capitalized
+        let amt = tx.amount.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", tx.amount)
+            : String(format: "%.2f", tx.amount)
+        return "\(name) · \(amt) \(tx.unit)"
     }
 
     private static let headerDateFormatter: DateFormatter = {

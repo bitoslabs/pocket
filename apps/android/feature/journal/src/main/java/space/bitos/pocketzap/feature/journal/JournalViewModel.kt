@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.rustbridge.JournalEntry
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
+import space.bitos.pocketzap.core.rustbridge.Transaction
 
 data class JournalUiState(
     val loading: Boolean = true,
@@ -16,6 +17,7 @@ data class JournalUiState(
     val error: String? = null,
     val message: String? = null,
     val entries: List<JournalEntry> = emptyList(),
+    val recentTransactions: List<Transaction> = emptyList(),
     val tags: Map<String, Int> = emptyMap(),
     val filterTag: String? = null,
     val query: String = "",
@@ -37,6 +39,9 @@ class JournalViewModel : ViewModel() {
             try {
                 val entries = repository.journal()
                 val tags = repository.journalTags()
+                val transactions = runCatching {
+                    repository.transactions().sortedByDescending { it.createdAt }.take(20)
+                }.getOrDefault(emptyList())
                 val authenticated = runCatching {
                     repository.authInfo().authenticated
                 }.getOrDefault(false)
@@ -46,6 +51,7 @@ class JournalViewModel : ViewModel() {
                     coreAvailable = repository.isCoreAvailable,
                     authenticated = authenticated,
                     entries = entries,
+                    recentTransactions = transactions,
                     tags = tags,
                 )
             } catch (t: Throwable) {

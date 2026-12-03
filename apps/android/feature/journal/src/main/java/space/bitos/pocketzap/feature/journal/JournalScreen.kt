@@ -33,8 +33,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.Delete
@@ -97,6 +101,7 @@ import java.util.Locale
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.JournalEntry
 import space.bitos.pocketzap.core.rustbridge.JournalMoods
+import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
@@ -159,6 +164,7 @@ private enum class EditorDrawer {
     Mood,
     Tags,
     Templates,
+    Transaction,
 }
 
 @Composable
@@ -174,19 +180,31 @@ fun JournalScreen(
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<JournalEntry?>(null) }
     var pendingMood by remember { mutableStateOf("") }
+    var pendingDateMs by remember { mutableStateOf<Long?>(null) }
     var pendingDelete by remember { mutableStateOf<JournalEntry?>(null) }
     var showSearch by remember { mutableStateOf(false) }
+    var isCalendarMode by remember { mutableStateOf(false) }
+    var calendarMonthAnchor by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var selectedCalendarDay by remember { mutableStateOf<Long?>(null) }
     var showFilters by remember { mutableStateOf(false) }
     var sortNewestFirst by remember { mutableStateOf(true) }
     var filterMood by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val txById = remember(state.recentTransactions) {
+        state.recentTransactions.associateBy { it.id }
+    }
     val baseVisible = viewModel.visibleEntries()
-    val visible = remember(baseVisible, filterMood, sortNewestFirst) {
-        val moodFiltered = if (filterMood == null) {
+    val visible = remember(baseVisible, filterMood, sortNewestFirst, selectedCalendarDay) {
+        val dayFiltered = if (selectedCalendarDay == null) {
             baseVisible
         } else {
-            baseVisible.filter { it.mood == filterMood }
+            baseVisible.filter { dayStartMs(it.createdAt) == selectedCalendarDay }
+        }
+        val moodFiltered = if (filterMood == null) {
+            dayFiltered
+        } else {
+            dayFiltered.filter { it.mood == filterMood }
         }
         if (sortNewestFirst) {
             moodFiltered.sortedByDescending { it.createdAt }
@@ -256,7 +274,12 @@ fun JournalScreen(
                 JournalPillHeader(
                     entryCount = state.entries.size,
                     authenticated = state.authenticated,
+                    calendarMode = isCalendarMode,
                     searchOpen = showSearch,
+                    onToggleCalendar = {
+                        isCalendarMode = !isCalendarMode
+                        if (!isCalendarMode) selectedCalendarDay = null
+                    },
                     onToggleSearch = {
                         showSearch = !showSearch
                         if (!showSearch) viewModel.setQuery("")
@@ -289,27 +312,50 @@ fun JournalScreen(
             }
 
             item {
-                JournalStoriesSection(
-                    todayCount = todayCount,
-                    throwback = throwback,
-                    streak = streak,
-                    onNewToday = {
-                        editing = null
-                        pendingMood = ""
-                        showEditor = true
-                    },
-                    onOpenThrowback = { entry ->
-                        if (entry != null) {
-                            editing = entry
-                            pendingMood = ""
-                            showEditor = true
-                        } else {
+                if (isCalendarMode) {
+                    JournalCalendarSection(
+                        monthAnchorMs = calendarMonthAnchor,
+                        selectedDayMs = selectedCalendarDay,
+                        entries = state.entries,
+                        onPrevMonth = { calendarMonthAnchor = shiftCalendarMonth(calendarMonthAnchor, -1) },
+                        onNextMonth = { calendarMonthAnchor = shiftCalendarMonth(calendarMonthAnchor, 1) },
+                        onSelectDay = { day ->
+                            selectedCalendarDay = if (selectedCalendarDay == day) null else day
+                        },
+                        onClearDay = { selectedCalendarDay = null },
+                        onWriteForDay = { day ->
                             editing = null
                             pendingMood = ""
+                            pendingDateMs = day
                             showEditor = true
-                        }
-                    },
-                )
+                        },
+                    )
+                } else {
+                    JournalStoriesSection(
+                        todayCount = todayCount,
+                        throwback = throwback,
+                        streak = streak,
+                        onNewToday = {
+                            editing = null
+                            pendingMood = ""
+                            pendingDateMs = null
+                            showEditor = true
+                        },
+                        onOpenThrowback = { entry ->
+                            if (entry != null) {
+                                editing = entry
+                                pendingMood = ""
+                                pendingDateMs = null
+                                showEditor = true
+                            } else {
+                                editing = null
+                                pendingMood = ""
+                                pendingDateMs = null
+                                showEditor = true
+                            }
+                        },
+                    )
+                }
             }
 
             item {
@@ -450,9 +496,11 @@ fun JournalScreen(
                         JournalTimelineCard(
                             entry = entry,
                             authenticated = state.authenticated,
+                            linkedTx = entry.linkedTransaction?.let { txById[it] },
                             onEdit = {
                                 editing = entry
                                 pendingMood = ""
+                                pendingDateMs = null
                                 showEditor = true
                             },
                             onDelete = { pendingDelete = entry },
@@ -467,16 +515,20 @@ fun JournalScreen(
         JournalFullScreenEditor(
             initial = editing,
             initialMood = if (editing == null) pendingMood else "",
+            initialDateMs = if (editing == null) pendingDateMs else null,
+            recentTransactions = state.recentTransactions,
             onDismiss = {
                 showEditor = false
                 editing = null
                 pendingMood = ""
+                pendingDateMs = null
             },
             onSave = { entry ->
                 viewModel.saveEntry(entry)
                 showEditor = false
                 editing = null
                 pendingMood = ""
+                pendingDateMs = null
             },
         )
     }
@@ -503,7 +555,9 @@ fun JournalScreen(
 private fun JournalPillHeader(
     entryCount: Int,
     authenticated: Boolean,
+    calendarMode: Boolean,
     searchOpen: Boolean,
+    onToggleCalendar: () -> Unit,
     onToggleSearch: () -> Unit,
     onOpenAssistant: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -572,6 +626,14 @@ private fun JournalPillHeader(
                 color = PzColors.muted,
             )
         }
+        IconButton(onClick = onToggleCalendar) {
+            Icon(
+                imageVector = if (calendarMode) Icons.Filled.FormatListBulleted else Icons.Filled.CalendarMonth,
+                contentDescription = if (calendarMode) "Show timeline" else "Show calendar",
+                tint = if (calendarMode) PzColors.accent else PzColors.text2,
+                modifier = Modifier.size(20.dp),
+            )
+        }
         IconButton(onClick = onToggleSearch) {
             Icon(
                 imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
@@ -581,7 +643,175 @@ private fun JournalPillHeader(
             )
         }
         PzAssistantButton(onClick = onOpenAssistant)
-        PzProfileHeaderButton(onClick = onOpenProfile, size = 34.dp)
+        PzProfileHeaderButton(
+            onClick = onOpenProfile,
+            size = 34.dp,
+            authenticated = authenticated,
+        )
+    }
+}
+
+@Composable
+private fun JournalCalendarSection(
+    monthAnchorMs: Long,
+    selectedDayMs: Long?,
+    entries: List<JournalEntry>,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onSelectDay: (Long) -> Unit,
+    onClearDay: () -> Unit,
+    onWriteForDay: (Long) -> Unit,
+) {
+    val daysWithEntries = remember(entries) { entries.map { dayStartMs(it.createdAt) }.toSet() }
+    val todayKey = remember { dayStartMs(System.currentTimeMillis() / 1000L) }
+    val monthCal = remember(monthAnchorMs) {
+        Calendar.getInstance().apply {
+            timeInMillis = monthAnchorMs
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+    val monthTitle = remember(monthAnchorMs) {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date(monthCal.timeInMillis))
+    }
+    val firstDayOfWeek = monthCal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+    val daysInMonth = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val totalCells = ((firstDayOfWeek + daysInMonth + 6) / 7) * 7
+    val weekdays = listOf("S", "M", "T", "W", "T", "F", "S")
+    val shape = RoundedCornerShape(18.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(PzColors.surface)
+            .border(1.dp, PzColors.borderSoft, shape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(onClick = onPrevMonth, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous month", tint = PzColors.text2)
+            }
+            Text(
+                text = monthTitle,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+            )
+            IconButton(onClick = onNextMonth, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.ChevronRight, contentDescription = "Next month", tint = PzColors.text2)
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            weekdays.forEach { dayLabel ->
+                Text(
+                    text = dayLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        for (rowStart in 0 until totalCells step 7) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (offset in 0 until 7) {
+                    val cellIndex = rowStart + offset
+                    val dayNum = cellIndex - firstDayOfWeek + 1
+                    if (dayNum < 1 || dayNum > daysInMonth) {
+                        Spacer(Modifier.weight(1f).height(38.dp))
+                    } else {
+                        val cellMs = remember(monthAnchorMs, dayNum) {
+                            (monthCal.clone() as Calendar).apply {
+                                set(Calendar.DAY_OF_MONTH, dayNum)
+                            }.timeInMillis
+                        }
+                        val hasEntry = cellMs in daysWithEntries
+                        val isSelected = selectedDayMs == cellMs
+                        val isToday = cellMs == todayKey
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    when {
+                                        isSelected -> PzColors.accent
+                                        hasEntry -> PzColors.accent.copy(alpha = 0.12f)
+                                        else -> Color.Transparent
+                                    },
+                                )
+                                .clickable { onSelectDay(cellMs) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "$dayNum",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isSelected -> Color.White
+                                    isToday -> PzColors.accent
+                                    else -> PzColors.text
+                                },
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            hasEntry && isSelected -> Color.White
+                                            hasEntry -> PzColors.accent
+                                            else -> Color.Transparent
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedDayMs != null) {
+            val selectedLabel = remember(selectedDayMs) {
+                SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(selectedDayMs))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = selectedLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.text2,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onClearDay) {
+                        Text("Clear", color = PzColors.muted)
+                    }
+                    TextButton(onClick = { onWriteForDay(selectedDayMs) }) {
+                        Text("Write for day", color = PzColors.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -710,6 +940,7 @@ private fun StoryCard(
 private fun JournalTimelineCard(
     entry: JournalEntry,
     authenticated: Boolean,
+    linkedTx: Transaction?,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -772,6 +1003,31 @@ private fun JournalTimelineCard(
                         .clip(CircleShape)
                         .background(if (authenticated) PzColors.income else PzColors.accent),
                 )
+                if (linkedTx != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(PzColors.accent.copy(alpha = 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Bolt,
+                            contentDescription = null,
+                            tint = PzColors.accent,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = txSummaryLabel(linkedTx),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 entry.mood?.takeIf { it.isNotBlank() }?.let { mood ->
                     Text(
                         text = journalMoodLabel(mood),
@@ -829,6 +1085,8 @@ private fun JournalTimelineCard(
 private fun JournalFullScreenEditor(
     initial: JournalEntry?,
     initialMood: String,
+    initialDateMs: Long? = null,
+    recentTransactions: List<Transaction> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (JournalEntry) -> Unit,
 ) {
@@ -842,9 +1100,14 @@ private fun JournalFullScreenEditor(
     var mood by remember(initial?.id, initialMood) {
         mutableStateOf(initial?.mood ?: initialMood)
     }
-    var entryDateMs by remember(initial?.id) {
+    var linkedTxId by remember(initial?.id) {
+        mutableStateOf(initial?.linkedTransaction)
+    }
+    var entryDateMs by remember(initial?.id, initialDateMs) {
         mutableLongStateOf(
-            initial?.createdAt?.takeIf { it > 0 }?.times(1000L) ?: System.currentTimeMillis(),
+            initial?.createdAt?.takeIf { it > 0 }?.times(1000L)
+                ?: initialDateMs
+                ?: System.currentTimeMillis(),
         )
     }
     var activeDrawer by remember { mutableStateOf(EditorDrawer.None) }
@@ -880,7 +1143,7 @@ private fun JournalFullScreenEditor(
                 tag = normalizedTags.first(),
                 tags = normalizedTags,
                 mood = mood.takeIf { it.isNotBlank() },
-                linkedTransaction = initial?.linkedTransaction,
+                linkedTransaction = linkedTxId,
                 eventId = initial?.eventId,
                 createdAt = entryDateMs / 1000L,
                 updatedAt = now,
@@ -1170,6 +1433,46 @@ private fun JournalFullScreenEditor(
                                     }
                                 }
                             }
+                            EditorDrawer.Transaction -> {
+                                if (recentTransactions.isEmpty()) {
+                                    Text(
+                                        "No recent transactions to link yet.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PzColors.muted,
+                                        modifier = Modifier.padding(14.dp),
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        recentTransactions.take(15).forEach { tx ->
+                                            val selected = linkedTxId == tx.id
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = {
+                                                    linkedTxId = if (selected) null else tx.id
+                                                    if (!selected) activeDrawer = EditorDrawer.None
+                                                },
+                                                label = {
+                                                    Text(
+                                                        "⚡ ${txSummaryLabel(tx)}",
+                                                        maxLines = 1,
+                                                    )
+                                                },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    containerColor = PzColors.surface2,
+                                                    labelColor = PzColors.text,
+                                                    selectedContainerColor = PzColors.accent,
+                                                    selectedLabelColor = Color.White,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1205,6 +1508,14 @@ private fun JournalFullScreenEditor(
                         active = activeDrawer == EditorDrawer.Tags,
                         onClick = {
                             activeDrawer = if (activeDrawer == EditorDrawer.Tags) EditorDrawer.None else EditorDrawer.Tags
+                        },
+                    )
+                    EditorToolbarIcon(
+                        icon = Icons.Filled.Bolt,
+                        description = "Link transaction",
+                        active = activeDrawer == EditorDrawer.Transaction || linkedTxId != null,
+                        onClick = {
+                            activeDrawer = if (activeDrawer == EditorDrawer.Transaction) EditorDrawer.None else EditorDrawer.Transaction
                         },
                     )
                     EditorToolbarIcon(
@@ -1368,4 +1679,25 @@ private fun computeJournalStreak(entries: List<JournalEntry>): Int {
         cal.add(Calendar.DAY_OF_YEAR, -1)
     }
     return streak
+}
+
+private fun dayStartMs(createdAtSeconds: Long): Long = startOfDayMs(createdAtSeconds * 1000L)
+
+private fun shiftCalendarMonth(anchorMs: Long, deltaMonths: Int): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = anchorMs
+        set(Calendar.DAY_OF_MONTH, 1)
+        add(Calendar.MONTH, deltaMonths)
+    }.timeInMillis
+
+private fun txSummaryLabel(tx: Transaction): String {
+    val label = tx.description?.takeIf { it.isNotBlank() }
+        ?: tx.category?.takeIf { it.isNotBlank() }
+        ?: tx.type.replaceFirstChar { it.uppercase() }
+    val amountStr = if (tx.amount % 1.0 == 0.0) {
+        tx.amount.toLong().toString()
+    } else {
+        String.format(Locale.getDefault(), "%.2f", tx.amount)
+    }
+    return "$label · $amountStr ${tx.unit}"
 }

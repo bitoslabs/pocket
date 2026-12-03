@@ -7,38 +7,67 @@ public struct PocketZapProfileAvatar: View {
     private let name: String
     private let pictureURL: String
     private let size: CGFloat
+    private let statusColor: Color?
 
-    public init(name: String, pictureURL: String, size: CGFloat = 44) {
+    public init(
+        name: String,
+        pictureURL: String,
+        size: CGFloat = 44,
+        statusColor: Color? = nil
+    ) {
         self.name = name
         self.pictureURL = pictureURL
         self.size = size
+        self.statusColor = statusColor
     }
 
     public var body: some View {
-        ZStack {
-            Circle()
-                .fill(PocketZapColors.accent.opacity(0.14))
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                PocketZapColors.accent.opacity(0.24),
+                                PocketZapColors.accent.opacity(0.10),
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
 
-            Text(initial)
-                .font(.system(size: size * 0.38, weight: .bold))
-                .foregroundStyle(PocketZapColors.accent)
+                Text(initial)
+                    .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
+                    .foregroundStyle(PocketZapColors.accent)
 
-            if let url = URL(string: pictureURL), !pictureURL.isEmpty {
-                AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .transition(.opacity)
+                if let url = URL(string: pictureURL), !pictureURL.isEmpty {
+                    AsyncImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            image
+                                .resizable()
+                                .scaledToFill()
+                                .transition(.opacity)
+                        }
                     }
                 }
             }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .overlay(
+                Circle().strokeBorder(PocketZapColors.accent.opacity(0.45), lineWidth: 1.25)
+            )
+
+            if let statusColor {
+                let dotSize = max(8, size * 0.28)
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: dotSize, height: dotSize)
+                    .overlay(
+                        Circle().strokeBorder(PocketZapColors.bg, lineWidth: 1.5)
+                    )
+                    .offset(x: 1, y: 1)
+            }
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(
-            Circle().strokeBorder(PocketZapColors.accent.opacity(0.35), lineWidth: 1)
-        )
         .accessibilityLabel("Profile picture for \(name)")
     }
 

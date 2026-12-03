@@ -21,6 +21,7 @@ struct JournalEditorView: View {
     let existing: JournalEntryDTO?
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     @State private var entryTitle = ""
     @State private var text = ""
@@ -110,7 +111,7 @@ struct JournalEditorView: View {
             }
             .buttonStyle(.plain)
             .disabled(!isValid || isSaving)
-            .accessibilityLabel("Save entry")
+            .accessibilityLabel(i18n.t("composer.saveEntry"))
 
             Spacer()
 

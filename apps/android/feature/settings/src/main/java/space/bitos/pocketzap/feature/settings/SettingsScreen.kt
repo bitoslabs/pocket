@@ -374,7 +374,7 @@ fun SettingsScreen(
             state = state,
             onBack = { pageKey = null },
             appearance = { AppearanceSection() },
-            language = { LanguageSection() },
+            language = { LanguageSection(onSelected = { pageKey = null }) },
             identity = {
                 IdentitySection(
                     state = state,
@@ -809,7 +809,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Appearance.icon,
                     iconTint = SettingsPage.Appearance.iconTint(),
-                    title = SettingsPage.Appearance.title,
+                    title = pzString("profile.appearance"),
                     subtitle = themeState?.let { "Theme: ${it.mode.label} · ${it.accentHex}" }
                         ?: "Theme, accent, font and density",
                     onClick = { onOpen(SettingsPage.Appearance) },
@@ -818,7 +818,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Language.icon,
                     iconTint = SettingsPage.Language.iconTint(),
-                    title = pzString("settings.language"),
+                    title = pzString("profile.language"),
                     subtitle = "${localization.language.flag} ${localization.language.nativeLabel}",
                     onClick = { onOpen(SettingsPage.Language) },
                 )
@@ -826,9 +826,9 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Identity.icon,
                     iconTint = SettingsPage.Identity.iconTint(),
-                    title = SettingsPage.Identity.title,
+                    title = "${pzString("profile.account")} & ${pzString("profile.security")}",
                     subtitle = if (state.authInfo.authenticated) {
-                        "Signed in · key ${if (state.storedKeyAvailable) "stored" else "not stored"}"
+                        "${pzString("profile.signedInNostr")} · key ${if (state.storedKeyAvailable) "stored" else "not stored"}"
                     } else {
                         "Import or generate an identity"
                     },
@@ -882,7 +882,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Relays.icon,
                     iconTint = SettingsPage.Relays.iconTint(),
-                    title = SettingsPage.Relays.title,
+                    title = pzString("profile.relays"),
                     subtitle = "${state.relays.size} relay${if (state.relays.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Relays) },
                 )
@@ -890,7 +890,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Price.icon,
                     iconTint = SettingsPage.Price.iconTint(),
-                    title = SettingsPage.Price.title,
+                    title = pzString("profile.moneyRate"),
                     subtitle = "${state.priceCurrency} · ${state.quotes.size} cached quote${if (state.quotes.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Price) },
                 )
@@ -898,7 +898,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Sync.icon,
                     iconTint = SettingsPage.Sync.iconTint(),
-                    title = SettingsPage.Sync.title,
+                    title = pzString("profile.sync"),
                     subtitle = when {
                         state.syncStatus.pending > 0 -> "${state.syncStatus.pending} pending"
                         state.syncStatus.online -> "Online · ${state.syncStatus.status}"
@@ -910,11 +910,11 @@ private fun SettingsHome(
         }
 
         item {
-            SettingsGroup("Data") {
+            SettingsGroup(pzString("profile.data")) {
                 SettingsRow(
                     icon = SettingsPage.Categories.icon,
                     iconTint = SettingsPage.Categories.iconTint(),
-                    title = SettingsPage.Categories.title,
+                    title = pzString("profile.categories"),
                     subtitle = "${state.categories.size} labels",
                     onClick = { onOpen(SettingsPage.Categories) },
                 )
@@ -922,7 +922,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Accounts.icon,
                     iconTint = SettingsPage.Accounts.iconTint(),
-                    title = SettingsPage.Accounts.title,
+                    title = pzString("profile.accounts"),
                     subtitle = "${state.accounts.size} account${if (state.accounts.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Accounts) },
                 )
@@ -930,7 +930,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Assets.icon,
                     iconTint = SettingsPage.Assets.iconTint(),
-                    title = SettingsPage.Assets.title,
+                    title = pzString("profile.assets"),
                     subtitle = "${state.assets.size} asset${if (state.assets.size == 1) "" else "s"}",
                     onClick = { onOpen(SettingsPage.Assets) },
                 )
@@ -938,7 +938,7 @@ private fun SettingsHome(
                 SettingsRow(
                     icon = SettingsPage.Backup.icon,
                     iconTint = SettingsPage.Backup.iconTint(),
-                    title = SettingsPage.Backup.title,
+                    title = pzString("profile.export"),
                     subtitle = "NIP-04 encrypted export and restore",
                     onClick = { onOpen(SettingsPage.Backup) },
                 )
@@ -946,11 +946,11 @@ private fun SettingsHome(
         }
 
         item {
-            SettingsGroup("About") {
+            SettingsGroup(pzString("nav.about")) {
                 SettingsRow(
                     icon = SettingsPage.About.icon,
                     iconTint = SettingsPage.About.iconTint(),
-                    title = SettingsPage.About.title,
+                    title = pzString("profile.aboutApp"),
                     subtitle = "v$appVersion · bitOS · Source & Donate",
                     onClick = { onOpen(SettingsPage.About) },
                 )
@@ -992,13 +992,25 @@ private fun SettingsDetail(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    page.title,
+                    when (page) {
+                        SettingsPage.Appearance -> pzString("profile.appearance")
+                        SettingsPage.Language -> pzString("profile.language")
+                        SettingsPage.Identity -> "${pzString("profile.account")} & ${pzString("profile.security")}"
+                        SettingsPage.Relays -> pzString("profile.relays")
+                        SettingsPage.Price -> pzString("profile.moneyRate")
+                        SettingsPage.Sync -> pzString("profile.sync")
+                        SettingsPage.Categories -> pzString("profile.categories")
+                        SettingsPage.Accounts -> pzString("profile.accounts")
+                        SettingsPage.Assets -> pzString("profile.assets")
+                        SettingsPage.Backup -> pzString("profile.export")
+                        SettingsPage.About -> pzString("profile.aboutApp")
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = PzColors.text,
                 )
                 Text(
-                    page.subtitle,
+                    if (page == SettingsPage.Language) pzString("profile.languageSub") else page.subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
                 )
@@ -1136,13 +1148,13 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun LanguageSection() {
+private fun LanguageSection(onSelected: () -> Unit) {
     val localization = LocalPzLocalization.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     PzCard {
         PzSectionTitle(
-            title = pzString("settings.language"),
-            eyebrow = "i18n",
+            title = pzString("profile.language"),
+            eyebrow = pzString("profile.languageSub"),
             subtitle = "${localization.language.flag} ${localization.language.nativeLabel}",
         )
         PzLanguage.entries.forEachIndexed { index, lang ->
@@ -1158,12 +1170,13 @@ private fun LanguageSection() {
                         shape = RoundedCornerShape(14.dp),
                     )
                     .clickable {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+                        )
                         if (!selected) {
-                            haptic.performHapticFeedback(
-                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-                            )
                             localization.setLanguage(lang)
                         }
+                        onSelected()
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

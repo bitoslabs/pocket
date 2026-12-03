@@ -74,6 +74,7 @@ import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.PzSplashScreen
+import space.bitos.pocketzap.core.ui.pzString
 
 private val authContentWidth = 480.dp
 
@@ -601,8 +602,8 @@ private fun LockedCard(
     PzCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader(
             icon = Icons.Filled.Lock,
-            title = "Welcome back",
-            subtitle = "Unlock to load your signing key and private ledger.",
+            title = pzString("lock.unlockTitle"),
+            subtitle = pzString("lock.unlockSub"),
         )
         StoredKeyPill(
             text = if (remoteSession) "Remote signer session stored" else "Stored securely on this device",
@@ -663,8 +664,8 @@ private fun SignInCard(
     PzCard(modifier = Modifier.fillMaxWidth()) {
         CardHeader(
             icon = Icons.Filled.Key,
-            title = if (hasStoredKey) "Use another key" else "Sign in",
-            subtitle = "Your secret key stays encrypted on this device.",
+            title = if (hasStoredKey) "Use another key" else pzString("login.title"),
+            subtitle = pzString("common.tagline"),
         )
         Text(
             "Paste your nsec to restore your identity. PocketZap never sends it to a server.",
@@ -703,13 +704,13 @@ private fun SignInCard(
             },
         )
         PzPrimaryButton(
-            text = "Import identity",
+            text = pzString("login.login"),
             enabled = nsecInput.isNotBlank(),
             onClick = onImport,
             modifier = Modifier.fillMaxWidth(),
         )
         PzSecondaryButton(
-            text = "Generate new identity",
+            text = pzString("login.generate"),
             onClick = onGenerate,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -721,7 +722,7 @@ private fun SignInCard(
             )
         }
         TextButton(onClick = onRemoteSigner, modifier = Modifier.fillMaxWidth()) {
-            Text("Connect remote signer (NIP-46)", color = PzColors.accent)
+            Text(pzString("login.remote"), color = PzColors.accent)
         }
         if (locked && hasStoredKey) {
             TextButton(onClick = onBackToUnlock, modifier = Modifier.fillMaxWidth()) {

@@ -14,6 +14,7 @@ import AppKit
 
 @MainActor
 public struct AIAssistantView: View {
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let appModel: AppModel
     private let vault: any SecretKeyVault
     @State private var assistant: AIAssistantModel
@@ -62,9 +63,9 @@ public struct AIAssistantView: View {
     private var header: some View {
         PocketZapPageHeader(
             systemImage: "sparkles",
-            title: "PocketZap AI",
-            subtitle: assistant.balanceUnits.map { "\(AIAssistantModel.formatCredits($0)) credits · private" }
-                ?? "Local data in, private answers out"
+            title: i18n.t("ai.chatTitle"),
+            subtitle: assistant.balanceUnits.map { "\(AIAssistantModel.formatCredits($0)) credits · \(i18n.t("ai.private"))" }
+                ?? i18n.t("ai.chatSub")
         ) {
             PocketZapHeaderIconButton(
                 systemImage: "square.and.pencil",
@@ -136,10 +137,10 @@ public struct AIAssistantView: View {
                         .font(.system(size: 23, weight: .semibold))
                         .foregroundStyle(PocketZapColors.accent)
                 }
-                Text("Ask your money anything")
+                Text(i18n.t("ai.emptyTitle"))
                     .font(.title3.bold())
                     .foregroundStyle(PocketZapColors.text)
-                Text("The assistant reads local aggregates through tools and never saves a transaction without your confirmation.")
+                Text(i18n.t("ai.emptyBody"))
                     .font(.caption)
                     .foregroundStyle(PocketZapColors.muted)
                     .multilineTextAlignment(.center)
@@ -222,7 +223,7 @@ public struct AIAssistantView: View {
                     if item.text.isEmpty && item.isStreaming {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text("Thinking…")
+                            Text(i18n.t("ai.thinking"))
                                 .font(.caption)
                                 .foregroundStyle(PocketZapColors.muted)
                         }
@@ -362,7 +363,7 @@ public struct AIAssistantView: View {
                     }
                 }
 
-                TextField("Ask about budgets, spending, zaps or journal notes…", text: $draft, axis: .vertical)
+                TextField(i18n.t("ai.placeholder"), text: $draft, axis: .vertical)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .font(.callout)
@@ -522,10 +523,10 @@ public struct AIAssistantView: View {
 
     private var suggestions: [String] {
         [
-            "How are my budgets doing this month?",
-            "Where did my money go this month?",
-            "How many sats did I zap this month?",
-            "What did I write about last week?",
+            i18n.t("ai.suggestBudget"),
+            i18n.t("ai.suggestSpending"),
+            i18n.t("ai.suggestZaps"),
+            i18n.t("ai.suggestJournal"),
         ]
     }
 }

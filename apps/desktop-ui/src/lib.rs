@@ -9,6 +9,7 @@
 
 mod ai;
 mod dictation;
+mod i18n;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -197,6 +198,7 @@ struct PzAppearance {
     accent_hex: String,
     font: PzFont,
     compact: bool,
+    lang: i18n::PzLang,
 }
 
 impl Default for PzAppearance {
@@ -206,6 +208,7 @@ impl Default for PzAppearance {
             accent_hex: "#22D3EE".to_string(),
             font: PzFont::System,
             compact: false,
+            lang: i18n::PzLang::En,
         }
     }
 }
@@ -235,6 +238,7 @@ impl PzAppearance {
                 "compact" => {
                     appearance.compact = value == "1" || value.eq_ignore_ascii_case("true");
                 }
+                "lang" => appearance.lang = i18n::PzLang::from_key(value),
                 _ => {}
             }
         }
@@ -249,11 +253,12 @@ impl PzAppearance {
             let _ = std::fs::create_dir_all(parent);
         }
         let text = format!(
-            "mode={}\naccent={}\nfont={}\ncompact={}\n",
+            "mode={}\naccent={}\nfont={}\ncompact={}\nlang={}\n",
             self.mode.key(),
             self.accent_hex,
             self.font.key(),
-            if self.compact { 1 } else { 0 }
+            if self.compact { 1 } else { 0 },
+            self.lang.key()
         );
         let _ = std::fs::write(path, text);
     }
@@ -1070,15 +1075,15 @@ impl Tab {
         Tab::Settings,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self, lang: i18n::PzLang) -> String {
         match self {
-            Tab::Dashboard => "Dashboard",
-            Tab::Transactions => "Transactions",
-            Tab::Journal => "Journal",
-            Tab::Budgets => "Budgets",
-            Tab::Recurring => "Recurring",
-            Tab::Assistant => "Assistant",
-            Tab::Settings => "Settings",
+            Tab::Dashboard => i18n::t(lang, "nav.home"),
+            Tab::Transactions => i18n::t(lang, "nav.ledger"),
+            Tab::Journal => i18n::t(lang, "nav.journal"),
+            Tab::Budgets => i18n::t(lang, "nav.goals"),
+            Tab::Recurring => "Recurring".to_string(),
+            Tab::Assistant => i18n::t(lang, "nav.assistant"),
+            Tab::Settings => i18n::t(lang, "nav.profile"),
         }
     }
 }
@@ -2773,7 +2778,8 @@ impl DesktopApp {
                 ui.add_space(4.0);
                 for (index, tab) in Tab::ALL.iter().copied().enumerate() {
                     let selected = self.tab == tab;
-                    let response = pz_nav_item(ui, tab.label(), selected, index + 1);
+                    let label = tab.label(self.appearance.lang);
+                    let response = pz_nav_item(ui, &label, selected, index + 1);
                     if response.clicked() && !selected {
                         self.tab = tab;
                         self.refresh_all();
@@ -6285,7 +6291,8 @@ impl DesktopApp {
     // -- UI: Settings ------------------------------------------------------
 
     fn tab_settings(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Settings");
+        let lang = self.appearance.lang;
+        ui.heading(i18n::t(lang, "profile.title"));
         ui.separator();
 
         pz_card_frame().show(ui, |ui| {
@@ -6330,6 +6337,25 @@ impl DesktopApp {
                 "Theme & style",
                 Some("Same preferences as the web app"),
             );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(i18n::t(lang, "profile.language"))
+                        .size(11.0)
+                        .color(pz().muted),
+                );
+                for option in i18n::PzLang::ALL {
+                    let label = format!("{} {}", option.flag(), option.native_label());
+                    if ui
+                        .selectable_label(self.appearance.lang == option, label)
+                        .clicked()
+                        && self.appearance.lang != option
+                    {
+                        self.appearance.lang = option;
+                        appearance_changed = true;
+                    }
+                }
+            });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Theme").size(11.0).color(pz().muted));

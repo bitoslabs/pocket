@@ -157,26 +157,26 @@ public struct SettingsView: View {
                     settingsGroup("Preferences") {
                         settingsRow(
                             icon: "paintpalette.fill",
-                            title: "Appearance",
+                            title: i18n.t("profile.appearance"),
                             subtitle: "Theme: \(theme.mode.title) · \(theme.accentHex)"
                         ) {
-                            detail("Appearance") { preferencesCard }
+                            detail(i18n.t("profile.appearance")) { preferencesCard }
                         }
                         rowDivider
                         settingsRow(
                             icon: "globe",
-                            title: i18n.t("settings.language"),
+                            title: i18n.t("profile.language"),
                             subtitle: "\(i18n.language.flag) \(i18n.language.nativeLabel)"
                         ) {
-                            detail(i18n.t("settings.language")) { languageQuickSwitcherCard }
+                            LanguagePickerDetailView()
                         }
                         rowDivider
                         settingsRow(
                             icon: "person.crop.circle.fill",
-                            title: "Identity & security",
-                            subtitle: model.authenticated ? "Signed in with Nostr" : "Guest workspace"
+                            title: "\(i18n.t("profile.account")) & \(i18n.t("profile.security"))",
+                            subtitle: model.authenticated ? i18n.t("profile.signedInNostr") : "Guest workspace"
                         ) {
-                            detail("Identity & security") {
+                            detail("\(i18n.t("profile.account")) & \(i18n.t("profile.security"))") {
                                 accountCard
                                 securityCard
                             }
@@ -212,84 +212,84 @@ public struct SettingsView: View {
                             .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
                     )
 
-                    settingsGroup("AI assistant") {
+                    settingsGroup(i18n.t("nav.assistant")) {
                         settingsRow(
                             icon: "sparkles",
                             title: "Credits & privacy",
                             subtitle: aiBalance.map { "\($0) credits" }
                                 ?? (vault.hasStoredAISession ? "Tap to load balance" : "Open the Assistant tab to connect")
                         ) {
-                            detail("AI assistant") { aiCard }
+                            detail(i18n.t("nav.assistant")) { aiCard }
                         }
                     }
 
                     settingsGroup("Network") {
                         settingsRow(
                             icon: "wifi",
-                            title: "Relays",
+                            title: i18n.t("profile.relays"),
                             subtitle: "\(model.relays.count) relay\(model.relays.count == 1 ? "" : "s")"
                         ) {
-                            detail("Relays") { relaysCard }
+                            detail(i18n.t("profile.relays")) { relaysCard }
                         }
                         rowDivider
                         settingsRow(
                             icon: "dollarsign.circle.fill",
-                            title: "BTC price",
+                            title: i18n.t("profile.moneyRate"),
                             subtitle: "Cached quotes in \(priceCurrency)"
                         ) {
-                            detail("BTC price") { priceCard }
+                            detail(i18n.t("profile.moneyRate")) { priceCard }
                         }
                         rowDivider
                         settingsRow(
                             icon: "arrow.triangle.2.circlepath",
-                            title: "Sync",
+                            title: i18n.t("profile.sync"),
                             subtitle: model.syncStatus?.status?.capitalized ?? "Not synced"
                         ) {
-                            detail("Sync") { syncCard }
+                            detail(i18n.t("profile.sync")) { syncCard }
                         }
                     }
 
-                    settingsGroup("Data") {
+                    settingsGroup(i18n.t("profile.data")) {
                         settingsRow(
                             icon: "tag.fill",
-                            title: "Categories",
+                            title: i18n.t("profile.categories"),
                             subtitle: "\(model.categories.count) labels"
                         ) {
-                            detail("Categories") { categoriesCard }
+                            detail(i18n.t("profile.categories")) { categoriesCard }
                         }
                         rowDivider
                         settingsRow(
                             icon: "banknote.fill",
-                            title: "Accounts",
+                            title: i18n.t("profile.accounts"),
                             subtitle: "\(model.accounts.count) account\(model.accounts.count == 1 ? "" : "s")"
                         ) {
-                            detail("Accounts") { accountsCard }
+                            detail(i18n.t("profile.accounts")) { accountsCard }
                         }
                         rowDivider
                         settingsRow(
                             icon: "chart.line.uptrend.xyaxis",
-                            title: "Assets",
+                            title: i18n.t("profile.assets"),
                             subtitle: "\(model.assets.count) asset\(model.assets.count == 1 ? "" : "s")"
                         ) {
-                            detail("Assets") { assetsCard }
+                            detail(i18n.t("profile.assets")) { assetsCard }
                         }
                         rowDivider
                         settingsRow(
                             icon: "externaldrive.badge.icloud",
-                            title: "Encrypted backup",
+                            title: i18n.t("profile.export"),
                             subtitle: "NIP-04 export and restore"
                         ) {
-                            detail("Encrypted backup") { backupCard }
+                            detail(i18n.t("profile.export")) { backupCard }
                         }
                     }
 
-                    settingsGroup("About") {
+                    settingsGroup(i18n.t("nav.about")) {
                         settingsRow(
                             icon: "info.circle.fill",
-                            title: "About PocketZap",
+                            title: i18n.t("profile.aboutApp"),
                             subtitle: "v\(appVersion) · bitOS · Source & Donate"
                         ) {
-                            detail("About") {
+                            detail(i18n.t("nav.about")) {
                                 SettingsAboutView(appVersion: appVersion)
                             }
                         }
@@ -300,7 +300,7 @@ public struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             }
         .background(PocketZapColors.bg)
-        .navigationTitle(i18n.t("settings.title"))
+        .navigationTitle(i18n.t("profile.title"))
         .task {
             await model.bootstrap()
             await loadProfileIfNeeded()
@@ -1251,58 +1251,6 @@ public struct SettingsView: View {
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
-    }
-
-    private var languageQuickSwitcherCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label(i18n.t("settings.language"), systemImage: "globe")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.text2)
-                Spacer()
-                Text(i18n.language.nativeLabel)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.accent)
-            }
-            HStack(spacing: 6) {
-                ForEach(PocketZapLanguage.allCases) { lang in
-                    let selected = i18n.language == lang
-                    Button {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            i18n.language = lang
-                        }
-                        #if os(iOS)
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        #endif
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(lang.flag)
-                                .font(.caption)
-                            Text(lang.nativeLabel)
-                                .font(.caption.weight(selected ? .bold : .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(selected ? .white : PocketZapColors.text2)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(
-                            selected ? PocketZapColors.accent : PocketZapColors.surface2,
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(PocketZapColors.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-        )
     }
 
     // MARK: - Sync

@@ -118,6 +118,7 @@ import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzConfirmDialog
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
@@ -235,7 +236,7 @@ internal fun JournalFullScreenEditor(
                 IconButton(onClick = { save() }, enabled = canSave) {
                     Icon(
                         imageVector = Icons.Filled.Check,
-                        contentDescription = "Save entry",
+                        contentDescription = pzString("composer.saveEntry"),
                         tint = if (canSave) PzColors.accent else PzColors.muted,
                     )
                 }

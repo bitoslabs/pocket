@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import space.bitos.pocketzap.core.ai.AiTransactionDraft
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
+import space.bitos.pocketzap.core.ui.LocalPzLocalization
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -97,12 +98,13 @@ import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
 import space.bitos.pocketzap.core.ui.formatAmount
+import space.bitos.pocketzap.core.ui.pzString
 
-private val suggestions = listOf(
-    "How are my budgets doing this month?",
-    "Where did my money go this month?",
-    "How many sats did I zap this month?",
-    "What did I write about last week?",
+private val suggestionKeys = listOf(
+    "ai.suggestBudget",
+    "ai.suggestSpending",
+    "ai.suggestZaps",
+    "ai.suggestJournal",
 )
 
 @Composable
@@ -147,11 +149,13 @@ fun AssistantScreen(
             }
         }
     }
+    val localization = LocalPzLocalization.current
+    val listeningPrompt = pzString("ai.listening")
     val startSpeech: () -> Unit = {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak your question")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, localization.language.bcp47)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, listeningPrompt)
         }
         runCatching { speechLauncher.launch(intent) }
             .onFailure {
@@ -208,15 +212,15 @@ fun AssistantScreen(
             )
             Column(Modifier.weight(1f)) {
                 Text(
-                    "PocketZap AI",
+                    pzString("ai.chatTitle"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = PzColors.text,
                     maxLines = 1,
                 )
                 Text(
-                    state.balance?.let { "${viewModel.formatCredits(it)} credits · private" }
-                        ?: "Local data in, private answers out",
+                    state.balance?.let { "${viewModel.formatCredits(it)} credits · ${pzString("ai.private")}" }
+                        ?: pzString("ai.chatSub"),
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.muted,
                     maxLines = 1,
@@ -337,7 +341,7 @@ fun AssistantScreen(
                             Box {
                                 if (draft.isEmpty()) {
                                     Text(
-                                        "Ask about spending, budgets, zaps or notes…",
+                                        pzString("ai.placeholder"),
                                         color = PzColors.muted,
                                         fontSize = 15.sp,
                                     )
@@ -480,9 +484,9 @@ private fun decodeDataUrl(dataUrl: String): Bitmap? {
 @Composable
 private fun ConnectCard(modifier: Modifier = Modifier) {
     PzCard(modifier = modifier) {
-        Text("Connect to use the assistant", fontWeight = FontWeight.Bold, color = PzColors.text)
+        Text(pzString("ai.connectTitle"), fontWeight = FontWeight.Bold, color = PzColors.text)
         Text(
-            "Sign in with Nostr first. The assistant authenticates with your key and only receives local aggregates.",
+            pzString("ai.connectBody"),
             fontSize = 12.sp,
             color = PzColors.muted,
         )
@@ -509,19 +513,20 @@ private fun EmptyState(prompt: (String) -> Unit, modifier: Modifier = Modifier) 
             Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = PzColors.accent)
         }
         Spacer(Modifier.height(12.dp))
-        Text("Ask your money anything", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = PzColors.text)
+        Text(pzString("ai.emptyTitle"), fontWeight = FontWeight.Bold, fontSize = 20.sp, color = PzColors.text)
         Spacer(Modifier.height(6.dp))
         Text(
-            "The assistant reads local aggregates through tools and never saves a transaction without your confirmation.",
+            pzString("ai.emptyBody"),
             fontSize = 12.sp,
             color = PzColors.muted,
         )
         Spacer(Modifier.height(18.dp))
+        val localizedSuggestions = suggestionKeys.map { pzString(it) }
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            suggestions.chunked(2).forEach { pair ->
+            localizedSuggestions.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

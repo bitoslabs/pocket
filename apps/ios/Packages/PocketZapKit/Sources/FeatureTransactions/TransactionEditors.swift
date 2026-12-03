@@ -14,6 +14,7 @@ struct TransactionEditorView: View {
     let existing: TransactionDTO?
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     @State private var type: TxType = .expense
     @State private var amountText = ""
@@ -66,7 +67,7 @@ struct TransactionEditorView: View {
 
     var body: some View {
         PocketZapEditorSheet(
-            title: existing == nil ? "New Transaction" : "Edit Transaction",
+            title: existing == nil ? i18n.t("tx.logTitle") : i18n.t("tx.editTitle"),
             isSaveDisabled: !isValid || isSaving,
             onCancel: { dismiss() },
             onSave: { save() }
@@ -594,6 +595,7 @@ struct TransactionEditorView: View {
 struct AccountEditorView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     @State private var name = ""
     @State private var currency = "SATS"
@@ -650,6 +652,7 @@ struct AccountEditorView: View {
 struct AssetEditorView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     @State private var name = ""
     @State private var subtype: AssetSubtype = .bitcoin

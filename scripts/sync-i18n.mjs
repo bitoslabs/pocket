@@ -7,7 +7,7 @@
  *   node scripts/sync-i18n.mjs --check  # Strict parity & drift check (exits 1 on error)
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const checkOnly = process.argv.includes('--check');
@@ -144,6 +144,40 @@ for (const target of targets) {
       console.error(`[i18n] Drift detected in ${target.path}. Run \`node scripts/sync-i18n.mjs\`.`);
     } else {
       writeFileSync(target.path, target.content, 'utf8');
+    }
+  }
+}
+
+// Validate every native i18n key lookup resolves in en.json
+function walkNative(dir, exts, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'build' || entry.name === '.build' || entry.name === '.gradle' || entry.name === 'target') {
+      continue;
+    }
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkNative(full, exts, out);
+    } else if (exts.some((ext) => full.endsWith(ext))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const nativeFiles = [
+  ...walkNative(join(root, 'apps', 'android'), ['.kt']),
+  ...walkNative(join(root, 'apps', 'ios', 'Packages', 'PocketZapKit', 'Sources'), ['.swift']),
+  ...walkNative(join(root, 'apps', 'desktop-ui', 'src'), ['.rs']),
+];
+const keyLookupRe = /(?:pzString|i18n\.t|loc\.t)\(\s*(?:[a-zA-Z0-9_.]+\s*,\s*)?"([a-zA-Z0-9_]+\.[a-zA-Z0-9_.]+)"/g;
+for (const file of nativeFiles) {
+  const src = readFileSync(file, 'utf8');
+  let match;
+  while ((match = keyLookupRe.exec(src)) !== null) {
+    if (!base.has(match[1])) {
+      errors++;
+      console.error(`[i18n] Missing key "${match[1]}" referenced in ${file.replace(root + '/', '')}`);
     }
   }
 }

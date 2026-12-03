@@ -19,6 +19,7 @@ public struct LoginView: View {
     private let onComplete: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     @State private var secret = ""
     @State private var generatedNsec: String?
@@ -55,10 +56,10 @@ public struct LoginView: View {
                         wingColor: PocketZapColors.surface2
                     )
                     .frame(width: 62, height: 44)
-                    Text("Welcome to PocketZap")
+                    Text(i18n.t("login.title"))
                         .font(.largeTitle.bold())
                         .foregroundStyle(PocketZapColors.text)
-                    Text("A private, self-custodial ledger. Import your Nostr key, create a new identity, or use the local guest workspace.")
+                    Text(i18n.t("common.tagline"))
                         .font(.subheadline)
                         .foregroundStyle(PocketZapColors.text2)
                 }
@@ -108,13 +109,13 @@ public struct LoginView: View {
                         }
 
                         HStack(spacing: PocketZapSpacing.sm) {
-                            Button("Import") {
+                            Button(i18n.t("login.login")) {
                                 importSecret()
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
 
-                            Button("Generate new account") {
+                            Button(i18n.t("login.generate")) {
                                 if vault.hasStoredNsec {
                                     confirmGenerate = true
                                 } else {
@@ -150,7 +151,7 @@ public struct LoginView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "link")
                                 .foregroundStyle(PocketZapColors.accent)
-                            Text("Remote signer")
+                            Text(i18n.t("login.remote"))
                                 .font(.headline)
                                 .foregroundStyle(PocketZapColors.text)
                         }

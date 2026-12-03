@@ -5,6 +5,7 @@ import RustBridge
 
 public struct DashboardView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @AppStorage("pocketzap.showFiat") private var showFiat = true
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     @AppStorage("pocketzap.profileName") private var profileName = ""
@@ -247,7 +248,7 @@ public struct DashboardView: View {
         return PocketZapHeroCard {
             VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
                 HStack {
-                    Label("Cash balance", systemImage: "banknote.fill")
+                    Label(i18n.t("dashboard.cashBalance"), systemImage: "banknote.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.82))
                     Spacer()
@@ -259,7 +260,7 @@ public struct DashboardView: View {
                         HStack(spacing: 4) {
                             Image(systemName: hideBalances ? "eye.slash.fill" : "eye.fill")
                                 .font(.system(size: 11, weight: .semibold))
-                            Text(hideBalances ? "Hidden" : "Private")
+                            Text(hideBalances ? i18n.t("privacy.hidden") : i18n.t("privacy.private"))
                                 .font(.caption2.weight(.semibold))
                         }
                         .foregroundStyle(.white.opacity(0.85))
@@ -268,7 +269,7 @@ public struct DashboardView: View {
                         .background(.white.opacity(0.16), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(hideBalances ? "Show balances" : "Hide balances")
+                    .accessibilityLabel(hideBalances ? i18n.t("privacy.showBalances") : i18n.t("privacy.hideBalances"))
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: PocketZapSpacing.sm) {
@@ -432,9 +433,9 @@ public struct DashboardView: View {
         let hour = Calendar.current.component(.hour, from: Date())
         let base: String
         switch hour {
-        case 5..<12: base = "Good morning"
-        case 12..<18: base = "Good afternoon"
-        default: base = "Good evening"
+        case 5..<12: base = i18n.t("dashboard.greetingMorning")
+        case 12..<18: base = i18n.t("dashboard.greetingAfternoon")
+        default: base = i18n.t("dashboard.greetingEvening")
         }
         let firstName = profileName.split(separator: " ").first.map(String.init)
         guard model.authenticated, let firstName, !firstName.isEmpty else { return base }

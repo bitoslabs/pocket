@@ -69,6 +69,7 @@ internal struct LedgerOnboardingView: View {
     let onFinish: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @AppStorage("pocketzap.priceCurrency") private var priceCurrency = "USD"
 
     @State private var step = 0
@@ -150,7 +151,7 @@ internal struct LedgerOnboardingView: View {
             }
 
             if step < 2 {
-                Button("Skip") {
+                Button(i18n.t("onboarding.skip")) {
                     LedgerOnboardingPrefs.markCompleted(for: owner)
                     onFinish()
                 }
@@ -176,10 +177,10 @@ internal struct LedgerOnboardingView: View {
                         wingColor: PocketZapColors.surface2
                     )
                     .frame(width: 56, height: 42)
-                    Text("Set up your ledger")
+                    Text(i18n.t("onboarding.title"))
                         .font(.title2.weight(.bold))
                         .foregroundStyle(PocketZapColors.text)
-                    Text("Pick the currencies you spend and stack. PocketZap will auto-create your Sats and fiat accounts.")
+                    Text(i18n.t("onboarding.subtitle"))
                         .font(.subheadline)
                         .foregroundStyle(PocketZapColors.text2)
                 }
@@ -388,10 +389,10 @@ internal struct LedgerOnboardingView: View {
                             PocketZapColors.income.opacity(0.14),
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
-                    Text("Your ledger is ready!")
+                    Text(i18n.t("onboarding.readyTitle"))
                         .font(.title2.weight(.bold))
                         .foregroundStyle(PocketZapColors.text)
-                    Text("Your accounts are saved locally and ready for instant tracking.")
+                    Text(i18n.t("onboarding.readySub"))
                         .font(.subheadline)
                         .foregroundStyle(PocketZapColors.text2)
                 }

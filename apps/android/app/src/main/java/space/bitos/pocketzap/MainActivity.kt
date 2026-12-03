@@ -23,6 +23,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import space.bitos.pocketzap.core.ui.PocketZapTheme
+import space.bitos.pocketzap.core.ui.ProvidePzLocalization
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzSplashScreen
 import space.bitos.pocketzap.core.ui.PzThemeMode
@@ -53,6 +54,7 @@ class MainActivity : FragmentActivity() {
                     isAppearanceLightNavigationBars = !useDarkBars
                 }
             }
+            ProvidePzLocalization {
             PocketZapTheme(controller = themeController) {
                 Surface(modifier = Modifier.fillMaxSize(), color = PzColors.bg) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -65,6 +67,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }

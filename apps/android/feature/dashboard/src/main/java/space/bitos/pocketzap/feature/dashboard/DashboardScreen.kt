@@ -121,6 +121,7 @@ import space.bitos.pocketzap.core.ui.PzProgressBar
 import space.bitos.pocketzap.core.ui.PzQuickAction
 import space.bitos.pocketzap.core.ui.PzSectionTitle
 import space.bitos.pocketzap.core.ui.PzStatTile
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.budgetHealthColor
 import space.bitos.pocketzap.core.ui.budgetHealthLabel
 import space.bitos.pocketzap.core.ui.formatAmount
@@ -628,7 +629,7 @@ private fun BalanceHero(
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "Cash balance",
+                    text = pzString("dashboard.cashBalance"),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White.copy(alpha = 0.82f),
                 )
@@ -644,12 +645,12 @@ private fun BalanceHero(
             ) {
                 Icon(
                     imageVector = if (hideBalances) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (hideBalances) "Show balances" else "Hide balances",
+                    contentDescription = if (hideBalances) pzString("privacy.showBalances") else pzString("privacy.hideBalances"),
                     tint = Color.White.copy(alpha = 0.86f),
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
-                    text = if (hideBalances) "Hidden" else "Private",
+                    text = if (hideBalances) pzString("privacy.hidden") else pzString("privacy.private"),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.86f),

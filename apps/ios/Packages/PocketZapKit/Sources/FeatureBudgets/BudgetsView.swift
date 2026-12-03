@@ -7,6 +7,7 @@ import UIKit
 #endif
 
 public struct BudgetsView: View {
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
@@ -234,11 +235,11 @@ public struct BudgetsView: View {
                     Image(systemName: "calendar.badge.clock")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(tint)
-                    Text(hideBalances ? "Safe to spend: ••••/day" : "Safe to spend: \(PocketZapFormat.amount(dailySafe, currency: model.primaryCurrency))/day")
+                    Text(i18n.t("privacy.safeToSpend", ["amount": hideBalances ? "••••" : PocketZapFormat.amount(dailySafe, currency: model.primaryCurrency)]))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(PocketZapColors.text)
                     Spacer()
-                    Text("\(daysLeft)d left")
+                    Text(i18n.t("privacy.daysLeft", ["n": "\(daysLeft)"]))
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(PocketZapColors.muted)
                 }

@@ -118,6 +118,7 @@ import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPageHeader
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
@@ -232,7 +233,7 @@ fun TransactionsScreen(
             item {
                 PzPageHeader(
                     icon = Icons.Filled.AccountBalanceWallet,
-                    title = "Ledger",
+                    title = pzString("nav.ledger"),
                     subtitle = "${visible.size} transaction${if (visible.size == 1) "" else "s"}",
                     actions = {
                         PzHeaderIconButton(

@@ -74,6 +74,7 @@ import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPageHeader
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
@@ -159,7 +160,7 @@ fun BudgetsScreen(
             item {
                 PzPageHeader(
                     icon = Icons.Filled.Savings,
-                    title = "Goals",
+                    title = pzString("nav.goals"),
                     subtitle = if (tab == 0) "Category spending limits" else "Scheduled recurring rules",
                     actions = {
                         PzHeaderIconButton(
@@ -514,13 +515,13 @@ private fun BudgetOverview(progress: List<BudgetProgress>) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = if (hideBalances) "Safe to spend: ••••/day" else "Safe to spend: ${formatAmount(dailySafe)}/day",
+                text = pzString("privacy.safeToSpend", "amount" to if (hideBalances) "••••" else formatAmount(dailySafe)),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = PzColors.text,
             )
             Text(
-                text = "${daysLeft}d left",
+                text = pzString("privacy.daysLeft", "n" to daysLeft),
                 style = MaterialTheme.typography.labelSmall,
                 color = PzColors.muted,
             )

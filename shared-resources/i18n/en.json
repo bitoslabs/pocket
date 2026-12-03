@@ -29,6 +29,9 @@
     "sats": "sats"
   },
   "nav": {
+    "home": "Home",
+    "ledger": "Ledger",
+    "goals": "Goals",
     "today": "Today",
     "journal": "Journal",
     "money": "Money",

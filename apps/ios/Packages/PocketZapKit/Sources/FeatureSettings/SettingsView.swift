@@ -83,6 +83,7 @@ private struct AssetEditorDraft: Identifiable {
 
 public struct SettingsView: View {
     @EnvironmentObject private var theme: PocketZapThemeStore
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @Environment(\.pocketZapCompact) private var compact
 
     private let model: AppModel
@@ -160,6 +161,14 @@ public struct SettingsView: View {
                             subtitle: "Theme: \(theme.mode.title) · \(theme.accentHex)"
                         ) {
                             detail("Appearance") { preferencesCard }
+                        }
+                        rowDivider
+                        settingsRow(
+                            icon: "globe",
+                            title: i18n.t("settings.language"),
+                            subtitle: "\(i18n.language.flag) \(i18n.language.nativeLabel)"
+                        ) {
+                            detail(i18n.t("settings.language")) { languageQuickSwitcherCard }
                         }
                         rowDivider
                         settingsRow(
@@ -291,7 +300,7 @@ public struct SettingsView: View {
                 .frame(maxWidth: .infinity)
             }
         .background(PocketZapColors.bg)
-        .navigationTitle("Settings")
+        .navigationTitle(i18n.t("settings.title"))
         .task {
             await model.bootstrap()
             await loadProfileIfNeeded()
@@ -1242,6 +1251,58 @@ public struct SettingsView: View {
 
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+    }
+
+    private var languageQuickSwitcherCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(i18n.t("settings.language"), systemImage: "globe")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.text2)
+                Spacer()
+                Text(i18n.language.nativeLabel)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.accent)
+            }
+            HStack(spacing: 6) {
+                ForEach(PocketZapLanguage.allCases) { lang in
+                    let selected = i18n.language == lang
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            i18n.language = lang
+                        }
+                        #if os(iOS)
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        #endif
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(lang.flag)
+                                .font(.caption)
+                            Text(lang.nativeLabel)
+                                .font(.caption.weight(selected ? .bold : .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(selected ? .white : PocketZapColors.text2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(
+                            selected ? PocketZapColors.accent : PocketZapColors.surface2,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(PocketZapColors.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
     }
 
     // MARK: - Sync

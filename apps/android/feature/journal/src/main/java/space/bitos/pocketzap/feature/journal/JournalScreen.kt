@@ -123,6 +123,7 @@ import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.journalMoodEmoji
 import space.bitos.pocketzap.core.ui.journalMoodLabel
+import space.bitos.pocketzap.core.ui.pzString
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -482,13 +483,13 @@ fun JournalScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Write today's note",
+                                    text = pzString("privacy.writeTodayTitle"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = PzColors.text,
                                 )
                                 Text(
-                                    text = "No entry logged today yet · encrypted with your Nostr key",
+                                    text = pzString("privacy.writeTodaySub"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = PzColors.muted,
                                     maxLines = 1,

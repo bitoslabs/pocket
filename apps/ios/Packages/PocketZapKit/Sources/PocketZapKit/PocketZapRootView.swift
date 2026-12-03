@@ -29,6 +29,7 @@ public struct PocketZapRootView: View {
     @State private var tabDirection: CGFloat = 1
     @State private var pendingIntent: PocketZapIntent?
     @StateObject private var theme = PocketZapThemeStore()
+    @StateObject private var i18n = PocketZapLocalizationStore()
     @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
     @AppStorage("pocketzap.profileName") private var profileName = ""
     @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
@@ -84,6 +85,8 @@ public struct PocketZapRootView: View {
         .tint(theme.accent)
         .fontDesign(theme.fontDesign)
         .environmentObject(theme)
+        .environmentObject(i18n)
+        .environment(\.locale, i18n.language.locale)
         .environment(\.pocketZapCompact, theme.compact)
         .dynamicTypeSize(theme.textSize.dynamicTypeSize)
         .sheet(
@@ -104,6 +107,7 @@ public struct PocketZapRootView: View {
             ) {
                 showOnboarding = false
             }
+            .environmentObject(i18n)
             .tint(theme.accent)
         }
         #if os(iOS)
@@ -124,10 +128,11 @@ public struct PocketZapRootView: View {
                 )
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showSettings = false }
+                        Button(i18n.t("common.done")) { showSettings = false }
                     }
                 }
             }
+            .environmentObject(i18n)
             .tint(theme.accent)
         }
         .sheet(isPresented: $showAssistant) {
@@ -135,10 +140,11 @@ public struct PocketZapRootView: View {
                 AIAssistantView(model: model, vault: vault)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showAssistant = false }
+                            Button(i18n.t("common.done")) { showAssistant = false }
                         }
                     }
             }
+            .environmentObject(i18n)
             .tint(theme.accent)
         }
         #endif

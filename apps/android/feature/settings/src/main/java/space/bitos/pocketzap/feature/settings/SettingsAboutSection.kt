@@ -50,6 +50,7 @@ import space.bitos.pocketzap.core.ui.PzBrandMark
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzDivider
+import space.bitos.pocketzap.core.ui.pzString
 
 internal object PocketZapAboutInfo {
     const val HOMEPAGE_URL = "https://bitos.space"
@@ -107,7 +108,7 @@ internal fun AboutSection(
                         color = PzColors.text,
                     )
                     Text(
-                        text = "Sovereign ledger · private journal & Sats by bitOS.",
+                        text = pzString("about.tagline"),
                         style = MaterialTheme.typography.bodySmall,
                         color = PzColors.text2,
                     )

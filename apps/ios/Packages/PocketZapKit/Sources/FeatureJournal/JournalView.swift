@@ -8,6 +8,7 @@ import UIKit
 
 public struct JournalView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
 
@@ -458,10 +459,10 @@ public struct JournalView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(PocketZapColors.accent)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Write today's note")
+                    Text(i18n.t("privacy.writeTodayTitle"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(PocketZapColors.text)
-                    Text("No entry logged today yet · encrypted with your Nostr key")
+                    Text(i18n.t("privacy.writeTodaySub"))
                         .font(.caption2)
                         .foregroundStyle(PocketZapColors.muted)
                         .lineLimit(1)

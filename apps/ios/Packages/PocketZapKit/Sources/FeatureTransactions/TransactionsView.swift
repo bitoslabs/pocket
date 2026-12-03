@@ -9,6 +9,7 @@ import UIKit
 
 public struct TransactionsView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
     private let onManageAccounts: () -> Void
@@ -109,7 +110,7 @@ public struct TransactionsView: View {
         }()
         return PocketZapPageHeader(
             systemImage: "list.bullet.rectangle",
-            title: "Ledger",
+            title: i18n.t("nav.ledger"),
             subtitle: subtitle
         ) {
             PocketZapHeaderIconButton(

@@ -72,6 +72,7 @@ import space.bitos.pocketzap.core.ui.PzField
 import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
 import space.bitos.pocketzap.core.ui.PzSecondaryButton
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.feature.settings.SettingsPreferences
 
 internal object OnboardingPrefs {
@@ -251,7 +252,7 @@ internal fun LedgerOnboardingOverlay(
                     enabled = !saving,
                 ) {
                     Text(
-                        text = "Skip",
+                        text = pzString("onboarding.skip"),
                         color = PzColors.muted,
                         style = MaterialTheme.typography.labelLarge,
                     )
@@ -415,13 +416,13 @@ private fun StepPickCurrencies(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Set up your ledger",
+                    text = pzString("onboarding.title"),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = PzColors.text,
                 )
                 Text(
-                    text = "Pick the currencies you spend and stack. PocketZap will auto-create your Sats and fiat accounts.",
+                    text = pzString("onboarding.subtitle"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = PzColors.text2,
                 )

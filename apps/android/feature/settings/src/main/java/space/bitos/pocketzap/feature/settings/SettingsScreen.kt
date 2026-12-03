@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -137,6 +138,9 @@ import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.security.BiometricGate
 import space.bitos.pocketzap.core.ui.LocalPocketZapPalette
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
+import space.bitos.pocketzap.core.ui.LocalPzLocalization
+import space.bitos.pocketzap.core.ui.PzLanguage
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.PzAccentPreset
 import space.bitos.pocketzap.core.ui.PzAccents
 import space.bitos.pocketzap.core.ui.PzAssistantButton
@@ -202,6 +206,10 @@ private enum class SettingsPage(
     Appearance(
         "appearance", "Appearance", "Theme, accent, font and density",
         Icons.Filled.Palette, 0xFFAF52DEL, 0xFFBF5AF2L,
+    ),
+    Language(
+        "language", "Language", "Lao, Thai or English",
+        Icons.Filled.Language, 0xFF007AFFL, 0xFF0A84FFL,
     ),
     Identity(
         "identity", "Identity & security", "Account, keys and sign-in",
@@ -366,6 +374,7 @@ fun SettingsScreen(
             state = state,
             onBack = { pageKey = null },
             appearance = { AppearanceSection() },
+            language = { LanguageSection() },
             identity = {
                 IdentitySection(
                     state = state,
@@ -795,6 +804,7 @@ private fun SettingsHome(
         }
 
         item {
+            val localization = LocalPzLocalization.current
             SettingsGroup("Preferences") {
                 SettingsRow(
                     icon = SettingsPage.Appearance.icon,
@@ -803,6 +813,14 @@ private fun SettingsHome(
                     subtitle = themeState?.let { "Theme: ${it.mode.label} · ${it.accentHex}" }
                         ?: "Theme, accent, font and density",
                     onClick = { onOpen(SettingsPage.Appearance) },
+                )
+                SettingsDivider()
+                SettingsRow(
+                    icon = SettingsPage.Language.icon,
+                    iconTint = SettingsPage.Language.iconTint(),
+                    title = pzString("settings.language"),
+                    subtitle = "${localization.language.flag} ${localization.language.nativeLabel}",
+                    onClick = { onOpen(SettingsPage.Language) },
                 )
                 SettingsDivider()
                 SettingsRow(
@@ -947,6 +965,7 @@ private fun SettingsDetail(
     state: SettingsUiState,
     onBack: () -> Unit,
     appearance: @Composable () -> Unit,
+    language: @Composable () -> Unit,
     identity: @Composable () -> Unit,
     relays: @Composable () -> Unit,
     price: @Composable () -> Unit,
@@ -1000,6 +1019,7 @@ private fun SettingsDetail(
             item {
                 when (page) {
                     SettingsPage.Appearance -> appearance()
+                    SettingsPage.Language -> language()
                     SettingsPage.Identity -> identity()
                     SettingsPage.Relays -> relays()
                     SettingsPage.Price -> price()
@@ -1112,6 +1132,70 @@ private fun SettingsRow(
             tint = PzColors.muted,
             modifier = Modifier.size(18.dp),
         )
+    }
+}
+
+@Composable
+private fun LanguageSection() {
+    val localization = LocalPzLocalization.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    PzCard {
+        PzSectionTitle(
+            title = pzString("settings.language"),
+            eyebrow = "i18n",
+            subtitle = "${localization.language.flag} ${localization.language.nativeLabel}",
+        )
+        PzLanguage.entries.forEachIndexed { index, lang ->
+            val selected = localization.language == lang
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) PzColors.accent.copy(alpha = 0.12f) else PzColors.surface2)
+                    .border(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) PzColors.accent else PzColors.borderSoft,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    .clickable {
+                        if (!selected) {
+                            haptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+                            )
+                            localization.setLanguage(lang)
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(text = lang.flag, style = MaterialTheme.typography.titleMedium)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = lang.nativeLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    Text(
+                        text = lang.bcp47,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
+                }
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = PzColors.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            if (index < PzLanguage.entries.lastIndex) {
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 }
 

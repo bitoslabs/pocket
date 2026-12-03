@@ -61,6 +61,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.feature.assistant.AssistantScreen
 import space.bitos.pocketzap.feature.budgets.BudgetsScreen
 import space.bitos.pocketzap.feature.dashboard.DashboardScreen
@@ -75,10 +76,10 @@ private data class Destination(
 )
 
 private val destinations = listOf(
-    Destination("dashboard", "Home", Icons.Filled.Dashboard),
-    Destination("ledger", "Ledger", Icons.Filled.AccountBalanceWallet),
-    Destination("budgets", "Goals", Icons.Filled.Savings),
-    Destination("journal", "Journal", Icons.AutoMirrored.Filled.MenuBook),
+    Destination("dashboard", "nav.home", Icons.Filled.Dashboard),
+    Destination("ledger", "nav.ledger", Icons.Filled.AccountBalanceWallet),
+    Destination("budgets", "nav.goals", Icons.Filled.Savings),
+    Destination("journal", "nav.journal", Icons.AutoMirrored.Filled.MenuBook),
 )
 
 @Composable
@@ -406,7 +407,7 @@ private fun BottomBarAddItem(
             )
         }
         Text(
-            text = "Add",
+            text = pzString("common.add"),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = PzColors.accent,
@@ -476,6 +477,7 @@ private fun BottomBarItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        val localizedLabel = pzString(destination.label)
         Box(
             modifier = Modifier
                 .size(width = 44.dp, height = 30.dp)
@@ -485,16 +487,17 @@ private fun BottomBarItem(
         ) {
             Icon(
                 imageVector = destination.icon,
-                contentDescription = destination.label,
+                contentDescription = localizedLabel,
                 tint = tint,
                 modifier = Modifier.size(20.dp),
             )
         }
         Text(
-            text = destination.label,
+            text = localizedLabel,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = tint,
+            maxLines = 1,
         )
     }
 }

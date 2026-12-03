@@ -28,6 +28,7 @@ internal struct SettingsAboutView: View {
     let appVersion: String
 
     @Environment(\.openURL) private var openURL
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @State private var copiedBanner: String?
 
     var body: some View {
@@ -86,7 +87,7 @@ internal struct SettingsAboutView: View {
                     Text("PocketZap")
                         .font(.title3.weight(.bold))
                         .foregroundStyle(PocketZapColors.text)
-                    Text("Sovereign ledger · private journal & Sats by bitOS.")
+                    Text(i18n.t("about.tagline"))
                         .font(.caption)
                         .foregroundStyle(PocketZapColors.text2)
                 }

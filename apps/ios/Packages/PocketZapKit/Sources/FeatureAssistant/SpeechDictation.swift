@@ -2,6 +2,7 @@ import Foundation
 import Speech
 import AVFoundation
 import Combine
+import DesignSystem
 
 @MainActor
 final class SpeechDictation: ObservableObject {
@@ -9,11 +10,17 @@ final class SpeechDictation: ObservableObject {
     @Published private(set) var transcript = ""
     @Published private(set) var errorMessage: String?
 
-    private let recognizer = SFSpeechRecognizer(locale: Locale.current)
     private let audioEngine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var onTranscript: ((String) -> Void)?
+
+    private func activeRecognizer() -> SFSpeechRecognizer? {
+        let saved = UserDefaults.standard.string(forKey: "app_lang")
+        let lang = PocketZapLanguage.fromCode(saved) ?? PocketZapLanguage.deviceDefault
+        return SFSpeechRecognizer(locale: Locale(identifier: lang.bcp47))
+            ?? SFSpeechRecognizer(locale: Locale.current)
+    }
 
     func start(onTranscript: @escaping (String) -> Void) {
         guard !isListening else { return }
@@ -53,7 +60,7 @@ final class SpeechDictation: ObservableObject {
     }
 
     private func begin() {
-        guard let recognizer, recognizer.isAvailable else {
+        guard let recognizer = activeRecognizer(), recognizer.isAvailable else {
             errorMessage = "Speech recognition is not available right now."
             return
         }

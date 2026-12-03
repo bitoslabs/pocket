@@ -75,6 +75,7 @@ internal struct PocketZapBottomBar: View {
 
     @Namespace private var pillNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     private let order: [AppTab] = [.dashboard, .ledger, .budgets, .journal]
 
@@ -130,6 +131,8 @@ internal struct PocketZapBottomBar: View {
                 Text(label(for: tab))
                     .font(.system(size: 10, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
@@ -155,9 +158,11 @@ internal struct PocketZapBottomBar: View {
                         PocketZapColors.accent,
                         in: Capsule(style: .continuous)
                     )
-                Text("Add")
+                Text(i18n.t("common.add"))
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(PocketZapColors.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
@@ -177,12 +182,12 @@ internal struct PocketZapBottomBar: View {
 
     private func label(for tab: AppTab) -> String {
         switch tab {
-        case .dashboard: return "Home"
-        case .ledger: return "Ledger"
-        case .journal: return "Journal"
-        case .budgets: return "Goals"
-        case .assistant: return "Assistant"
-        case .settings: return "Profile"
+        case .dashboard: return i18n.t("nav.home")
+        case .ledger: return i18n.t("nav.ledger")
+        case .journal: return i18n.t("nav.journal")
+        case .budgets: return i18n.t("nav.goals")
+        case .assistant: return i18n.t("nav.assistant")
+        case .settings: return i18n.t("nav.profile")
         }
     }
 

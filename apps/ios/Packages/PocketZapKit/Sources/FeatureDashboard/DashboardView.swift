@@ -5,6 +5,7 @@ import RustBridge
 
 public struct DashboardView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @Environment(\.pocketZapLayoutMode) private var layoutMode
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
     @AppStorage("pocketzap.showFiat") private var showFiat = true
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
@@ -56,6 +57,39 @@ public struct DashboardView: View {
                 if !model.hasLoadedDashboard && model.isLoading {
                     DashboardSkeletonView()
                         .transition(.opacity)
+                } else if layoutMode == .twoPane {
+                    HStack(alignment: .top, spacing: PocketZapSpacing.xl) {
+                        VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.xl) {
+                            if !hasAccount || !hasEntry {
+                                gettingStartedCard
+                            }
+                            balanceHero
+                            quickActions
+                            journalCheckInCard
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+
+                        VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.xl) {
+                            if model.isLoadingSecondary && model.spendingTrend == nil {
+                                DashboardAnalyticsSkeletonCard()
+                            } else {
+                                weeklySpendingCard
+                            }
+                            budgetGoalCard
+                            totalsCard
+                            if !model.budgetAlerts.isEmpty {
+                                budgetAlertsCard
+                            }
+                            if !model.spendingByCategory.isEmpty {
+                                spendingCard
+                            }
+                            recentTransactionsCard
+                            if !(model.dashboard?.assetPositions.isEmpty ?? true) {
+                                assetPositionsCard
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
                 } else {
                     if !hasAccount || !hasEntry {
                         gettingStartedCard

@@ -1,10 +1,18 @@
-.PHONY: help dev run-macos run-windows run-linux run-desktop test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
+.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
 
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
 UNAME_S := $(shell uname -s)
 ANDROID_SDK := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(HOME)/Library/Android/sdk)
 ADB_BIN := $(shell command -v adb 2>/dev/null || echo $(ANDROID_SDK)/platform-tools/adb)
 ANDROID_APP_ID := space.bitos.pocketzap
+IOS_DIR := apps/ios
+IOS_PROJECT := $(IOS_DIR)/PocketZapApp.xcodeproj
+IOS_SCHEME := PocketZapApp
+IOS_APP_ID := space.bitos.pocketzap
+IOS_SIMULATOR ?= iPhone Duo
+IOS_DERIVED_DATA := $(CURDIR)/$(IOS_DIR)/DerivedData
+IOS_SIM_APP := $(shell xcode-select -p)/Applications/Simulator.app
+IOS_APP_PATH := $(IOS_DERIVED_DATA)/Build/Products/Debug-iphonesimulator/$(IOS_SCHEME).app
 JAVA_HOME ?= $(shell if [ -d "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" ]; then echo "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"; elif [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then echo "/Applications/Android Studio.app/Contents/jbr/Contents/Home"; fi)
 
 help:
@@ -24,6 +32,8 @@ help:
 	@echo "  make check-desktop  Compile-check Windows & Linux desktop shells"
 	@echo "  make sync-i18n      Validate en/th/lo key parity in shared-resources/i18n"
 	@echo "  make icons          Regenerate PWA, Android, iOS, macOS, desktop, and splash icons"
+	@echo "  make run-ios        Build, install, and launch the iOS app on a simulator [IOS_SIMULATOR=...]"
+	@echo "  make install-ios    Build and install the iOS app on a simulator without launching"
 	@echo "  make build-apple    Build PocketZapCoreFFI.xcframework for iOS & macOS"
 	@echo "  make build-android  Cross-compile libpocketzap_ffi.so for Android ABIs"
 	@echo "  make build-desktop  Build native shared library for host desktop OS"
@@ -95,6 +105,32 @@ run-desktop:
 		MINGW*|MSYS*|CYGWIN*) $(MAKE) run-windows ;; \
 		*) echo "Unsupported host OS: $(UNAME_S)"; exit 1 ;; \
 	esac
+
+ios-project:
+	cd $(IOS_DIR) && xcodegen generate
+
+build-ios-simulator: ios-project build-apple
+	xcodebuild \
+		-project "$(IOS_PROJECT)" \
+		-scheme "$(IOS_SCHEME)" \
+		-configuration Debug \
+		-sdk iphonesimulator \
+		-destination "platform=iOS Simulator,name=$(IOS_SIMULATOR)" \
+		-derivedDataPath "$(IOS_DERIVED_DATA)" \
+		CODE_SIGNING_ALLOWED=NO \
+		build
+
+boot-ios-simulator:
+	@xcrun simctl boot "$(IOS_SIMULATOR)" 2>/dev/null || true
+	@open -a "$(IOS_SIM_APP)"
+	@xcrun simctl bootstatus "$(IOS_SIMULATOR)" -b
+
+install-ios: build-ios-simulator boot-ios-simulator
+	xcrun simctl install "$(IOS_SIMULATOR)" "$(IOS_APP_PATH)"
+
+run-ios: install-ios
+	@xcrun simctl terminate "$(IOS_SIMULATOR)" "$(IOS_APP_ID)" 2>/dev/null || true
+	xcrun simctl launch "$(IOS_SIMULATOR)" "$(IOS_APP_ID)"
 
 devices:
 	@echo "==> Android devices:"

@@ -860,3 +860,47 @@ a.side-brand:active {
   font-size: var(--font-size-title1);
   font-weight: 700;
 }
+
+/* Flip cover screen & ultra-compact narrow viewports */
+@media (max-width: 340px), (max-height: 420px) {
+  .shell {
+    --shell-gutter: 10px;
+    padding-bottom: calc(64px + var(--safe-area-bottom));
+  }
+
+  .dock-item span:not(.dock-ico) {
+    display: none;
+  }
+
+  .dock-item {
+    padding: 6px 8px;
+  }
+}
+
+/* Dual-screen / unfolded book foldables (CSS Viewport Segments Level 1) */
+@media (horizontal-viewport-segments: 2) {
+  .app {
+    display: grid;
+    grid-template-columns: env(viewport-segment-width 0 0) calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)) env(viewport-segment-width 1 0);
+    gap: 0;
+    padding: 0;
+    max-width: none;
+  }
+
+  .sidebar {
+    grid-column: 1;
+    display: flex;
+    padding: 16px 12px;
+  }
+
+  .shell {
+    grid-column: 3;
+    max-width: none;
+    margin: 0;
+    padding: 0 20px 72px;
+  }
+
+  .dock {
+    display: none;
+  }
+}

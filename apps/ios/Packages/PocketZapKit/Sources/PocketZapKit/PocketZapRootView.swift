@@ -47,6 +47,7 @@ public struct PocketZapRootView: View {
     }
 
     public var body: some View {
+        PocketZapAdaptiveContainer { layoutMode in
         ZStack {
             Group {
                 if isLocked {
@@ -70,7 +71,7 @@ public struct PocketZapRootView: View {
                         }
                     )
                 } else {
-                    tabs
+                    tabs(layoutMode: layoutMode)
                 }
             }
             .opacity(isBooting ? 0 : 1)
@@ -153,6 +154,7 @@ public struct PocketZapRootView: View {
         .onChange(of: model.syncedPreferences) { _, next in
             applySyncedPreferences(next)
         }
+        }
     }
 
     private func applySyncedPreferences(_ prefs: SyncedPreferencesDTO?) {
@@ -192,30 +194,106 @@ public struct PocketZapRootView: View {
     }
 
     @ViewBuilder
-    private var tabs: some View {
+    private func tabs(layoutMode: PocketZapLayoutMode) -> some View {
         #if os(iOS)
-        VStack(spacing: 0) {
-            iosTabContent
-            PocketZapBottomBar(
-                selection: selectedTab,
-                onSelect: { selectTab($0) },
-                onAdd: {
-                    switch selectedTab {
-                    case .journal:
-                        pendingIntent = .newJournal
-                    case .budgets:
-                        pendingIntent = .newBudget
-                    default:
-                        pendingIntent = .quickAdd
-                        selectTab(.ledger)
-                    }
-                }
-            )
+        if layoutMode == .twoPane {
+            HStack(spacing: 0) {
+                iosSideRail
+                Divider()
+                iosTabContent
+            }
+        } else {
+            VStack(spacing: 0) {
+                iosTabContent
+                PocketZapBottomBar(
+                    selection: selectedTab,
+                    onSelect: { selectTab($0) },
+                    onAdd: triggerQuickAdd
+                )
+            }
         }
         #else
         tabView
         #endif
     }
+
+    #if os(iOS)
+    private func triggerQuickAdd() {
+        switch selectedTab {
+        case .journal:
+            pendingIntent = .newJournal
+        case .budgets:
+            pendingIntent = .newBudget
+        default:
+            pendingIntent = .quickAdd
+            selectTab(.ledger)
+        }
+    }
+
+    private var iosSideRail: some View {
+        VStack(spacing: 14) {
+            Button(action: triggerQuickAdd) {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 34)
+                    .background(PocketZapColors.accent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(i18n.t("common.add"))
+
+            ForEach([AppTab.dashboard, .ledger, .budgets, .journal], id: \.self) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    selectTab(tab)
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: sideRailIcon(for: tab))
+                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                        Text(sideRailTitle(for: tab))
+                            .font(.caption2.weight(isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(isSelected ? PocketZapColors.accent : PocketZapColors.text2)
+                    .frame(width: 64, height: 48)
+                    .background(
+                        isSelected ? PocketZapColors.accent.opacity(0.14) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 12)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .frame(width: 80)
+        .background(PocketZapColors.surface)
+    }
+
+    private func sideRailIcon(for tab: AppTab) -> String {
+        switch tab {
+        case .dashboard: return "square.grid.2x2.fill"
+        case .ledger: return "wallet.bifold.fill"
+        case .budgets: return "banknote.fill"
+        case .journal: return "book.closed.fill"
+        case .assistant: return "sparkles"
+        case .settings: return "gearshape.fill"
+        }
+    }
+
+    private func sideRailTitle(for tab: AppTab) -> String {
+        switch tab {
+        case .dashboard: return i18n.t("nav.home")
+        case .ledger: return i18n.t("nav.ledger")
+        case .budgets: return i18n.t("nav.goals")
+        case .journal: return i18n.t("nav.journal")
+        case .assistant: return i18n.t("nav.assistant")
+        case .settings: return i18n.t("profile.title")
+        }
+    }
+    #endif
 
     #if os(iOS)
     private var iosTabContent: some View {

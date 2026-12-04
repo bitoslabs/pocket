@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,6 +64,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.ui.LocalPzLocalization
+import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzLanguage
 import space.bitos.pocketzap.core.ui.pzString
@@ -147,57 +151,73 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
         }
     }
 
+    val windowPosture = LocalPzWindowPosture.current
     val showBottomBar = currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen && !showOnboarding
+    val useRail = windowPosture.isTwoPane && showBottomBar
+    val triggerAdd: () -> Unit = {
+        val target = when (selectedTab) {
+            "budgets" -> "budgets"
+            "journal" -> "journal"
+            else -> "ledger"
+        }
+        when (target) {
+            "budgets" -> budgetQuickAdd = true
+            "journal" -> {
+                journalInitialMood = ""
+                journalQuickAdd = true
+            }
+            else -> ledgerQuickAdd = true
+        }
+        selectedTab = target
+        navController.navigate(target) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val selectDestination: (String) -> Unit = { route ->
+        selectedTab = route
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val addLabel = when (selectedTab) {
+        "budgets" -> "Add budget"
+        "journal" -> "Add journal entry"
+        else -> "Add transaction"
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
+    Row(modifier = Modifier.fillMaxSize()) {
+        if (useRail) {
+            PocketZapNavigationRail(
+                selectedRoute = selectedTab,
+                onSelect = selectDestination,
+                onAdd = triggerAdd,
+                addLabel = addLabel,
+            )
+        }
     Scaffold(
+        modifier = Modifier.weight(1f),
         containerColor = PzColors.bg,
         bottomBar = {
             AnimatedVisibility(
-                visible = showBottomBar,
+                visible = showBottomBar && !useRail,
                 enter = PocketZapMotion.bottomBarEnter,
                 exit = PocketZapMotion.bottomBarExit,
             ) {
                 PocketZapBottomBar(
                     selectedRoute = selectedTab,
-                    onSelect = { route ->
-                        selectedTab = route
-                        navController.navigate(route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onAdd = {
-                        val target = when (selectedTab) {
-                            "budgets" -> "budgets"
-                            "journal" -> "journal"
-                            else -> "ledger"
-                        }
-                        when (target) {
-                            "budgets" -> budgetQuickAdd = true
-                            "journal" -> {
-                                journalInitialMood = ""
-                                journalQuickAdd = true
-                            }
-                            else -> ledgerQuickAdd = true
-                        }
-                        selectedTab = target
-                        navController.navigate(target) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    addLabel = when (selectedTab) {
-                        "budgets" -> "Add budget"
-                        "journal" -> "Add journal entry"
-                        else -> "Add transaction"
-                    },
+                    onSelect = selectDestination,
+                    onAdd = triggerAdd,
+                    addLabel = addLabel,
+                    compactBar = windowPosture.isCoverCompact,
                 )
             }
         },
@@ -301,6 +321,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
             }
         }
     }
+    }
 
     AnimatedVisibility(
         visible = showOnboarding,
@@ -319,26 +340,65 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
 
 
 @Composable
-private fun PocketZapBottomBar(
+private fun PocketZapNavigationRail(
     selectedRoute: String?,
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
     addLabel: String,
 ) {
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    Column(
+        modifier = Modifier
+            .width(80.dp)
+            .fillMaxHeight()
+            .background(PzColors.surface)
+            .border(1.dp, PzColors.borderSoft)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BottomBarAddItem(
+            label = addLabel,
+            onClick = onAdd,
+            compactBar = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        destinations.forEach { destination ->
+            BottomBarItem(
+                destination = destination,
+                selected = selectedRoute == destination.route,
+                compactBar = false,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onSelect(destination.route) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PocketZapBottomBar(
+    selectedRoute: String?,
+    onSelect: (String) -> Unit,
+    onAdd: () -> Unit,
+    addLabel: String,
+    compactBar: Boolean = false,
+) {
+    val shape = RoundedCornerShape(topStart = if (compactBar) 16.dp else 24.dp, topEnd = if (compactBar) 16.dp else 24.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(PzColors.surface, shape)
             .border(1.dp, PzColors.borderSoft, shape)
             .navigationBarsPadding()
-            .padding(top = 8.dp, bottom = 6.dp),
+            .padding(top = if (compactBar) 4.dp else 8.dp, bottom = if (compactBar) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         destinations.take(2).forEach { destination ->
             BottomBarItem(
                 destination = destination,
                 selected = selectedRoute == destination.route,
+                compactBar = compactBar,
                 modifier = Modifier.weight(1f),
                 onClick = { onSelect(destination.route) },
             )
@@ -346,6 +406,7 @@ private fun PocketZapBottomBar(
 
         BottomBarAddItem(
             label = addLabel,
+            compactBar = compactBar,
             modifier = Modifier.weight(1f),
             onClick = onAdd,
         )
@@ -354,6 +415,7 @@ private fun PocketZapBottomBar(
             BottomBarItem(
                 destination = destination,
                 selected = selectedRoute == destination.route,
+                compactBar = compactBar,
                 modifier = Modifier.weight(1f),
                 onClick = { onSelect(destination.route) },
             )
@@ -366,6 +428,7 @@ private fun BottomBarAddItem(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compactBar: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -419,13 +482,15 @@ private fun BottomBarAddItem(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Text(
-            text = pzString("common.add"),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = PzColors.accent,
-            maxLines = 1,
-        )
+        if (!compactBar) {
+            Text(
+                text = pzString("common.add"),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = PzColors.accent,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -434,6 +499,7 @@ private fun BottomBarItem(
     destination: Destination,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    compactBar: Boolean = false,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -505,13 +571,15 @@ private fun BottomBarItem(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Text(
-            text = localizedLabel,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = tint,
-            maxLines = 1,
-        )
+        if (!compactBar) {
+            Text(
+                text = localizedLabel,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = tint,
+                maxLines = 1,
+            )
+        }
     }
 }
 

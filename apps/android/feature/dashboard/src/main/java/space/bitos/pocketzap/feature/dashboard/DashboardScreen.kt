@@ -114,7 +114,9 @@ import space.bitos.pocketzap.core.ui.PzKeyValueRow
 import space.bitos.pocketzap.core.ui.PzPageHeader
 import space.bitos.pocketzap.core.ui.LocalPocketZapCompact
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
+import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzThemeMode
+import space.bitos.pocketzap.core.ui.PzTwoPaneLayout
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzProfileAvatar
 import space.bitos.pocketzap.core.ui.PzProgressBar
@@ -148,6 +150,7 @@ fun DashboardScreen(
 ) {
     val state = viewModel.state
     val compact = LocalPocketZapCompact.current
+    val windowPosture = LocalPzWindowPosture.current
     val context = LocalContext.current
     val uiPrefs = remember(context) {
         context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
@@ -175,18 +178,140 @@ fun DashboardScreen(
                 ),
             ),
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-            start = PocketZapSpacing.lg.dp,
-            end = PocketZapSpacing.lg.dp,
+        val horizontalPad = if (windowPosture.isCoverCompact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp
+        val contentPadding = PaddingValues(
+            start = horizontalPad,
+            end = horizontalPad,
             top = if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp,
             bottom = if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xxl.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(
-            if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.xl.dp,
-        ),
-    ) {
+        )
+        val verticalSpacing = if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.xl.dp
+
+        if (windowPosture.isTwoPane && !(state.loading && state.snapshot == null)) {
+            PzTwoPaneLayout(
+                primaryWeight = 0.48f,
+                primaryPane = {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = contentPadding,
+                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                    ) {
+                        item(key = "header", contentType = "header") {
+                            DashboardHeader(
+                                sync = state.snapshot?.sync,
+                                alertCount = alertCount,
+                                profileName = state.profileName,
+                                profilePicture = state.profilePicture,
+                                profileNip05 = state.profileNip05,
+                                onRefresh = viewModel::load,
+                                onOpenAlerts = { showAlerts = true },
+                                onOpenAssistant = onOpenAssistant,
+                                onNavigate = onNavigate,
+                            )
+                        }
+                        if (!state.coreAvailable) {
+                            item(key = "core_unavailable", contentType = "banner") {
+                                PzBanner(
+                                    message = "Rust core not bundled. Showing fallback data. " +
+                                        "Add libpocketzap_ffi.so to core/rust-bridge/src/main/jniLibs/<abi>/.",
+                                )
+                            }
+                        }
+                        state.snapshot?.let { snapshot ->
+                            val hasAccount = snapshot.balancesByCurrency.isNotEmpty()
+                            val hasEntry = state.recentTransactions.isNotEmpty()
+                            val hasSync = snapshot.sync.authenticated
+                            if (!hasAccount || !hasEntry) {
+                                item(key = "getting_started", contentType = "getting_started") {
+                                    GettingStartedCard(
+                                        hasAccount = hasAccount,
+                                        hasEntry = hasEntry,
+                                        hasSync = hasSync,
+                                        onNavigate = onNavigate,
+                                    )
+                                }
+                            }
+                            item(key = "balance_hero", contentType = "hero") {
+                                BalanceHero(
+                                    snapshot = snapshot,
+                                    hideBalances = hideBalances,
+                                    onToggleHideBalances = {
+                                        hideBalances = !hideBalances
+                                        uiPrefs.edit().putBoolean("hide_balances", hideBalances).apply()
+                                        viewModel.saveHideBalances(hideBalances)
+                                    },
+                                )
+                            }
+                            item(key = "quick_actions", contentType = "quick_actions") {
+                                QuickActions(onNavigate, onNewTransaction)
+                            }
+                            item(key = "journal_checkin", contentType = "journal_checkin") {
+                                JournalCheckInCard(
+                                    recent = state.recentJournal,
+                                    onMood = onNewJournal,
+                                    onOpenJournal = { onNavigate("journal") },
+                                )
+                            }
+                        }
+                    }
+                },
+                secondaryPane = {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = contentPadding,
+                        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                    ) {
+                        state.snapshot?.let { snapshot ->
+                            item(key = "weekly_spending", contentType = "analytics") {
+                                if (state.secondaryLoading && state.trend == null) {
+                                    DashboardAnalyticsSkeletonCard()
+                                } else {
+                                    WeeklySpendingCard(state.trend)
+                                }
+                            }
+                            if (state.budgetProgress.isNotEmpty()) {
+                                item(key = "budget_goal", contentType = "budget_goal") {
+                                    BudgetGoalCard(
+                                        progress = state.budgetProgress.first(),
+                                        nameFor = viewModel::budgetName,
+                                        hideBalances = hideBalances,
+                                        onNavigate = onNavigate,
+                                    )
+                                }
+                            }
+                            item(key = "period_totals", contentType = "totals") {
+                                PeriodTotalsCard(snapshot.periodTotals, hideBalances = hideBalances)
+                            }
+                            if (state.budgetAlerts.isNotEmpty()) {
+                                item(key = "budget_alerts", contentType = "alerts") {
+                                    BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName)
+                                }
+                            }
+                            if (state.spending.isNotEmpty()) {
+                                item(key = "spending_by_category", contentType = "spending") {
+                                    SpendingCard(state.spending, hideBalances = hideBalances)
+                                }
+                            }
+                            item(key = "recent_activity", contentType = "recent_activity") {
+                                RecentActivityCard(
+                                    transactions = state.recentTransactions,
+                                    hideBalances = hideBalances,
+                                    onNavigate = onNavigate,
+                                )
+                            }
+                            item(key = "assets", contentType = "assets") {
+                                AssetsCard(snapshot, viewModel::assetName, hideBalances = hideBalances)
+                            }
+                        }
+                    }
+                },
+            )
+        } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        ) {
         item(key = "header", contentType = "header") {
             DashboardHeader(
                 sync = state.snapshot?.sync,
@@ -309,6 +434,7 @@ fun DashboardScreen(
                     AssetsCard(snapshot, viewModel::assetName, hideBalances = hideBalances)
                 }
             }
+        }
         }
 
         if (showAlerts) {

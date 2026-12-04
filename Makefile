@@ -1,5 +1,11 @@
 .PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
 
+# Homebrew installs rustup keg-only; put its cargo/rustc proxies on PATH when no
+# system Rust is present so the CARGO_BIN fallback can resolve rustc.
+ifeq ($(shell command -v cargo 2>/dev/null),)
+export PATH := /opt/homebrew/opt/rustup/bin:$(PATH)
+endif
+
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
 UNAME_S := $(shell uname -s)
 ANDROID_SDK := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(HOME)/Library/Android/sdk)

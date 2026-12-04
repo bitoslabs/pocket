@@ -6,6 +6,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Homebrew installs rustup keg-only, so its cargo/rustc proxies may be missing
+# from PATH. Prefer them when no Rust toolchain is already available.
+if ! command -v cargo >/dev/null 2>&1 && [ -d /opt/homebrew/opt/rustup/bin ]; then
+  export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+fi
+
 CARGO_BIN="${CARGO_BIN:-$(command -v cargo || echo /opt/homebrew/opt/rustup/bin/cargo)}"
 RUSTUP_BIN="${RUSTUP_BIN:-$(command -v rustup || echo /opt/homebrew/opt/rustup/bin/rustup)}"
 

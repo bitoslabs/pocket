@@ -168,7 +168,7 @@ function buildApp(sim) {
     `platform=iOS Simulator,id=${sim.udid}`,
     '-derivedDataPath',
     IOS_DERIVED_DATA,
-    'CODE_SIGNING_ALLOWED=NO',
+    'CODE_SIGN_IDENTITY=-',
     'build',
   ]);
 }

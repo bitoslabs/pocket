@@ -364,7 +364,11 @@ public struct PocketZapRootView: View {
                 }
             )
             .background(PocketZapColors.bg)
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #else
             .toolbar { ToolbarItem(placement: .automatic) { accountMenu } }
+            #endif
         }
     }
 
@@ -373,32 +377,56 @@ public struct PocketZapRootView: View {
             TransactionsView(
                 model: model,
                 intent: $pendingIntent,
-                onManageAccounts: { openProfileSettings() }
+                onManageAccounts: { openProfileSettings() },
+                onOpenAssistant: { openAssistant() },
+                onOpenSettings: { openProfileSettings() }
             )
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #else
             .toolbar {
                 ToolbarItem(placement: .automatic) { assistantToolbarButton }
                 ToolbarItem(placement: .automatic) { accountMenu }
             }
+            #endif
         }
     }
 
     private var journalTab: some View {
         NavigationStack {
-            JournalView(model: model, intent: $pendingIntent)
-                .toolbar {
-                    ToolbarItem(placement: .automatic) { assistantToolbarButton }
-                    ToolbarItem(placement: .automatic) { accountMenu }
-                }
+            JournalView(
+                model: model,
+                intent: $pendingIntent,
+                onOpenAssistant: { openAssistant() },
+                onOpenSettings: { openProfileSettings() }
+            )
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #else
+            .toolbar {
+                ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                ToolbarItem(placement: .automatic) { accountMenu }
+            }
+            #endif
         }
     }
 
     private var budgetsTab: some View {
         NavigationStack {
-            BudgetsView(model: model, intent: $pendingIntent)
-                .toolbar {
-                    ToolbarItem(placement: .automatic) { assistantToolbarButton }
-                    ToolbarItem(placement: .automatic) { accountMenu }
-                }
+            BudgetsView(
+                model: model,
+                intent: $pendingIntent,
+                onOpenAssistant: { openAssistant() },
+                onOpenSettings: { openProfileSettings() }
+            )
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #else
+            .toolbar {
+                ToolbarItem(placement: .automatic) { assistantToolbarButton }
+                ToolbarItem(placement: .automatic) { accountMenu }
+            }
+            #endif
         }
     }
 

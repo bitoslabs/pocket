@@ -12,6 +12,8 @@ public struct JournalView: View {
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
+    private let onOpenAssistant: () -> Void
+    private let onOpenSettings: () -> Void
 
     @State private var searchText = ""
     @State private var isSearchExpanded = false
@@ -24,9 +26,16 @@ public struct JournalView: View {
     @State private var sheet: JournalSheet?
     @State private var pendingDelete: JournalEntryDTO?
 
-    public init(model: AppModel, intent: Binding<PocketZapIntent?> = .constant(nil)) {
+    public init(
+        model: AppModel,
+        intent: Binding<PocketZapIntent?> = .constant(nil),
+        onOpenAssistant: @escaping () -> Void = {},
+        onOpenSettings: @escaping () -> Void = {}
+    ) {
         self.model = model
         self.intent = intent
+        self.onOpenAssistant = onOpenAssistant
+        self.onOpenSettings = onOpenSettings
     }
 
     public var body: some View {
@@ -115,52 +124,47 @@ public struct JournalView: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isCalendarMode.toggle()
-                    if !isCalendarMode { selectedCalendarDay = nil }
+            HStack(spacing: 6) {
+                PocketZapHeaderIconButton(
+                    systemImage: isCalendarMode ? "list.bullet" : "calendar",
+                    label: isCalendarMode ? "Show timeline" : "Show calendar",
+                    active: isCalendarMode
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isCalendarMode.toggle()
+                        if !isCalendarMode { selectedCalendarDay = nil }
+                    }
                 }
-            } label: {
-                Image(systemName: isCalendarMode ? "list.bullet" : "calendar")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isCalendarMode ? PocketZapColors.accent : PocketZapColors.text2)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        (isCalendarMode ? PocketZapColors.accent.opacity(0.14) : PocketZapColors.surface2.opacity(0.7)),
-                        in: Circle()
-                    )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isCalendarMode ? "Show timeline" : "Show calendar")
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    isSearchExpanded.toggle()
-                    if !isSearchExpanded { searchText = "" }
+                PocketZapHeaderIconButton(
+                    systemImage: isSearchExpanded ? "xmark" : "magnifyingglass",
+                    label: isSearchExpanded ? "Close search" : "Search journal",
+                    active: isSearchExpanded || !searchText.isEmpty
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isSearchExpanded.toggle()
+                        if !isSearchExpanded { searchText = "" }
+                    }
                 }
-            } label: {
-                Image(systemName: isSearchExpanded ? "xmark" : "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isSearchExpanded ? PocketZapColors.accent : PocketZapColors.text2)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        PocketZapColors.surface2.opacity(0.7),
-                        in: Circle()
-                    )
+
+                PocketZapHeaderTrailingActions(
+                    authenticated: model.authenticated,
+                    owner: model.owner,
+                    onOpenAssistant: onOpenAssistant,
+                    onOpenSettings: onOpenSettings
+                )
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isSearchExpanded ? "Close search" : "Search journal")
         }
         .padding(.horizontal, PocketZapSpacing.md)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(PocketZapColors.surface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
         )
         .padding(.horizontal, PocketZapSpacing.lg)

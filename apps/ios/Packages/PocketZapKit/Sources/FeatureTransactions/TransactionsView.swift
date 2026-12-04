@@ -14,6 +14,8 @@ public struct TransactionsView: View {
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
     private let onManageAccounts: () -> Void
+    private let onOpenAssistant: () -> Void
+    private let onOpenSettings: () -> Void
 
     @State private var filter: TxType? = nil
     @State private var searchText = ""
@@ -31,11 +33,15 @@ public struct TransactionsView: View {
     public init(
         model: AppModel,
         intent: Binding<PocketZapIntent?> = .constant(nil),
-        onManageAccounts: @escaping () -> Void = {}
+        onManageAccounts: @escaping () -> Void = {},
+        onOpenAssistant: @escaping () -> Void = {},
+        onOpenSettings: @escaping () -> Void = {}
     ) {
         self.model = model
         self.intent = intent
         self.onManageAccounts = onManageAccounts
+        self.onOpenAssistant = onOpenAssistant
+        self.onOpenSettings = onOpenSettings
     }
 
     public var body: some View {
@@ -133,6 +139,12 @@ public struct TransactionsView: View {
                     isFilterExpanded.toggle()
                 }
             }
+            PocketZapHeaderTrailingActions(
+                authenticated: model.authenticated,
+                owner: model.owner,
+                onOpenAssistant: onOpenAssistant,
+                onOpenSettings: onOpenSettings
+            )
         }
         .padding(.horizontal, PocketZapSpacing.lg)
         .padding(.top, PocketZapSpacing.sm)

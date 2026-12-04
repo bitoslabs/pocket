@@ -11,6 +11,8 @@ public struct BudgetsView: View {
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
+    private let onOpenAssistant: () -> Void
+    private let onOpenSettings: () -> Void
 
     @State private var tab: BudgetTab = .budgets
     @State private var sheet: BudgetSheet?
@@ -18,9 +20,16 @@ public struct BudgetsView: View {
     @State private var pendingBudgetDelete: BudgetDTO?
     @State private var pendingRecurringDelete: RecurringRuleDTO?
 
-    public init(model: AppModel, intent: Binding<PocketZapIntent?> = .constant(nil)) {
+    public init(
+        model: AppModel,
+        intent: Binding<PocketZapIntent?> = .constant(nil),
+        onOpenAssistant: @escaping () -> Void = {},
+        onOpenSettings: @escaping () -> Void = {}
+    ) {
         self.model = model
         self.intent = intent
+        self.onOpenAssistant = onOpenAssistant
+        self.onOpenSettings = onOpenSettings
     }
 
     public var body: some View {
@@ -136,6 +145,12 @@ public struct BudgetsView: View {
                 .buttonStyle(.plain)
                 .disabled(isGenerating)
             }
+            PocketZapHeaderTrailingActions(
+                authenticated: model.authenticated,
+                owner: model.owner,
+                onOpenAssistant: onOpenAssistant,
+                onOpenSettings: onOpenSettings
+            )
         }
         .padding(.horizontal, PocketZapSpacing.lg)
         .padding(.top, PocketZapSpacing.sm)

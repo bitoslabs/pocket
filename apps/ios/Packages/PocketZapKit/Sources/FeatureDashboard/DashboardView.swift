@@ -159,6 +159,7 @@ public struct DashboardView: View {
                 }
             )
         }
+        #if os(macOS)
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
@@ -169,6 +170,7 @@ public struct DashboardView: View {
                 .disabled(model.isLoading)
             }
         }
+        #endif
     }
 
     // MARK: - Header
@@ -191,22 +193,12 @@ public struct DashboardView: View {
             useBrandMark: true
         ) {
             alertsButton
-            PocketZapHeaderIconButton(
-                systemImage: "sparkles",
-                label: "AI assistant",
-                accentStyle: true,
-                action: onOpenAssistant
+            PocketZapHeaderTrailingActions(
+                authenticated: model.authenticated,
+                owner: model.owner,
+                onOpenAssistant: onOpenAssistant,
+                onOpenSettings: onOpenSettings
             )
-            Button(action: onOpenSettings) {
-                PocketZapProfileAvatar(
-                    name: avatarName,
-                    pictureURL: profilePicture,
-                    size: 34,
-                    statusColor: model.authenticated ? PocketZapColors.income : PocketZapColors.accent
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Profile and settings")
         }
     }
 

@@ -127,3 +127,57 @@ public struct PocketZapPageHeader<Actions: View>: View {
         )
     }
 }
+
+/// Anchored trailing AI Assistant + Profile Avatar buttons shared across iOS top-level headers.
+/// On macOS, the native window toolbar and TabView already expose Assistant & Settings.
+public struct PocketZapHeaderTrailingActions: View {
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
+    @AppStorage("pocketzap.profileName") private var profileName = ""
+    @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
+
+    private let authenticated: Bool
+    private let owner: String
+    private let onOpenAssistant: () -> Void
+    private let onOpenSettings: () -> Void
+
+    public init(
+        authenticated: Bool,
+        owner: String,
+        onOpenAssistant: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void
+    ) {
+        self.authenticated = authenticated
+        self.owner = owner
+        self.onOpenAssistant = onOpenAssistant
+        self.onOpenSettings = onOpenSettings
+    }
+
+    public var body: some View {
+        #if os(iOS)
+        PocketZapHeaderIconButton(
+            systemImage: "sparkles",
+            label: i18n.t("nav.assistant"),
+            accentStyle: true,
+            action: onOpenAssistant
+        )
+        Button(action: onOpenSettings) {
+            PocketZapProfileAvatar(
+                name: avatarName,
+                pictureURL: profilePicture,
+                size: 34,
+                statusColor: authenticated ? PocketZapColors.income : PocketZapColors.accent
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(i18n.t("profile.title"))
+        #else
+        EmptyView()
+        #endif
+    }
+
+    private var avatarName: String {
+        if !profileName.isEmpty { return profileName }
+        if authenticated { return owner.isEmpty ? "Account" : owner }
+        return "Guest"
+    }
+}

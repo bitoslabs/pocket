@@ -83,14 +83,6 @@ public struct PocketZapRootView: View {
                     .zIndex(1)
             }
         }
-        .preferredColorScheme(theme.colorScheme)
-        .tint(theme.accent)
-        .fontDesign(theme.fontDesign)
-        .environmentObject(theme)
-        .environmentObject(i18n)
-        .environment(\.locale, i18n.language.locale)
-        .environment(\.pocketZapCompact, theme.compact)
-        .dynamicTypeSize(theme.textSize.dynamicTypeSize)
         .sheet(
             isPresented: Binding(
                 get: { showLogin && !isBooting },
@@ -101,6 +93,9 @@ public struct PocketZapRootView: View {
                 showLogin = false
                 Task { await evaluateOnboardingIfNeeded() }
             }
+            .environmentObject(theme)
+            .environmentObject(i18n)
+            .tint(theme.accent)
         }
         .sheet(isPresented: $showOnboarding) {
             LedgerOnboardingView(
@@ -109,6 +104,7 @@ public struct PocketZapRootView: View {
             ) {
                 showOnboarding = false
             }
+            .environmentObject(theme)
             .environmentObject(i18n)
             .tint(theme.accent)
         }
@@ -134,6 +130,7 @@ public struct PocketZapRootView: View {
                     }
                 }
             }
+            .environmentObject(theme)
             .environmentObject(i18n)
             .tint(theme.accent)
         }
@@ -146,10 +143,19 @@ public struct PocketZapRootView: View {
                         }
                     }
             }
+            .environmentObject(theme)
             .environmentObject(i18n)
             .tint(theme.accent)
         }
         #endif
+        .preferredColorScheme(theme.colorScheme)
+        .tint(theme.accent)
+        .fontDesign(theme.fontDesign)
+        .environmentObject(theme)
+        .environmentObject(i18n)
+        .environment(\.locale, i18n.language.locale)
+        .environment(\.pocketZapCompact, theme.compact)
+        .dynamicTypeSize(theme.textSize.dynamicTypeSize)
         .task { await start() }
         .onChange(of: model.syncedPreferences) { _, next in
             applySyncedPreferences(next)

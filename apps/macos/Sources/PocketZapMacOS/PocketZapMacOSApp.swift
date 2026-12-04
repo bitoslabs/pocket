@@ -23,6 +23,7 @@ struct PocketZapMacOSApp: App {
     @State private var detailTopInset: CGFloat = 0
     @State private var sidebarBoundary: CGFloat = 0
     @StateObject private var theme = PocketZapThemeStore()
+    @StateObject private var i18n = PocketZapLocalizationStore()
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
@@ -74,11 +75,6 @@ struct PocketZapMacOSApp: App {
                     isVisible: !isBooting && !isLocked
                 )
             )
-            .preferredColorScheme(theme.colorScheme)
-            .tint(theme.accent)
-            .fontDesign(theme.fontDesign)
-            .environmentObject(theme)
-            .environment(\.pocketZapCompact, theme.compact)
             .sheet(
                 isPresented: Binding(
                     get: { showLogin && !isBooting },
@@ -92,7 +88,17 @@ struct PocketZapMacOSApp: App {
                 ) {
                     showLogin = false
                 }
+                .environmentObject(theme)
+                .environmentObject(i18n)
+                .tint(theme.accent)
             }
+            .preferredColorScheme(theme.colorScheme)
+            .tint(theme.accent)
+            .fontDesign(theme.fontDesign)
+            .environmentObject(theme)
+            .environmentObject(i18n)
+            .environment(\.locale, i18n.language.locale)
+            .environment(\.pocketZapCompact, theme.compact)
             .task { await bootstrap() }
             .onAppear { applyWindowAppearance(theme.mode) }
             .onChange(of: theme.mode) { _, mode in

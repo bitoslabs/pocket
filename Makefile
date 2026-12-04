@@ -1,4 +1,4 @@
-.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
+.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
 
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
 UNAME_S := $(shell uname -s)
@@ -9,10 +9,10 @@ IOS_DIR := apps/ios
 IOS_PROJECT := $(IOS_DIR)/PocketZapApp.xcodeproj
 IOS_SCHEME := PocketZapApp
 IOS_APP_ID := space.bitos.pocketzap
-IOS_SIMULATOR ?= iPhone Duo
+IOS_SIMULATOR ?=
 IOS_DERIVED_DATA := $(CURDIR)/$(IOS_DIR)/DerivedData
-IOS_SIM_APP := $(shell xcode-select -p)/Applications/Simulator.app
 IOS_APP_PATH := $(IOS_DERIVED_DATA)/Build/Products/Debug-iphonesimulator/$(IOS_SCHEME).app
+IOS_SIM_ENV := IOS_DIR="$(IOS_DIR)" IOS_PROJECT="$(IOS_PROJECT)" IOS_SCHEME="$(IOS_SCHEME)" IOS_APP_ID="$(IOS_APP_ID)" IOS_DERIVED_DATA="$(IOS_DERIVED_DATA)" IOS_APP_PATH="$(IOS_APP_PATH)" IOS_SIMULATOR="$(IOS_SIMULATOR)"
 JAVA_HOME ?= $(shell if [ -d "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" ]; then echo "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"; elif [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then echo "/Applications/Android Studio.app/Contents/jbr/Contents/Home"; fi)
 
 help:
@@ -32,12 +32,13 @@ help:
 	@echo "  make check-desktop  Compile-check Windows & Linux desktop shells"
 	@echo "  make sync-i18n      Validate en/th/lo key parity in shared-resources/i18n"
 	@echo "  make icons          Regenerate PWA, Android, iOS, macOS, desktop, and splash icons"
-	@echo "  make run-ios        Build, install, and launch the iOS app on a simulator [IOS_SIMULATOR=...]"
-	@echo "  make install-ios    Build and install the iOS app on a simulator without launching"
+	@echo "  make run-ios        Build, install, and launch the iOS app (prompts if multiple simulators) [IOS_SIMULATOR=...]"
+	@echo "  make install-ios    Build and install the iOS app on a simulator without launching [IOS_SIMULATOR=...]"
+	@echo "  make ios-devices    List available iOS simulators"
 	@echo "  make build-apple    Build PocketZapCoreFFI.xcframework for iOS & macOS"
 	@echo "  make build-android  Cross-compile libpocketzap_ffi.so for Android ABIs"
 	@echo "  make build-desktop  Build native shared library for host desktop OS"
-	@echo "  make devices        List connected Android devices"
+	@echo "  make devices        List connected Android devices and available iOS simulators"
 	@echo "  make install-android Build, install, and launch Android debug app [ANDROID_SERIAL=...]"
 
 test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n
@@ -109,32 +110,29 @@ run-desktop:
 ios-project:
 	cd $(IOS_DIR) && xcodegen generate
 
-build-ios-simulator: ios-project build-apple
-	xcodebuild \
-		-project "$(IOS_PROJECT)" \
-		-scheme "$(IOS_SCHEME)" \
-		-configuration Debug \
-		-sdk iphonesimulator \
-		-destination "platform=iOS Simulator,name=$(IOS_SIMULATOR)" \
-		-derivedDataPath "$(IOS_DERIVED_DATA)" \
-		CODE_SIGNING_ALLOWED=NO \
-		build
+ios-devices:
+	@node scripts/ios-simulator.mjs list
+
+build-ios-simulator:
+	@$(IOS_SIM_ENV) node scripts/ios-simulator.mjs build
 
 boot-ios-simulator:
-	@xcrun simctl boot "$(IOS_SIMULATOR)" 2>/dev/null || true
-	@open -a "$(IOS_SIM_APP)"
-	@xcrun simctl bootstatus "$(IOS_SIMULATOR)" -b
+	@$(IOS_SIM_ENV) node scripts/ios-simulator.mjs boot
 
-install-ios: build-ios-simulator boot-ios-simulator
-	xcrun simctl install "$(IOS_SIMULATOR)" "$(IOS_APP_PATH)"
+install-ios:
+	@$(IOS_SIM_ENV) node scripts/ios-simulator.mjs install
 
-run-ios: install-ios
-	@xcrun simctl terminate "$(IOS_SIMULATOR)" "$(IOS_APP_ID)" 2>/dev/null || true
-	xcrun simctl launch "$(IOS_SIMULATOR)" "$(IOS_APP_ID)"
+run-ios:
+	@$(IOS_SIM_ENV) node scripts/ios-simulator.mjs run
 
 devices:
 	@echo "==> Android devices:"
 	@if [ -x "$(ADB_BIN)" ]; then "$(ADB_BIN)" devices -l; else echo "  adb not found"; fi
+	@if [ "$(UNAME_S)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then \
+		echo ""; \
+		echo "==> iOS simulators:"; \
+		node scripts/ios-simulator.mjs list; \
+	fi
 
 install-android:
 	@if [ ! -x "$(ADB_BIN)" ]; then echo "Error: adb not found. Install Android Platform-Tools or set ADB_BIN."; exit 1; fi

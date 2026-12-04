@@ -1,10 +1,12 @@
-.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
+.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
 
 CARGO_BIN := $(shell command -v cargo 2>/dev/null || echo /opt/homebrew/opt/rustup/bin/cargo)
 UNAME_S := $(shell uname -s)
 ANDROID_SDK := $(or $(ANDROID_HOME),$(ANDROID_SDK_ROOT),$(HOME)/Library/Android/sdk)
 ADB_BIN := $(shell command -v adb 2>/dev/null || echo $(ANDROID_SDK)/platform-tools/adb)
 ANDROID_APP_ID := space.bitos.pocketzap
+ANDROID_SERIAL ?=
+ANDROID_DEV_ENV := ADB_BIN="$(ADB_BIN)" ANDROID_SDK="$(ANDROID_SDK)" ANDROID_APP_ID="$(ANDROID_APP_ID)" JAVA_HOME="$(JAVA_HOME)" ANDROID_SERIAL="$(ANDROID_SERIAL)"
 IOS_DIR := apps/ios
 IOS_PROJECT := $(IOS_DIR)/PocketZapApp.xcodeproj
 IOS_SCHEME := PocketZapApp
@@ -39,7 +41,9 @@ help:
 	@echo "  make build-android  Cross-compile libpocketzap_ffi.so for Android ABIs"
 	@echo "  make build-desktop  Build native shared library for host desktop OS"
 	@echo "  make devices        List connected Android devices and available iOS simulators"
-	@echo "  make install-android Build, install, and launch Android debug app [ANDROID_SERIAL=...]"
+	@echo "  make android-devices List connected Android devices and emulators"
+	@echo "  make install-android Build, install, and launch Android debug app (prompts if multiple devices) [ANDROID_SERIAL=...]"
+	@echo "  make run-android    Alias for make install-android"
 
 test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n
 
@@ -125,9 +129,12 @@ install-ios:
 run-ios:
 	@$(IOS_SIM_ENV) node scripts/ios-simulator.mjs run
 
+android-devices:
+	@$(ANDROID_DEV_ENV) node scripts/android-device.mjs list
+
 devices:
 	@echo "==> Android devices:"
-	@if [ -x "$(ADB_BIN)" ]; then "$(ADB_BIN)" devices -l; else echo "  adb not found"; fi
+	@if [ -x "$(ADB_BIN)" ]; then $(ANDROID_DEV_ENV) node scripts/android-device.mjs list; else echo "  adb not found"; fi
 	@if [ "$(UNAME_S)" = "Darwin" ] && command -v xcrun >/dev/null 2>&1; then \
 		echo ""; \
 		echo "==> iOS simulators:"; \
@@ -135,6 +142,6 @@ devices:
 	fi
 
 install-android:
-	@if [ ! -x "$(ADB_BIN)" ]; then echo "Error: adb not found. Install Android Platform-Tools or set ADB_BIN."; exit 1; fi
-	cd apps/android && $(if $(JAVA_HOME),JAVA_HOME="$(JAVA_HOME)" )ANDROID_HOME="$(ANDROID_SDK)" $(if $(ANDROID_SERIAL),ANDROID_SERIAL=$(ANDROID_SERIAL) )./gradlew :app:installDebug
-	"$(ADB_BIN)" $(if $(ANDROID_SERIAL),-s $(ANDROID_SERIAL)) shell am start -n $(ANDROID_APP_ID)/.MainActivity
+	@$(ANDROID_DEV_ENV) node scripts/android-device.mjs install
+
+run-android: install-android

@@ -6,6 +6,78 @@
  */
 
 const INLINE_RE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+const TABLE_DELIMITER_CELL_RE = /^:?-{3,}:?$/;
+
+function splitTableRow(line) {
+    let source = String(line ?? '').trim();
+    if (source.startsWith('|')) source = source.slice(1);
+    if (source.endsWith('|') && !source.endsWith('\\|')) source = source.slice(0, -1);
+
+    const cells = [];
+    let current = '';
+    let inCode = false;
+    let escaped = false;
+
+    for (const ch of source) {
+        if (escaped) {
+            if (ch !== '|') current += '\\';
+            current += ch;
+            escaped = false;
+            continue;
+        }
+        if (ch === '\\') {
+            escaped = true;
+            continue;
+        }
+        if (ch === '`') {
+            inCode = !inCode;
+            current += ch;
+            continue;
+        }
+        if (ch === '|' && !inCode) {
+            cells.push(current.trim().replace(/\\\|/g, '|'));
+            current = '';
+            continue;
+        }
+        current += ch;
+    }
+    cells.push(current.trim().replace(/\\\|/g, '|'));
+    return cells;
+}
+
+function parseTableAt(lines, start) {
+    if (start + 1 >= lines.length) return null;
+    const headerLine = lines[start];
+    if (!headerLine.includes('|')) return null;
+
+    const headers = splitTableRow(headerLine);
+    if (!headers.length || headers.every((cell) => cell === '')) return null;
+
+    const delimiterCells = splitTableRow(lines[start + 1]);
+    if (delimiterCells.length !== headers.length) return null;
+    if (!delimiterCells.every((cell) => TABLE_DELIMITER_CELL_RE.test(cell))) return null;
+
+    const align = delimiterCells.map((cell) => {
+        const left = cell.startsWith(':');
+        const right = cell.endsWith(':');
+        if (left && right) return 'center';
+        if (right) return 'right';
+        return 'left';
+    });
+
+    const rows = [];
+    let i = start + 2;
+    while (i < lines.length) {
+        const trimmed = lines[i].trim();
+        if (!trimmed || !trimmed.includes('|')) break;
+        const cells = splitTableRow(trimmed);
+        const row = headers.map((_, idx) => cells[idx] ?? '');
+        rows.push(row);
+        i += 1;
+    }
+
+    return { block: { type: 'table', headers, align, rows }, next: i };
+}
 
 /**
  * Parse inline markdown tokens from a single line of text.
@@ -91,6 +163,13 @@ export function parseMarkdownBlocks(markdown) {
             continue;
         }
 
+        const table = parseTableAt(lines, i);
+        if (table) {
+            blocks.push(table.block);
+            i = table.next;
+            continue;
+        }
+
         const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
         if (headingMatch) {
             blocks.push({
@@ -149,7 +228,8 @@ export function parseMarkdownBlocks(markdown) {
                 /^(-{3,}|\*{3,}|_{3,})$/.test(next) ||
                 next.startsWith('>') ||
                 /^[-*+]\s+/.test(next) ||
-                /^\d+[.)]\s+/.test(next)
+                /^\d+[.)]\s+/.test(next) ||
+                parseTableAt(lines, i) !== null
             ) {
                 break;
             }
@@ -239,6 +319,37 @@ export function renderMarkdownFragment(markdown) {
                 appendInline(bq, line);
             });
             frag.appendChild(bq);
+        } else if (block.type === 'table') {
+            const wrap = document.createElement('div');
+            wrap.className = 'ai-md-table-wrap';
+            const table = document.createElement('table');
+            table.className = 'ai-md-table';
+
+            const thead = document.createElement('thead');
+            const headRow = document.createElement('tr');
+            block.headers.forEach((cell, idx) => {
+                const th = document.createElement('th');
+                th.style.textAlign = block.align[idx] || 'left';
+                appendInline(th, cell);
+                headRow.appendChild(th);
+            });
+            thead.appendChild(headRow);
+            table.appendChild(thead);
+
+            const tbody = document.createElement('tbody');
+            for (const row of block.rows) {
+                const tr = document.createElement('tr');
+                row.forEach((cell, idx) => {
+                    const td = document.createElement('td');
+                    td.style.textAlign = block.align[idx] || 'left';
+                    appendInline(td, cell);
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            }
+            table.appendChild(tbody);
+            wrap.appendChild(table);
+            frag.appendChild(wrap);
         } else if (block.type === 'hr') {
             const hr = document.createElement('hr');
             hr.className = 'ai-md-hr';

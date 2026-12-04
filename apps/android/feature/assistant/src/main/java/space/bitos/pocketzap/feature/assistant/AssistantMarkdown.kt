@@ -24,17 +24,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import space.bitos.pocketzap.core.ui.PzColors
@@ -46,8 +52,15 @@ private sealed interface MdBlock {
     data class OrderedList(val items: List<String>) : MdBlock
     data class CodeBlock(val code: String) : MdBlock
     data class Quote(val text: String) : MdBlock
+    data class Table(
+        val headers: List<String>,
+        val alignments: List<MdAlign>,
+        val rows: List<List<String>>,
+    ) : MdBlock
     data object Rule : MdBlock
 }
+
+private enum class MdAlign { Left, Center, Right }
 
 private val inlineRegex = Regex(
     """(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\(https?://[^\s)]+\))"""
@@ -56,6 +69,7 @@ private val headingRegex = Regex("""^(#{1,4})\s+(.+)$""")
 private val ruleRegex = Regex("""^(-{3,}|\*{3,}|_{3,})$""")
 private val bulletRegex = Regex("""^[-*+]\s+(.+)$""")
 private val orderedRegex = Regex("""^\d+[.)]\s+(.+)$""")
+private val tableDelimiterCellRegex = Regex("""^:?-{3,}:?$""")
 
 @Composable
 internal fun AssistantMarkdownText(
@@ -162,6 +176,13 @@ internal fun AssistantMarkdownText(
                             )
                         }
                     }
+                    is MdBlock.Table -> {
+                        MarkdownTable(
+                            table = block,
+                            codeBg = inlineCodeBg,
+                            linkColor = accentColor,
+                        )
+                    }
                     MdBlock.Rule -> HorizontalDivider(color = PzColors.borderSoft)
                 }
 
@@ -172,6 +193,115 @@ internal fun AssistantMarkdownText(
         }
     }
 }
+
+@Composable
+private fun MarkdownTable(
+    table: MdBlock.Table,
+    codeBg: Color,
+    linkColor: Color,
+) {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val cellStyle = remember { TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp) }
+    val minColumnWidth = 72.dp
+    val maxColumnWidth = 220.dp
+
+    val columnWidths = remember(table, measurer, density) {
+        List(table.headers.size) { column ->
+            var widest = 0
+            table.headers.forEach { text ->
+                widest = maxOf(widest, measureCellWidth(measurer, text, cellStyle, codeBg, linkColor))
+            }
+            table.rows.forEach { row ->
+                widest = maxOf(
+                    widest,
+                    measureCellWidth(measurer, row.getOrElse(column) { "" }, cellStyle, codeBg, linkColor),
+                )
+            }
+            with(density) { (widest.toDp() + 20.dp).coerceIn(minColumnWidth, maxColumnWidth) }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(PzColors.surface2)
+            .border(1.dp, PzColors.borderSoft, RoundedCornerShape(10.dp)),
+    ) {
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            MarkdownTableRow(
+                cells = table.headers,
+                widths = columnWidths,
+                alignments = table.alignments,
+                header = true,
+                codeBg = codeBg,
+                linkColor = linkColor,
+            )
+            HorizontalDivider(color = PzColors.borderSoft)
+            table.rows.forEachIndexed { index, row ->
+                MarkdownTableRow(
+                    cells = row,
+                    widths = columnWidths,
+                    alignments = table.alignments,
+                    header = false,
+                    codeBg = codeBg,
+                    linkColor = linkColor,
+                )
+                if (index < table.rows.lastIndex) {
+                    HorizontalDivider(color = PzColors.borderSoft)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTableRow(
+    cells: List<String>,
+    widths: List<Dp>,
+    alignments: List<MdAlign>,
+    header: Boolean,
+    codeBg: Color,
+    linkColor: Color,
+) {
+    Row(verticalAlignment = Alignment.Top) {
+        widths.forEachIndexed { index, width ->
+            val contentAlignment = when (alignments.getOrElse(index) { MdAlign.Left }) {
+                MdAlign.Left -> Alignment.TopStart
+                MdAlign.Center -> Alignment.TopCenter
+                MdAlign.Right -> Alignment.TopEnd
+            }
+            Box(
+                modifier = Modifier
+                    .width(width)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                contentAlignment = contentAlignment,
+            ) {
+                Text(
+                    text = formatInline(cells.getOrElse(index) { "" }, codeBg, linkColor),
+                    fontSize = if (header) 12.sp else 12.5.sp,
+                    fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
+                    lineHeight = 17.sp,
+                    color = PzColors.text,
+                )
+            }
+        }
+    }
+}
+
+private fun measureCellWidth(
+    measurer: TextMeasurer,
+    text: String,
+    style: TextStyle,
+    codeBg: Color,
+    linkColor: Color,
+): Int = measurer.measure(
+    text = formatInline(text, codeBg, linkColor),
+    style = style,
+    maxLines = 1,
+    softWrap = false,
+).size.width
 
 @Composable
 private fun StreamingCursor() {
@@ -214,6 +344,12 @@ private fun parseMarkdown(markdown: String): List<MdBlock> {
             }
             if (i < lines.size && lines[i].trim().startsWith("```")) i++
             blocks += MdBlock.CodeBlock(codeLines.joinToString("\n"))
+            continue
+        }
+        val table = parseTableAt(lines, i)
+        if (table != null) {
+            blocks += table.first
+            i = table.second
             continue
         }
         val heading = headingRegex.matchEntire(trimmed)
@@ -267,7 +403,8 @@ private fun parseMarkdown(markdown: String): List<MdBlock> {
                 ruleRegex.matches(next) ||
                 next.startsWith(">") ||
                 bulletRegex.matches(next) ||
-                orderedRegex.matches(next)
+                orderedRegex.matches(next) ||
+                parseTableAt(lines, i) != null
             ) {
                 break
             }
@@ -277,6 +414,76 @@ private fun parseMarkdown(markdown: String): List<MdBlock> {
         blocks += MdBlock.Paragraph(para.joinToString("\n"))
     }
     return blocks
+}
+
+private fun parseTableAt(lines: List<String>, start: Int): Pair<MdBlock.Table, Int>? {
+    if (start + 1 >= lines.size) return null
+    if ('|' !in lines[start]) return null
+
+    val headers = splitTableRow(lines[start])
+    if (headers.isEmpty() || headers.all { it.isEmpty() }) return null
+
+    val delimiterCells = splitTableRow(lines[start + 1])
+    if (delimiterCells.size != headers.size) return null
+    if (delimiterCells.any { !tableDelimiterCellRegex.matches(it) }) return null
+
+    val alignments = delimiterCells.map { cell ->
+        when {
+            cell.startsWith(":") && cell.endsWith(":") -> MdAlign.Center
+            cell.endsWith(":") -> MdAlign.Right
+            else -> MdAlign.Left
+        }
+    }
+
+    val rows = mutableListOf<List<String>>()
+    var i = start + 2
+    while (i < lines.size) {
+        val trimmed = lines[i].trim()
+        if (trimmed.isEmpty() || '|' !in trimmed) break
+        val cells = splitTableRow(trimmed)
+        rows += headers.indices.map { index -> cells.getOrElse(index) { "" } }
+        i++
+    }
+
+    return MdBlock.Table(headers, alignments, rows) to i
+}
+
+private fun splitTableRow(line: String): List<String> {
+    var source = line.trim()
+    if (source.startsWith("|")) source = source.drop(1)
+    if (source.endsWith("|") && !source.endsWith("\\|")) source = source.dropLast(1)
+
+    val cells = mutableListOf<String>()
+    val current = StringBuilder()
+    var inCode = false
+    var escaped = false
+
+    for (ch in source) {
+        if (escaped) {
+            if (ch != '|') current.append('\\')
+            current.append(ch)
+            escaped = false
+            continue
+        }
+        when (ch) {
+            '\\' -> escaped = true
+            '`' -> {
+                inCode = !inCode
+                current.append(ch)
+            }
+            '|' -> {
+                if (inCode) {
+                    current.append(ch)
+                } else {
+                    cells += current.toString().trim().replace("\\|", "|")
+                    current.setLength(0)
+                }
+            }
+            else -> current.append(ch)
+        }
+    }
+    cells += current.toString().trim().replace("\\|", "|")
+    return cells
 }
 
 private fun formatInline(

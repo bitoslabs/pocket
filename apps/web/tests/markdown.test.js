@@ -37,3 +37,36 @@ test('parseMarkdownBlocks parses headings, lists, quotes, and streaming code fen
         { type: 'code', lang: 'json', code: '{"ok": true}' },
     ]);
 });
+
+test('parseMarkdownBlocks parses tables with alignment, escaped pipes, and ragged rows', () => {
+    const md = [
+        '| Item | Amount | Note |',
+        '| :--- | ---: | :---: |',
+        '| Food | 45,000 | **daily** |',
+        '| `a|b` | 1,000 | \\| literal |',
+        '| Extra |',
+        '',
+        'After paragraph',
+    ].join('\n');
+
+    assert.deepEqual(parseMarkdownBlocks(md), [
+        {
+            type: 'table',
+            headers: ['Item', 'Amount', 'Note'],
+            align: ['left', 'right', 'center'],
+            rows: [
+                ['Food', '45,000', '**daily**'],
+                ['`a|b`', '1,000', '| literal'],
+                ['Extra', '', ''],
+            ],
+        },
+        { type: 'paragraph', lines: ['After paragraph'] },
+    ]);
+});
+
+test('parseMarkdownBlocks keeps an incomplete table as a paragraph while streaming', () => {
+    const md = ['| Item | Amount |', '| 1 | 2 |'].join('\n');
+    assert.deepEqual(parseMarkdownBlocks(md), [
+        { type: 'paragraph', lines: ['| Item | Amount |', '| 1 | 2 |'] },
+    ]);
+});

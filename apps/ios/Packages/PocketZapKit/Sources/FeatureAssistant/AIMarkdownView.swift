@@ -85,9 +85,65 @@ struct AIMarkdownView: View {
                     .foregroundStyle(PocketZapColors.text2)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        case .table(let headers, let alignments, let rows):
+            tableBlock(headers: headers, alignments: alignments, rows: rows)
         case .rule:
             Divider().overlay(PocketZapColors.borderSoft)
         }
+    }
+
+    @ViewBuilder
+    private func tableBlock(
+        headers: [String],
+        alignments: [TableAlignment],
+        rows: [[String]]
+    ) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(headers.enumerated()), id: \.offset) { index, cell in
+                        tableCell(
+                            cell,
+                            alignment: alignments.indices.contains(index) ? alignments[index] : .leading,
+                            isHeader: true
+                        )
+                    }
+                }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        ForEach(Array(headers.indices), id: \.self) { index in
+                            tableCell(
+                                row.indices.contains(index) ? row[index] : "",
+                                alignment: alignments.indices.contains(index) ? alignments[index] : .leading,
+                                isHeader: false
+                            )
+                        }
+                    }
+                }
+            }
+            .background(PocketZapColors.surface2)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+            )
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tableCell(_ raw: String, alignment: TableAlignment, isHeader: Bool) -> some View {
+        inlineText(raw)
+            .font(isHeader ? .caption.weight(.semibold) : .caption)
+            .foregroundStyle(PocketZapColors.text)
+            .frame(minWidth: 72, maxWidth: .infinity, alignment: alignment.swiftUI)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(isHeader ? PocketZapColors.surface3 : Color.clear)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(PocketZapColors.borderSoft)
+                    .frame(height: 1)
+            }
     }
 
     private func inlineText(_ raw: String) -> Text {
@@ -109,7 +165,22 @@ struct AIMarkdownView: View {
         case orderedList([String])
         case codeBlock(String)
         case quote(String)
+        case table(headers: [String], alignments: [TableAlignment], rows: [[String]])
         case rule
+    }
+
+    private enum TableAlignment {
+        case leading
+        case center
+        case trailing
+
+        var swiftUI: Alignment {
+            switch self {
+            case .leading: .leading
+            case .center: .center
+            case .trailing: .trailing
+            }
+        }
     }
 
     private static func parseBlocks(_ markdown: String) -> [Block] {
@@ -138,6 +209,12 @@ struct AIMarkdownView: View {
                     i += 1
                 }
                 blocks.append(.codeBlock(codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            if let (table, nextIndex) = parseTable(lines, at: i) {
+                blocks.append(table)
+                i = nextIndex
                 continue
             }
 
@@ -200,7 +277,8 @@ struct AIMarkdownView: View {
                     || isHorizontalRule(next)
                     || next.hasPrefix(">")
                     || stripBulletPrefix(next) != nil
-                    || stripOrderedPrefix(next) != nil {
+                    || stripOrderedPrefix(next) != nil
+                    || parseTable(lines, at: i) != nil {
                     break
                 }
                 paraLines.append(lines[i])
@@ -209,6 +287,87 @@ struct AIMarkdownView: View {
             blocks.append(.paragraph(paraLines.joined(separator: "\n")))
         }
         return blocks
+    }
+
+    private static func parseTable(_ lines: [String], at start: Int) -> (Block, Int)? {
+        guard start + 1 < lines.count, lines[start].contains("|") else { return nil }
+
+        let headers = splitTableRow(lines[start])
+        guard !headers.isEmpty, headers.contains(where: { !$0.isEmpty }) else { return nil }
+
+        let delimiterCells = splitTableRow(lines[start + 1])
+        guard delimiterCells.count == headers.count else { return nil }
+
+        var alignments: [TableAlignment] = []
+        for cell in delimiterCells {
+            guard let alignment = parseTableAlignment(cell) else { return nil }
+            alignments.append(alignment)
+        }
+
+        var rows: [[String]] = []
+        var i = start + 2
+        while i < lines.count {
+            let trimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || !trimmed.contains("|") { break }
+            let cells = splitTableRow(trimmed)
+            rows.append(headers.indices.map { index in
+                index < cells.count ? cells[index] : ""
+            })
+            i += 1
+        }
+
+        return (.table(headers: headers, alignments: alignments, rows: rows), i)
+    }
+
+    private static func parseTableAlignment(_ cell: String) -> TableAlignment? {
+        var text = cell
+        let leadingColon = text.hasPrefix(":")
+        if leadingColon { text.removeFirst() }
+        let trailingColon = text.hasSuffix(":")
+        if trailingColon { text.removeLast() }
+
+        guard text.count >= 3, text.allSatisfy({ $0 == "-" }) else { return nil }
+        if leadingColon && trailingColon { return .center }
+        if trailingColon { return .trailing }
+        return .leading
+    }
+
+    private static func splitTableRow(_ line: String) -> [String] {
+        var source = line.trimmingCharacters(in: .whitespaces)
+        if source.hasPrefix("|") { source.removeFirst() }
+        if source.hasSuffix("|") && !source.hasSuffix("\\|") { source.removeLast() }
+
+        var cells: [String] = []
+        var current = ""
+        var inCode = false
+        var escaped = false
+
+        for ch in source {
+            if escaped {
+                if ch != "|" { current.append("\\") }
+                current.append(ch)
+                escaped = false
+                continue
+            }
+            switch ch {
+            case "\\":
+                escaped = true
+            case "`":
+                inCode.toggle()
+                current.append(ch)
+            case "|":
+                if inCode {
+                    current.append(ch)
+                } else {
+                    cells.append(current.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\\|", with: "|"))
+                    current = ""
+                }
+            default:
+                current.append(ch)
+            }
+        }
+        cells.append(current.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "\\|", with: "|"))
+        return cells
     }
 
     private static func parseHeading(_ line: String) -> (Int, String)? {

@@ -21,6 +21,7 @@ import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.ProfileMetadata
 import space.bitos.pocketzap.core.rustbridge.RelayStatus
 import space.bitos.pocketzap.core.rustbridge.SyncStatus
+import space.bitos.pocketzap.core.rustbridge.SyncedPreferences
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.security.SecretVault
 import space.bitos.pocketzap.core.security.UnlockPreferences
@@ -51,6 +52,7 @@ data class SettingsUiState(
     val conversionResult: String = "",
     val quotes: List<PriceQuote> = emptyList(),
     val syncStatus: SyncStatus = SyncStatus(),
+    val syncedPreferences: SyncedPreferences? = null,
     val generatedNsec: String? = null,
     val storedKeyAvailable: Boolean = false,
     val remoteSessionAvailable: Boolean = false,
@@ -840,8 +842,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val report = repository.syncPull()
+                val prefs = if (report.merged > 0) runCatching { repository.getPreferences() }.getOrNull() else null
                 state = state.copy(
                     syncStatus = repository.syncStatus(),
+                    syncedPreferences = prefs ?: state.syncedPreferences,
                     message = "Pull: ${report.fetched} fetched, ${report.merged} merged" +
                         if (report.error.isBlank()) "" else " · ${report.error}",
                 )

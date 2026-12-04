@@ -13,6 +13,7 @@
  */
 
 import { eventBus, Events } from '../core/event-bus.js';
+import { getLanguage, setLanguage } from '../core/i18n.js';
 import { store } from '../core/state.js';
 import { GUEST, currentOwner } from '../core/account.js';
 import { authService } from './auth-service.js';
@@ -27,6 +28,7 @@ import { ledgerService } from './ledger-service.js';
 
 const APP_TAG = 'nostr-zap-journal';
 const KIND_APP_DATA = 30078;
+const PREFERENCES_ID = 'preferences_default';
 
 /** entity -> IndexedDB object store */
 const ENTITY_STORE = {
@@ -50,6 +52,7 @@ class SyncService {
     this._flushing = false;
     this._flushTimer = null;
     this._pullSubId = null;
+    this._applyingRemotePreferences = false;
     this.online = typeof navigator !== 'undefined' ? navigator.onLine : true;
     this.status = 'idle'; // idle | syncing | error
     this.pending = 0;
@@ -111,6 +114,47 @@ class SyncService {
       this.status = 'idle';
       this.error = '';
       this._publishStatus();
+    });
+
+    eventBus.on(Events.LANGUAGE_CHANGED, ({ lang } = {}) => {
+      if (this._applyingRemotePreferences || !lang) return;
+      this.publishPreferences({ appLang: lang });
+    });
+  }
+
+  /** Queue updated user preferences (language / privacy mode) for encrypted NIP-78 sync. */
+  async publishPreferences({ appLang, hideBalances } = {}) {
+    const owner = currentOwner();
+    if (owner === GUEST || !authService.isAuthenticated()) return;
+
+    const prevUpdatedAt = Number(storageService.getLocal(`sync_prefs_updated_at_${owner}`, 0)) || 0;
+    const updatedAt = Math.max(Date.now(), prevUpdatedAt + 1);
+    const resolvedLang = ['lo', 'th', 'en'].includes(appLang) ? appLang : getLanguage();
+    const resolvedHide =
+      typeof hideBalances === 'boolean'
+        ? hideBalances
+        : storageService.getLocal('sync_prefs_hide_balances', null);
+
+    storageService.setLocal(`sync_prefs_updated_at_${owner}`, updatedAt);
+    if (typeof resolvedHide === 'boolean') {
+      storageService.setLocal('sync_prefs_hide_balances', resolvedHide);
+    }
+
+    const payload = {
+      id: PREFERENCES_ID,
+      owner,
+      appLang: resolvedLang,
+      ...(typeof resolvedHide === 'boolean' ? { hideBalances: resolvedHide } : {}),
+      updatedAt,
+    };
+
+    await outbox.enqueue({
+      entity: 'preferences',
+      entityId: PREFERENCES_ID,
+      op: 'upsert',
+      owner,
+      payload,
+      updatedAt,
     });
   }
 
@@ -331,6 +375,10 @@ class SyncService {
       if (!match) return;
 
       const [, entity, entityId] = match;
+      if (entity === 'preferences') {
+        await this._mergePreferencesEvent(event, owner);
+        return;
+      }
       const storeName = ENTITY_STORE[entity];
       if (!storeName) return;
 
@@ -357,6 +405,30 @@ class SyncService {
       }
     } catch (e) {
       console.warn('[Sync] Could not merge remote event:', e?.message || e);
+    }
+  }
+
+  async _mergePreferencesEvent(event, owner) {
+    const plaintext = await authService.decrypt(owner, event.content);
+    const payload = JSON.parse(plaintext);
+    const updatedAt = Number(payload?.updatedAt) || event.created_at * 1000;
+    const existingUpdatedAt = Number(storageService.getLocal(`sync_prefs_updated_at_${owner}`, 0)) || 0;
+    if (existingUpdatedAt >= updatedAt) return;
+
+    storageService.setLocal(`sync_prefs_updated_at_${owner}`, updatedAt);
+    if (payload.deleted || !payload.data) return;
+
+    const { appLang, hideBalances } = payload.data;
+    if (typeof hideBalances === 'boolean') {
+      storageService.setLocal('sync_prefs_hide_balances', hideBalances);
+    }
+    if (['lo', 'th', 'en'].includes(appLang) && appLang !== getLanguage()) {
+      this._applyingRemotePreferences = true;
+      try {
+        setLanguage(appLang, { persist: true });
+      } finally {
+        this._applyingRemotePreferences = false;
+      }
     }
   }
 

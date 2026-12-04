@@ -31,6 +31,7 @@ public struct PocketZapRootView: View {
     @StateObject private var theme = PocketZapThemeStore()
     @StateObject private var i18n = PocketZapLocalizationStore()
     @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
+    @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     @AppStorage("pocketzap.profileName") private var profileName = ""
     @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
     @AppStorage("pocketzap.profileNip05") private var profileNip05 = ""
@@ -149,6 +150,19 @@ public struct PocketZapRootView: View {
         }
         #endif
         .task { await start() }
+        .onChange(of: model.syncedPreferences) { _, next in
+            applySyncedPreferences(next)
+        }
+    }
+
+    private func applySyncedPreferences(_ prefs: SyncedPreferencesDTO?) {
+        guard let prefs, prefs.updatedAt > 0 else { return }
+        if let code = prefs.appLang, let lang = PocketZapLanguage.fromCode(code), i18n.language != lang {
+            i18n.language = lang
+        }
+        if let hide = prefs.hideBalances, hideBalances != hide {
+            hideBalances = hide
+        }
     }
 
     private func start() async {
@@ -157,6 +171,7 @@ public struct PocketZapRootView: View {
         }()
         await runUnlockFlow()
         await minSplash
+        applySyncedPreferences(model.syncedPreferences)
         withAnimation(.easeOut(duration: 0.3)) {
             isBooting = false
         }

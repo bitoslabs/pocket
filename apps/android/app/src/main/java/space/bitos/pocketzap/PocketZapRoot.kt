@@ -60,7 +60,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
+import space.bitos.pocketzap.core.ui.LocalPzLocalization
 import space.bitos.pocketzap.core.ui.PzColors
+import space.bitos.pocketzap.core.ui.PzLanguage
 import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.feature.assistant.AssistantScreen
 import space.bitos.pocketzap.feature.budgets.BudgetsScreen
@@ -97,6 +99,7 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     var settingsInitialPage by remember { mutableStateOf<String?>(null) }
     var selectedTab by rememberSaveable { mutableStateOf("dashboard") }
     val context = LocalContext.current
+    val localization = LocalPzLocalization.current
     val repository = remember { PocketZapRepository() }
     var showOnboarding by remember { mutableStateOf(false) }
     var onboardingOwner by remember { mutableStateOf("guest") }
@@ -104,6 +107,16 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         if (!repository.isCoreAvailable) return@LaunchedEffect
         runCatching {
+            val prefs = repository.getPreferences()
+            if (prefs.updatedAt > 0L) {
+                PzLanguage.fromCode(prefs.appLang)?.let { localization.setLanguage(it) }
+                prefs.hideBalances?.let { hidden ->
+                    context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("hide_balances", hidden)
+                        .apply()
+                }
+            }
             val owner = repository.authInfo().npub.orEmpty().ifBlank { "guest" }
             onboardingOwner = owner
             if (!OnboardingPrefs.isCompleted(context, owner)) {

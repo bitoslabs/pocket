@@ -245,6 +245,7 @@ fun DashboardScreen(
                     onToggleHideBalances = {
                         hideBalances = !hideBalances
                         uiPrefs.edit().putBoolean("hide_balances", hideBalances).apply()
+                        viewModel.saveHideBalances(hideBalances)
                     },
                 )
             }

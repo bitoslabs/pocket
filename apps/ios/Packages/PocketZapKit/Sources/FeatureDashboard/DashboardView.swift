@@ -253,9 +253,11 @@ public struct DashboardView: View {
                         .foregroundStyle(.white.opacity(0.82))
                     Spacer()
                     Button {
+                        let next = !hideBalances
                         withAnimation(.easeOut(duration: 0.18)) {
-                            hideBalances.toggle()
+                            hideBalances = next
                         }
+                        Task { await model.saveSyncedPreferences(hideBalances: next) }
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: hideBalances ? "eye.slash.fill" : "eye.fill")

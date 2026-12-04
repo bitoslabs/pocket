@@ -228,6 +228,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun budgetName(budgetId: String): String = state.budgetNames[budgetId] ?: budgetId
 
+    fun saveHideBalances(hideBalances: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.savePreferences(hideBalances = hideBalances) }
+        }
+    }
+
     private fun Boolean?.orFalse(): Boolean = this == true
 
     private fun currentMonthRangeMs(): Pair<Long, Long> {

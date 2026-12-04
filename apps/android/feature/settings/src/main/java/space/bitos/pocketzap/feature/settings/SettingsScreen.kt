@@ -235,6 +235,18 @@ fun SettingsScreen(
 ) {
     val state = viewModel.state
     val context = LocalContext.current
+    val localization = LocalPzLocalization.current
+    LaunchedEffect(state.syncedPreferences) {
+        val prefs = state.syncedPreferences ?: return@LaunchedEffect
+        if (prefs.updatedAt <= 0L) return@LaunchedEffect
+        PzLanguage.fromCode(prefs.appLang)?.let { localization.setLanguage(it) }
+        prefs.hideBalances?.let { hidden ->
+            context.getSharedPreferences("pocketzap.ui", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("hide_balances", hidden)
+                .apply()
+        }
+    }
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName

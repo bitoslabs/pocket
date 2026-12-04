@@ -49,6 +49,7 @@ public final class AppModel {
     public private(set) var recurringStats: RecurringStatsDTO?
     public private(set) var prices: [PriceQuoteDTO] = []
     public private(set) var syncStatus: SyncStatusDTO?
+    public private(set) var syncedPreferences: SyncedPreferencesDTO?
     public private(set) var relays: [String] = []
     public private(set) var relayProbes: [RelayProbeDTO] = []
     public private(set) var authInfo: AuthInfoDTO?
@@ -240,6 +241,9 @@ public final class AppModel {
         else if case .failure(let error) = pricesRes { handle(error) }
         if case .success(let value) = syncRes { syncStatus = value }
         else if case .failure(let error) = syncRes { handle(error) }
+        if let prefs = try? await c.preferences() {
+            syncedPreferences = prefs
+        }
 
         hasLoadedDashboard = true
 
@@ -448,7 +452,7 @@ public final class AppModel {
     public func saveSyncedPreferences(appLang: String? = nil, hideBalances: Bool? = nil) async {
         guard isAvailable else { return }
         do {
-            _ = try await client.savePreferences(appLang: appLang, hideBalances: hideBalances)
+            syncedPreferences = try await client.savePreferences(appLang: appLang, hideBalances: hideBalances)
             scheduleAutoFlush()
         } catch {
             handle(error)

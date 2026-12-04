@@ -114,10 +114,12 @@ import space.bitos.pocketzap.core.rustbridge.PriceQuote
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPageHeader
+import space.bitos.pocketzap.core.ui.PzTwoPaneLayout
 import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
@@ -198,6 +200,7 @@ fun TransactionsScreen(
     }
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val windowPosture = LocalPzWindowPosture.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val uiPrefs = remember(context) {
         context.getSharedPreferences("pocketzap.ui", android.content.Context.MODE_PRIVATE)
@@ -220,16 +223,14 @@ fun TransactionsScreen(
             onRefresh = viewModel::load,
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = PocketZapSpacing.lg.dp,
-                end = PocketZapSpacing.lg.dp,
-                top = PocketZapSpacing.lg.dp,
-                bottom = PocketZapSpacing.xxl.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
-        ) {
+        val horizontalPad = if (windowPosture.isCoverCompact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp
+        val listPadding = PaddingValues(
+            start = horizontalPad,
+            end = horizontalPad,
+            top = PocketZapSpacing.lg.dp,
+            bottom = PocketZapSpacing.xxl.dp,
+        )
+        val renderOverviewItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             item {
                 PzPageHeader(
                     icon = Icons.Filled.AccountBalanceWallet,
@@ -264,7 +265,6 @@ fun TransactionsScreen(
                     },
                 )
             }
-
             item {
                 MonthNavCard(
                     monthAnchor = state.monthAnchor,
@@ -272,7 +272,6 @@ fun TransactionsScreen(
                     onNext = { viewModel.shiftMonth(1) },
                 )
             }
-
             if (monthTransactions.isNotEmpty()) {
                 val fiatRate = viewModel.fiatRate()
                 item {
@@ -306,7 +305,6 @@ fun TransactionsScreen(
                     )
                 }
             }
-
             if (!state.coreAvailable) {
                 item {
                     PzBanner(
@@ -316,10 +314,10 @@ fun TransactionsScreen(
                 }
             }
             state.error?.let { message ->
-                item {
-                    PzBanner(message = message, isError = true)
-                }
+                item { PzBanner(message = message, isError = true) }
             }
+        }
+        val renderTransactionListItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             if (showSearch || state.query.isNotBlank()) {
                 item {
                     PzField(
@@ -343,7 +341,6 @@ fun TransactionsScreen(
                     )
                 }
             }
-
             if (showFilters || state.filterType != null || state.filterCategory != null) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -389,7 +386,6 @@ fun TransactionsScreen(
                     }
                 }
             }
-
             if (state.loading) {
                 item { PzLoading() }
             } else if (visible.isEmpty()) {
@@ -432,11 +428,7 @@ fun TransactionsScreen(
                 }
             } else {
                 val fiatRate = viewModel.fiatRate()
-                val displayUnit = if (state.displayUnit == "fiat" && fiatRate > 0) {
-                    "fiat"
-                } else {
-                    "sats"
-                }
+                val displayUnit = if (state.displayUnit == "fiat" && fiatRate > 0) "fiat" else "sats"
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
@@ -503,6 +495,37 @@ fun TransactionsScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (windowPosture.isTwoPane) {
+            PzTwoPaneLayout(
+                primaryWeight = 0.46f,
+                primaryPane = {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = listPadding,
+                        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+                        content = renderOverviewItems,
+                    )
+                },
+                secondaryPane = {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = listPadding,
+                        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+                        content = renderTransactionListItems,
+                    )
+                },
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = listPadding,
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+            ) {
+                renderOverviewItems()
+                renderTransactionListItems()
             }
         }
         }

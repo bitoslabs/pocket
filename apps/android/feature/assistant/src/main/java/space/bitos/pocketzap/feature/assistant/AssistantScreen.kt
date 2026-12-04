@@ -91,6 +91,7 @@ import kotlinx.coroutines.withContext
 import space.bitos.pocketzap.core.ai.AiTransactionDraft
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.ui.LocalPzLocalization
+import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -117,6 +118,7 @@ fun AssistantScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     var attachment by remember { mutableStateOf<ComposerImage?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
+    val windowPosture = LocalPzWindowPosture.current
     val context = LocalContext.current
     val density = LocalDensity.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -279,6 +281,9 @@ fun AssistantScreen(
         }
 
         if (state.authenticated) {
+            if (windowPosture.isTabletop) {
+                Spacer(Modifier.height(windowPosture.hingeHeightDp.coerceAtLeast(12.dp)))
+            }
             val canSend = draft.isNotBlank() || attachment != null
             val composerShape = RoundedCornerShape(22.dp)
             Column(

@@ -9,6 +9,7 @@ import UIKit
 
 public struct TransactionsView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @Environment(\.pocketZapLayoutMode) private var layoutMode
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
@@ -220,72 +221,99 @@ public struct TransactionsView: View {
                 }
                 .padding(PocketZapSpacing.lg)
             }
+        } else if layoutMode == .twoPane {
+            PocketZapTwoPane(spacing: PocketZapSpacing.md) {
+                ScrollView {
+                    overviewColumn
+                        .padding(.bottom, PocketZapSpacing.xl)
+                }
+                .refreshable { await model.refreshAll() }
+            } secondary: {
+                ScrollView {
+                    listColumn
+                        .padding(.bottom, PocketZapSpacing.xl)
+                }
+                .refreshable { await model.refreshAll() }
+            }
         } else {
             ScrollView {
                 VStack(spacing: PocketZapSpacing.sm) {
-                    monthNav
-                        .padding(.horizontal, PocketZapSpacing.lg)
-
-                    if !model.transactions.isEmpty {
-                        statGrid
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                        splitCard
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                        donutCard
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                        budgetsCard
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                    }
-
-                    if let error = model.errorMessage {
-                        PocketZapErrorBanner(message: error) { model.clearError() }
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                    }
-
-                    if isFilterExpanded || filter != nil {
-                        filterBar
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    if isSearchExpanded || !searchText.isEmpty {
-                        searchField
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    if filteredTransactions.isEmpty {
-                        let hasAnyData = !model.transactions.isEmpty
-                        let monthIsEmpty = monthTransactions.isEmpty
-                        PocketZapEmptyState(
-                            title: !hasAnyData
-                                ? "No transactions yet"
-                                : monthIsEmpty
-                                    ? "No transactions in this month"
-                                    : "No matching transactions",
-                            message: !hasAnyData
-                                ? "Record income, spending, transfers or investments to start your ledger."
-                                : monthIsEmpty
-                                    ? "Move to another month or add a new entry."
-                                    : "Try a different search or filter, or add a new entry.",
-                            systemImage: "list.bullet.rectangle",
-                            actionTitle: !hasAnyData || monthIsEmpty
-                                ? "Add transaction"
-                                : "Clear filters",
-                            action: {
-                                if !hasAnyData || monthIsEmpty {
-                                    sheet = .create(type: nil)
-                                } else {
-                                    clearFilters()
-                                }
-                            }
-                        )
-                        .padding(.horizontal, PocketZapSpacing.lg)
-                    }
-
-                    ledgerSection
-                        .padding(.horizontal, PocketZapSpacing.lg)
+                    overviewColumn
+                    listColumn
                 }
                 .padding(.bottom, PocketZapSpacing.xl)
             }
             .refreshable { await model.refreshAll() }
+        }
+    }
+
+    @ViewBuilder
+    private var overviewColumn: some View {
+        VStack(spacing: PocketZapSpacing.sm) {
+            monthNav
+                .padding(.horizontal, PocketZapSpacing.lg)
+
+            if !model.transactions.isEmpty {
+                statGrid
+                    .padding(.horizontal, PocketZapSpacing.lg)
+                splitCard
+                    .padding(.horizontal, PocketZapSpacing.lg)
+                donutCard
+                    .padding(.horizontal, PocketZapSpacing.lg)
+                budgetsCard
+                    .padding(.horizontal, PocketZapSpacing.lg)
+            }
+
+            if let error = model.errorMessage {
+                PocketZapErrorBanner(message: error) { model.clearError() }
+                    .padding(.horizontal, PocketZapSpacing.lg)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var listColumn: some View {
+        VStack(spacing: PocketZapSpacing.sm) {
+            if isFilterExpanded || filter != nil {
+                filterBar
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            if isSearchExpanded || !searchText.isEmpty {
+                searchField
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            if filteredTransactions.isEmpty {
+                let hasAnyData = !model.transactions.isEmpty
+                let monthIsEmpty = monthTransactions.isEmpty
+                PocketZapEmptyState(
+                    title: !hasAnyData
+                        ? "No transactions yet"
+                        : monthIsEmpty
+                            ? "No transactions in this month"
+                            : "No matching transactions",
+                    message: !hasAnyData
+                        ? "Record income, spending, transfers or investments to start your ledger."
+                        : monthIsEmpty
+                            ? "Move to another month or add a new entry."
+                            : "Try a different search or filter, or add a new entry.",
+                    systemImage: "list.bullet.rectangle",
+                    actionTitle: !hasAnyData || monthIsEmpty
+                        ? "Add transaction"
+                        : "Clear filters",
+                    action: {
+                        if !hasAnyData || monthIsEmpty {
+                            sheet = .create(type: nil)
+                        } else {
+                            clearFilters()
+                        }
+                    }
+                )
+                .padding(.horizontal, PocketZapSpacing.lg)
+            }
+
+            ledgerSection
+                .padding(.horizontal, PocketZapSpacing.lg)
         }
     }
 

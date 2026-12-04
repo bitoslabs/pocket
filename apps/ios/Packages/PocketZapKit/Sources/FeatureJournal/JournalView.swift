@@ -8,6 +8,7 @@ import UIKit
 
 public struct JournalView: View {
     @Environment(\.pocketZapCompact) private var compact
+    @Environment(\.pocketZapLayoutMode) private var layoutMode
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
@@ -225,87 +226,116 @@ public struct JournalView: View {
                 }
                 .padding(PocketZapSpacing.lg)
             }
+        } else if layoutMode == .twoPane {
+            PocketZapTwoPane(spacing: PocketZapSpacing.md) {
+                ScrollView {
+                    overviewPane
+                        .padding(.top, PocketZapSpacing.xs)
+                        .padding(.bottom, PocketZapSpacing.xl)
+                }
+                .refreshable { await model.refreshAll() }
+            } secondary: {
+                ScrollView {
+                    timelinePane
+                        .padding(.top, PocketZapSpacing.xs)
+                        .padding(.bottom, PocketZapSpacing.xl)
+                }
+                .refreshable { await model.refreshAll() }
+            }
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: PocketZapSpacing.lg, pinnedViews: [.sectionHeaders]) {
-                    if let error = model.errorMessage {
-                        PocketZapErrorBanner(message: error) { model.clearError() }
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                    }
-
-                    if isCalendarMode {
-                        calendarSection
-                            .padding(.horizontal, PocketZapSpacing.lg)
-                    } else {
-                        storiesSection
-                        if !hasEntryToday {
-                            writeTodayPromptPill
-                                .padding(.horizontal, PocketZapSpacing.lg)
-                        }
-                    }
-
-                    entriesSectionHeader
-
-                    if isFilterExpanded || selectedTag != nil {
-                        filterStrip
-                    }
-
-                    if groupedEntries.isEmpty {
-                        PocketZapEmptyState(
-                            title: searchText.isEmpty && selectedTag == nil ? "Nothing here yet" : "No matching entries",
-                            message: searchText.isEmpty && selectedTag == nil
-                                ? "Capture a quick thought or reflection to start your timeline."
-                                : "Try clearing your search or tag filter.",
-                            systemImage: "book.closed",
-                            actionTitle: searchText.isEmpty && selectedTag == nil ? "New Entry" : "Clear filters",
-                            action: {
-                                if searchText.isEmpty && selectedTag == nil {
-                                    sheet = .create(Date())
-                                } else {
-                                    searchText = ""
-                                    selectedTag = nil
-                                }
-                            }
-                        )
-                        .padding(.horizontal, PocketZapSpacing.lg)
-                    } else {
-                        ForEach(groupedEntries) { group in
-                            Section {
-                                VStack(spacing: PocketZapSpacing.sm) {
-                                    ForEach(group.entries) { entry in
-                                        journalTimelineCard(entry)
-                                            .contentShape(Rectangle())
-                                            .onTapGesture { sheet = .edit(entry) }
-                                            .contextMenu {
-                                                Button {
-                                                    sheet = .edit(entry)
-                                                } label: {
-                                                    Label("Edit", systemImage: "pencil")
-                                                }
-                                                Button(role: .destructive) {
-                                                    pendingDelete = entry
-                                                } label: {
-                                                    Label("Delete", systemImage: "trash")
-                                                }
-                                            }
-                                    }
-                                }
-                                .padding(.horizontal, PocketZapSpacing.lg)
-                            } header: {
-                                Text(group.headerTitle)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(PocketZapColors.muted)
-                                    .frame(maxWidth: .infinity, alignment: .center)
-                                    .padding(.vertical, 6)
-                                    .background(PocketZapColors.bg)
-                            }
-                        }
-                    }
+                    overviewPane
+                    timelinePane
                 }
                 .padding(.top, PocketZapSpacing.xs)
                 .padding(.bottom, PocketZapSpacing.xl)
             }
             .refreshable { await model.refreshAll() }
+        }
+    }
+
+    @ViewBuilder
+    private var overviewPane: some View {
+        VStack(alignment: .leading, spacing: PocketZapSpacing.lg) {
+            if let error = model.errorMessage {
+                PocketZapErrorBanner(message: error) { model.clearError() }
+                    .padding(.horizontal, PocketZapSpacing.lg)
+            }
+
+            if isCalendarMode {
+                calendarSection
+                    .padding(.horizontal, PocketZapSpacing.lg)
+            } else {
+                storiesSection
+                if !hasEntryToday {
+                    writeTodayPromptPill
+                        .padding(.horizontal, PocketZapSpacing.lg)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var timelinePane: some View {
+        LazyVStack(alignment: .leading, spacing: PocketZapSpacing.lg, pinnedViews: [.sectionHeaders]) {
+            entriesSectionHeader
+
+            if isFilterExpanded || selectedTag != nil {
+                filterStrip
+            }
+
+            if groupedEntries.isEmpty {
+                PocketZapEmptyState(
+                    title: searchText.isEmpty && selectedTag == nil ? "Nothing here yet" : "No matching entries",
+                    message: searchText.isEmpty && selectedTag == nil
+                        ? "Capture a quick thought or reflection to start your timeline."
+                        : "Try clearing your search or tag filter.",
+                    systemImage: "book.closed",
+                    actionTitle: searchText.isEmpty && selectedTag == nil ? "New Entry" : "Clear filters",
+                    action: {
+                        if searchText.isEmpty && selectedTag == nil {
+                            sheet = .create(Date())
+                        } else {
+                            searchText = ""
+                            selectedTag = nil
+                        }
+                    }
+                )
+                .padding(.horizontal, PocketZapSpacing.lg)
+            } else {
+                ForEach(groupedEntries) { group in
+                    Section {
+                        VStack(spacing: PocketZapSpacing.sm) {
+                            ForEach(group.entries) { entry in
+                                journalTimelineCard(entry)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { sheet = .edit(entry) }
+                                    .contextMenu {
+                                        Button {
+                                            sheet = .edit(entry)
+                                        } label: {
+                                            Label("Edit", systemImage: "pencil")
+                                        }
+                                        Button(role: .destructive) {
+                                            pendingDelete = entry
+                                        } label: {
+                                            Label("Delete", systemImage: "trash")
+                                        }
+                                    }
+                            }
+                        }
+                        .padding(.horizontal, PocketZapSpacing.lg)
+                    } header: {
+                        Text(group.headerTitle)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.muted)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 6)
+                            .background(PocketZapColors.bg)
+                    }
+                }
+            }
         }
     }
 

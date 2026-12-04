@@ -111,6 +111,7 @@ import space.bitos.pocketzap.core.rustbridge.JournalEntry
 import space.bitos.pocketzap.core.rustbridge.JournalMoods
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
@@ -118,6 +119,7 @@ import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzConfirmDialog
 import space.bitos.pocketzap.core.ui.PzEmpty
 import space.bitos.pocketzap.core.ui.PzField
+import space.bitos.pocketzap.core.ui.PzTwoPaneLayout
 import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzLoading
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
@@ -207,6 +209,7 @@ fun JournalScreen(
     }
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val windowPosture = LocalPzWindowPosture.current
     if (showEditor) {
         JournalFullScreenEditor(
             initial = editing,
@@ -242,16 +245,14 @@ fun JournalScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = PocketZapSpacing.lg.dp,
-                end = PocketZapSpacing.lg.dp,
-                top = PocketZapSpacing.md.dp,
-                bottom = PocketZapSpacing.xxl.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
-        ) {
+        val horizontalPad = if (windowPosture.isCoverCompact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp
+        val listPadding = PaddingValues(
+            start = horizontalPad,
+            end = horizontalPad,
+            top = PocketZapSpacing.md.dp,
+            bottom = PocketZapSpacing.xxl.dp,
+        )
+        val renderOverviewItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             item {
                 JournalPillHeader(
                     entryCount = state.entries.size,
@@ -339,7 +340,8 @@ fun JournalScreen(
                     )
                 }
             }
-
+        }
+        val renderTimelineItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -533,6 +535,37 @@ fun JournalScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (windowPosture.isTwoPane) {
+            PzTwoPaneLayout(
+                primaryWeight = 0.44f,
+                primaryPane = {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = listPadding,
+                        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+                        content = renderOverviewItems,
+                    )
+                },
+                secondaryPane = {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = listPadding,
+                        verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+                        content = renderTimelineItems,
+                    )
+                },
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = listPadding,
+                verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+            ) {
+                renderOverviewItems()
+                renderTimelineItems()
             }
         }
         }

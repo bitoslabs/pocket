@@ -313,10 +313,15 @@ public final class AIClient {
             }
         }
 
+        // `URLSession.AsyncBytes.lines` does not reliably surface the blank
+        // separator lines that delimit SSE events (it drops them), so also flush
+        // the pending event whenever a new `event:` line starts. Without this
+        // every event is coalesced and never parsed, leaving an empty reply.
         for try await line in bytes.lines {
             if line.isEmpty {
                 try consume()
             } else if line.hasPrefix("event:") {
+                try consume()
                 event = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             } else if line.hasPrefix("data:") {
                 dataLines.append(String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces))

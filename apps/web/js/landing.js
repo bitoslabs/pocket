@@ -169,7 +169,7 @@ function render(root, release, os) {
         render(root, release, os);
       },
     },
-    icon(isLight ? 'moon' : 'sun')
+    icon(isLight ? 'Moon' : 'Sun')
   );
 
   const tree = div(

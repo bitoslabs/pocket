@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="lo" data-lang="lo" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Download PocketZap for Android (APK), macOS, Windows, Linux, or launch the offline-first Web PWA."
+    />
+    <meta name="theme-color" content="#0B0912" id="themeColorMeta" />
+
+    <link rel="icon" type="image/svg+xml" href="assets/icons/logo-icon.svg" />
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+
+    <title>Download PocketZap — Sovereign Sats Ledger &amp; Private Journal</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="https://fonts.mts.la/fonts/chanthavong/chanthavong.css" />
+    <link rel="stylesheet" href="https://fonts.mts.la/fonts/kom/kom.css" />
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="css/variables.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/landing.css" />
+
+    <!-- Apply saved language + theme before first paint -->
+    <script>
+      (function () {
+        try {
+          var lang = localStorage.getItem("app_lang");
+          if (!["lo", "th", "en"].includes(lang)) lang = "lo";
+          document.documentElement.setAttribute("lang", lang);
+          document.documentElement.setAttribute("data-lang", lang);
+        } catch (e) {}
+        var theme = "dark";
+        try {
+          var raw = localStorage.getItem("app_theme");
+          var t = raw ? raw.replace(/"/g, "") : null;
+          if (t === "light" || t === "dark") theme = t;
+        } catch (e) {}
+        document.documentElement.setAttribute("data-theme", theme);
+        var meta = document.getElementById("themeColorMeta");
+        if (meta) meta.setAttribute("content", theme === "light" ? "#F5F3FB" : "#0B0912");
+      })();
+    </script>
+  </head>
+  <body class="lp-body">
+    <div id="landing-root"></div>
+    <script type="module" src="js/landing.js"></script>
+  </body>
+</html>

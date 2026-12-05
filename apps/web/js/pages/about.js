@@ -20,6 +20,7 @@ import {
   lightningUri,
   shortNpub,
 } from '../services/profile-service.js';
+import { getLatestRelease, parseRelease } from '../services/release-service.js';
 import { Icons } from '../utils/icons.js';
 import { copyText, toast } from '../utils/ui.js';
 import van from '../vendor/van.js';
@@ -50,12 +51,17 @@ export class AboutPage extends Component {
   constructor(options) {
     super(options);
     this._profiles = { contributor: null, owner: null };
+    this._release = parseRelease(null);
     this._loading = false;
     this._attempts = 0;
   }
 
   mounted() {
     this._load();
+    getLatestRelease().then((rel) => {
+      this._release = rel;
+      if (this._isMounted) this.render();
+    });
     // If we resolved nothing offline, try again once relays come online.
     this.watchStore('relays.connected', () => {
       const relays = store.get('relays.connected') || [];
@@ -256,6 +262,72 @@ export class AboutPage extends Component {
             { class: 'about-feature' },
             this._icon(f.icon),
             span(b(t(f.titleKey)), span(t(f.textKey)))
+          )
+        )
+      ),
+      div(
+        { class: 'card' },
+        div(
+          { class: 'card-head' },
+          h3(t('about.downloadsTitle')),
+          span({ class: 'badge badge-primary' }, this._release.tag)
+        ),
+        p({ class: 'about-lead' }, t('about.downloadsSub')),
+        div(
+          { class: 'about-links' },
+          a(
+            {
+              class: 'btn btn-primary btn-sm',
+              href: this._release.platforms.android.primary.url,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            this._icon('download'),
+            'Android APK'
+          ),
+          a(
+            {
+              class: 'btn btn-outline btn-sm',
+              href: this._release.platforms.macos.primary.url,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            this._icon('download'),
+            'macOS'
+          ),
+          a(
+            {
+              class: 'btn btn-outline btn-sm',
+              href: this._release.platforms.windows.primary.url,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            this._icon('download'),
+            'Windows'
+          ),
+          a(
+            {
+              class: 'btn btn-outline btn-sm',
+              href: this._release.platforms.linux.primary.url,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            this._icon('download'),
+            'Linux'
+          )
+        ),
+        div(
+          { class: 'about-links' },
+          a({ class: 'btn btn-ghost btn-sm', href: 'download.html' }, this._icon('globe'), t('about.downloadPage')),
+          a(
+            {
+              class: 'btn btn-ghost btn-sm',
+              href: this._release.allReleasesUrl,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            this._icon('external'),
+            t('about.allReleases')
           )
         )
       ),

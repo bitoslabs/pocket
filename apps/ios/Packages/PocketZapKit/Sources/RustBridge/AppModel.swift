@@ -952,6 +952,28 @@ public final class AppModel {
         }
     }
 
+    @discardableResult
+    public func pullNip65Relays() async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            relays = try await client.pullNip65Relays()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    public func exportTransactionsCsv() async -> String? {
+        guard requireCore() else { return nil }
+        do {
+            return try await client.exportTransactionsCsv()
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
     // MARK: - Sync
 
     @discardableResult

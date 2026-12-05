@@ -51,7 +51,7 @@ struct TransactionEditorView: View {
             _currency = State(initialValue: source.unit)
             _descriptionText = State(initialValue: source.description ?? "")
             _categoryId = State(initialValue: source.category ?? "")
-            _accountId = State(initialValue: source.accountId ?? "")
+            _accountId = State(initialValue: source.accountId ?? source.fromAccountId ?? source.toAccountId ?? "")
             _fromAccountId = State(initialValue: source.fromAccountId ?? "")
             _toAccountId = State(initialValue: source.toAccountId ?? "")
             _assetId = State(initialValue: source.assetId ?? "")
@@ -500,7 +500,7 @@ struct TransactionEditorView: View {
         case .transfer:
             return !fromAccountId.isEmpty && !toAccountId.isEmpty && transferValidationMessage == nil
         case .investment, .investmentReturn:
-            return !assetId.isEmpty && (parsedQuantity ?? 0) > 0
+            return !accountId.isEmpty && !assetId.isEmpty && (parsedQuantity ?? 0) > 0
         default:
             return true
         }
@@ -567,8 +567,22 @@ struct TransactionEditorView: View {
         case .transfer:
             transaction.fromAccountId = fromAccountId
             transaction.toAccountId = toAccountId
-        case .investment, .investmentReturn:
-            transaction.accountId = accountId.isEmpty ? nil : accountId
+        case .investment:
+            let resolvedAccountId = accountId.isEmpty ? model.accounts.first?.id : accountId
+            transaction.fromAccountId = resolvedAccountId
+            transaction.accountId = resolvedAccountId
+            if let account = model.accounts.first(where: { $0.id == resolvedAccountId }) {
+                transaction.unit = account.currency
+            }
+            transaction.assetId = assetId
+            transaction.assetQuantity = parsedQuantity
+        case .investmentReturn:
+            let resolvedAccountId = accountId.isEmpty ? model.accounts.first?.id : accountId
+            transaction.toAccountId = resolvedAccountId
+            transaction.accountId = resolvedAccountId
+            if let account = model.accounts.first(where: { $0.id == resolvedAccountId }) {
+                transaction.unit = account.currency
+            }
             transaction.assetId = assetId
             transaction.assetQuantity = parsedQuantity
         case .adjustment:

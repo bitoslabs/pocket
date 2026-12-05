@@ -229,7 +229,14 @@ internal fun TransactionEditorSheet(
     var amount by remember(initial?.id) { mutableStateOf(initial?.amount?.toString() ?: "") }
     var description by remember(initial?.id) { mutableStateOf(initial?.description ?: "") }
     var accountId by remember(initial?.id) {
-        mutableStateOf(initial?.accountId ?: accounts.firstOrNull { it.isDefault }?.id ?: accounts.firstOrNull()?.id ?: "")
+        mutableStateOf(
+            initial?.accountId
+                ?: initial?.fromAccountId
+                ?: initial?.toAccountId
+                ?: accounts.firstOrNull { it.isDefault }?.id
+                ?: accounts.firstOrNull()?.id
+                ?: "",
+        )
     }
     var fromAccountId by remember(initial?.id) {
         mutableStateOf(initial?.fromAccountId ?: accounts.firstOrNull()?.id ?: "")
@@ -255,7 +262,10 @@ internal fun TransactionEditorSheet(
 
     val typeOptions = TxTypes.all.map { it to txTypeLabel(it) }
     val accountOptions = accounts.map { it.id to "${it.name} (${it.currency})" }
-    val assetOptions = assets.map { it.id to "${it.name} (${it.symbol})" }
+    val assetOptions = assets.map {
+        val label = if (it.symbol.isBlank()) it.name else "${it.name} (${it.symbol})"
+        it.id to label
+    }
     val categoryOptions = listOf("" to "Uncategorized") + categories.map { it.id to it.name }
     val directionOptions = AdjustmentDirections.all.map {
         it to it.replaceFirstChar { c -> c.uppercase() }
@@ -330,8 +340,16 @@ internal fun TransactionEditorSheet(
                 },
                 direction = direction.takeIf { type == TxTypes.ADJUSTMENT },
                 accountId = accountId.takeIf { type != TxTypes.TRANSFER }?.ifBlank { null },
-                fromAccountId = fromAccountId.takeIf { type == TxTypes.TRANSFER }?.ifBlank { null },
-                toAccountId = toAccountId.takeIf { type == TxTypes.TRANSFER }?.ifBlank { null },
+                fromAccountId = when (type) {
+                    TxTypes.TRANSFER -> fromAccountId.ifBlank { null }
+                    TxTypes.INVESTMENT -> accountId.ifBlank { null }
+                    else -> null
+                },
+                toAccountId = when (type) {
+                    TxTypes.TRANSFER -> toAccountId.ifBlank { null }
+                    TxTypes.INVESTMENT_RETURN -> accountId.ifBlank { null }
+                    else -> null
+                },
                 assetId = assetId.takeIf {
                     it.isNotBlank() &&
                         (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN)

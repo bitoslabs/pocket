@@ -480,6 +480,42 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
     suspend fun syncRetryNow(): FlushReport =
         callWrite("sync.retryNow", JsonObject(emptyMap()), FlushReport.serializer())
 
+    // ---- Phase 2: CSV, NIP-65, Goals & Net Worth -------------------------
+
+    suspend fun exportTransactionsCsv(): String =
+        call("transactions.exportCsv", JsonObject(emptyMap()), String.serializer(), "")
+
+    suspend fun pullNip65Relays(): List<String> =
+        callWrite("relays.pullNip65", JsonObject(emptyMap()), ListSerializer(String.serializer())).also {
+            notifyDataChanged()
+        }
+
+    suspend fun publishNip65Relays(): ProfilePublishResult =
+        callWrite("relays.publishNip65", JsonObject(emptyMap()), ProfilePublishResult.serializer())
+
+    suspend fun listGoals(): List<SavingsGoal> =
+        call("goals.list", JsonObject(emptyMap()), ListSerializer(SavingsGoal.serializer()), emptyList())
+
+    suspend fun upsertGoal(goal: SavingsGoal): SavingsGoal {
+        val params = core.json.encodeToJsonElement(SavingsGoal.serializer(), goal).jsonObject
+        return callSyncedWrite("goals.upsert", params, SavingsGoal.serializer())
+    }
+
+    suspend fun deleteGoal(id: String) {
+        syncedUnitCall("goals.delete", buildJsonObject { put("id", id) })
+    }
+
+    suspend fun goalProgress(): List<GoalProgress> =
+        call("goals.progress", JsonObject(emptyMap()), ListSerializer(GoalProgress.serializer()), emptyList())
+
+    suspend fun netWorthSnapshot(currency: String = "USD"): NetWorthSnapshot =
+        call(
+            "dashboard.netWorth",
+            buildJsonObject { put("currency", currency) },
+            NetWorthSnapshot.serializer(),
+            NetWorthSnapshot(currency = currency),
+        )
+
     // ---- Encrypted backup ------------------------------------------------
 
     suspend fun exportBackup(): BackupExport =

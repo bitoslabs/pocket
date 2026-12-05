@@ -271,8 +271,45 @@ data class SyncStatus(
     val authenticated: Boolean = false,
     val status: String = "idle",
     val pending: Int = 0,
+    val failed: Int = 0,
     val lastSyncedAt: Long = 0L,
     val error: String = "",
+)
+
+@Serializable
+data class SavingsGoal(
+    val id: String = "",
+    val owner: String = "guest",
+    val name: String = "",
+    val targetAmount: Double = 0.0,
+    val currentAmount: Double = 0.0,
+    val currency: String = "SATS",
+    val deadline: Long? = null,
+    val icon: String = "🎯",
+    val color: String = "#20C4D8",
+    val isCompleted: Boolean = false,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class GoalProgress(
+    val goalId: String = "",
+    val current: Double = 0.0,
+    val target: Double = 0.0,
+    val remaining: Double = 0.0,
+    val percentage: Double = 0.0,
+    val completed: Boolean = false,
+)
+
+@Serializable
+data class NetWorthSnapshot(
+    val currency: String = "USD",
+    val totalCash: Double = 0.0,
+    val totalInvestments: Double = 0.0,
+    val totalNetWorth: Double = 0.0,
+    val cashByCurrency: Map<String, Double> = emptyMap(),
+    val assetPositions: Map<String, AssetPosition> = emptyMap(),
 )
 
 @Serializable
@@ -337,6 +374,11 @@ data class SyncedPreferences(
     val owner: String = "guest",
     val appLang: String? = null,
     val hideBalances: Boolean? = null,
+    val priceCurrency: String? = null,
+    val showFiat: Boolean? = null,
+    val defaultUnit: String? = null,
+    val theme: String? = null,
+    val autoLockSeconds: Int? = null,
     val updatedAt: Long = 0L,
 )
 

@@ -1137,7 +1137,7 @@ public struct SettingsView: View {
                     Text((status?.status ?? "unknown").capitalized)
                         .font(.headline)
                         .foregroundStyle(PocketZapColors.text)
-                    Text("Pending \(status?.pending ?? 0) · last sync \(PocketZapFormat.relative(ms: status?.lastSyncedAt ?? 0))")
+                    Text("Pending \(status?.pending ?? 0) · Failed \(status?.failed ?? 0) · last sync \(PocketZapFormat.relative(ms: status?.lastSyncedAt ?? 0))")
                         .font(.caption)
                         .foregroundStyle(PocketZapColors.muted)
                 }
@@ -1167,6 +1167,11 @@ public struct SettingsView: View {
                 }
                 .buttonStyle(.bordered)
             }
+            .disabled(isWorking)
+            Button("Sync relays (NIP-65)") {
+                runSync { await model.pullNip65Relays() }
+            }
+            .buttonStyle(.bordered)
             .disabled(isWorking)
         }
     }

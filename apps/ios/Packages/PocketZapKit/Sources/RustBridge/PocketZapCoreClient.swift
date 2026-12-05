@@ -348,6 +348,38 @@ public extension PocketZapCoreClient {
         try await invokeDecoded([String].self, method: "relays.list")
     }
 
+    func pullNip65Relays() async throws -> [String] {
+        try await invokeDecoded([String].self, method: "relays.pullNip65")
+    }
+
+    func publishNip65Relays() async throws -> ProfilePublishResultDTO {
+        try await invokeDecoded(ProfilePublishResultDTO.self, method: "relays.publishNip65")
+    }
+
+    func exportTransactionsCsv() async throws -> String {
+        try await invokeDecoded(String.self, method: "transactions.exportCsv")
+    }
+
+    func listGoals() async throws -> [SavingsGoalDTO] {
+        try await invokeDecoded([SavingsGoalDTO].self, method: "goals.list")
+    }
+
+    func upsertGoal(_ goal: SavingsGoalDTO) async throws -> SavingsGoalDTO {
+        try await invokeDecoded(SavingsGoalDTO.self, method: "goals.upsert", params: try zapEncode(goal))
+    }
+
+    func deleteGoal(id: String) async throws {
+        try await invokeVoid(method: "goals.delete", params: ["id": id])
+    }
+
+    func goalProgress() async throws -> [GoalProgressDTO] {
+        try await invokeDecoded([GoalProgressDTO].self, method: "goals.progress")
+    }
+
+    func netWorthSnapshot(currency: String = "USD") async throws -> NetWorthSnapshotDTO {
+        try await invokeDecoded(NetWorthSnapshotDTO.self, method: "dashboard.netWorth", params: ["currency": currency])
+    }
+
     func addRelay(url: String) async throws -> [String] {
         try await invokeDecoded([String].self, method: "relays.add", params: ["url": url])
     }

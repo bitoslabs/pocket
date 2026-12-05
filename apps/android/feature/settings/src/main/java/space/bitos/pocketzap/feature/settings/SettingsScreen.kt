@@ -1999,6 +1999,18 @@ private fun SyncSection(state: SettingsUiState, viewModel: SettingsViewModel) {
                 modifier = Modifier.weight(1f),
             )
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp)) {
+            PzSecondaryButton(
+                text = "Sync NIP-65 relays",
+                onClick = viewModel::syncNip65Relays,
+                modifier = Modifier.weight(1f),
+            )
+            PzSecondaryButton(
+                text = "Export CSV",
+                onClick = viewModel::exportCsv,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 

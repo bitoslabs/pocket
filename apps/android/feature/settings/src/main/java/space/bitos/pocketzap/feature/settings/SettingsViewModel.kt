@@ -884,6 +884,34 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun syncNip65Relays() {
+        viewModelScope.launch {
+            try {
+                val updated = repository.pullNip65Relays()
+                state = state.copy(
+                    relays = updated,
+                    message = "NIP-65 relays synced (${updated.size})",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "NIP-65 relay sync failed")
+            }
+        }
+    }
+
+    fun exportCsv() {
+        viewModelScope.launch {
+            try {
+                val csv = repository.exportTransactionsCsv()
+                state = state.copy(
+                    backupText = csv,
+                    message = "CSV exported (${csv.lines().size - 1} rows)",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "CSV export failed")
+            }
+        }
+    }
+
     fun saveSyncedPreferences(appLang: String? = null, hideBalances: Boolean? = null) {
         viewModelScope.launch {
             runCatching {

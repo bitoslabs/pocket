@@ -682,8 +682,44 @@ public struct SyncStatusDTO: Codable, Sendable, Hashable {
     public var authenticated: Bool?
     public var status: String?
     public var pending: Int?
+    public var failed: Int?
     public var lastSyncedAt: Int64?
     public var error: String?
+}
+
+public struct SavingsGoalDTO: Codable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var owner: String
+    public var name: String
+    public var targetAmount: Double
+    public var currentAmount: Double
+    public var currency: String
+    public var deadline: Int64?
+    public var icon: String
+    public var color: String
+    public var isCompleted: Bool
+    public var createdAt: Int64
+    public var updatedAt: Int64
+}
+
+public struct GoalProgressDTO: Codable, Sendable, Identifiable, Hashable {
+    public var goalId: String
+    public var current: Double
+    public var target: Double
+    public var remaining: Double
+    public var percentage: Double
+    public var completed: Bool
+
+    public var id: String { goalId }
+}
+
+public struct NetWorthSnapshotDTO: Codable, Sendable, Hashable {
+    public var currency: String
+    public var totalCash: Double
+    public var totalInvestments: Double
+    public var totalNetWorth: Double
+    public var cashByCurrency: [String: Double]
+    public var assetPositions: [String: AssetPositionDTO]
 }
 
 public struct FlushReportDTO: Codable, Sendable, Hashable {

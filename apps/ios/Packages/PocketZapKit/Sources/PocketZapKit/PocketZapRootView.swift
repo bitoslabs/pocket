@@ -386,8 +386,8 @@ public struct PocketZapRootView: View {
                     pendingIntent = .newIncome
                     selectTab(.ledger)
                 },
-                onWriteJournal: {
-                    pendingIntent = .newJournal
+                onWriteJournal: { mood in
+                    pendingIntent = mood.map { .newJournalWithMood($0) } ?? .newJournal
                     selectTab(.journal)
                 }
             )

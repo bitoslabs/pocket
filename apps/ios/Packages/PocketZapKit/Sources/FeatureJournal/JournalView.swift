@@ -84,8 +84,8 @@ public struct JournalView: View {
     @ViewBuilder
     private func editorDestination(_ destination: JournalSheet) -> some View {
         switch destination {
-        case .create(let initialDate):
-            JournalEditorView(model: model, existing: nil, initialDate: initialDate)
+        case .create(let initialDate, let initialMood):
+            JournalEditorView(model: model, existing: nil, initialDate: initialDate, initialMood: initialMood)
         case .edit(let entry):
             JournalEditorView(model: model, existing: entry, initialDate: nil)
         }
@@ -822,9 +822,16 @@ public struct JournalView: View {
     // MARK: - Helpers & Grouping
 
     private func consumeIntent() {
-        guard intent.wrappedValue == .newJournal else { return }
-        sheet = .create(Date())
-        intent.wrappedValue = nil
+        switch intent.wrappedValue {
+        case .newJournal:
+            sheet = .create(Date(), nil)
+            intent.wrappedValue = nil
+        case .newJournalWithMood(let mood):
+            sheet = .create(Date(), mood)
+            intent.wrappedValue = nil
+        default:
+            break
+        }
     }
 
     private var filteredEntries: [JournalEntryDTO] {
@@ -967,7 +974,7 @@ public struct JournalView: View {
 }
 
 private enum JournalSheet: Identifiable {
-    case create(Date)
+    case create(Date, String? = nil)
     case edit(JournalEntryDTO)
 
     var id: String {

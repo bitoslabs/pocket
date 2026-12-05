@@ -74,6 +74,40 @@ struct TransactionEditorView: View {
             onCancel: { dismiss() },
             onSave: { save() }
         ) {
+            if existing == nil, (type == .expense || type == .income), !recentPresets.isEmpty {
+                Section("Repeat recent") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(recentPresets) { preset in
+                                Button {
+                                    applyPreset(preset)
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Text(preset.description?.isEmpty == false ? (preset.description ?? "") : (categoryName(for: preset.category) ?? preset.type.capitalized))
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(PocketZapColors.text)
+                                            .lineLimit(1)
+                                        Text("·")
+                                            .foregroundStyle(PocketZapColors.muted)
+                                        Text(PocketZapFormat.amount(preset.amount, currency: preset.unit))
+                                            .font(.caption.weight(.bold).monospacedDigit())
+                                            .foregroundStyle(PocketZapColors.accent)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(PocketZapColors.surface2, in: Capsule())
+                                    .overlay(
+                                        Capsule().strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
             Section("Transaction") {
                 Picker("Type", selection: $type) {
                     ForEach(TxType.allCases) { option in
@@ -245,6 +279,41 @@ struct TransactionEditorView: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         #endif
+    }
+
+    private var recentPresets: [TransactionDTO] {
+        var seen = Set<String>()
+        var result: [TransactionDTO] = []
+        for tx in model.transactions where tx.type == type.rawValue && tx.amount > 0 {
+            let desc = (tx.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let cat = tx.category ?? ""
+            guard !desc.isEmpty || !cat.isEmpty else { continue }
+            let key = "\(desc.lowercased())|\(cat)|\(Int(tx.amount))|\(tx.unit.uppercased())"
+            if seen.insert(key).inserted {
+                result.append(tx)
+                if result.count == 4 { break }
+            }
+        }
+        return result
+    }
+
+    private func categoryName(for id: String?) -> String? {
+        guard let id, !id.isEmpty else { return nil }
+        return model.categories.first { $0.id == id }?.name
+    }
+
+    private func applyPreset(_ tx: TransactionDTO) {
+        if let acc = tx.accountId, !acc.isEmpty {
+            accountId = acc
+        }
+        currency = tx.unit
+        amountText = formatGroupedNumericInput(
+            tx.amount.truncatingRemainder(dividingBy: 1) == 0
+                ? String(Int64(tx.amount))
+                : String(tx.amount)
+        )
+        descriptionText = tx.description ?? ""
+        categoryId = tx.category ?? ""
     }
 
     private var accountOptions: [LedgerAccountDTO] {

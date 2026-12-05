@@ -837,7 +837,7 @@ public struct TransactionsView: View {
             sheet = .create(type: .expense)
         case .newIncome:
             sheet = .create(type: .income)
-        case .newJournal, .newBudget:
+        case .newJournal, .newJournalWithMood, .newBudget:
             return
         }
         intent.wrappedValue = nil

@@ -172,7 +172,7 @@ struct PocketZapMacOSApp: App {
                 onOpenBudgets: { selection = .budgets },
                 onAddExpense: { selection = .transactions },
                 onAddIncome: { selection = .transactions },
-                onWriteJournal: { selection = .journal }
+                onWriteJournal: { _ in selection = .journal }
             )
         case .transactions:
             TransactionsView(model: session.model)

@@ -995,62 +995,50 @@ private fun JournalCheckInCard(
     onMood: (String) -> Unit,
     onOpenJournal: () -> Unit,
 ) {
-    if (recent != null && isJournalEntryToday(recent)) {
-        PzCard(modifier = Modifier.clickable(onClick = onOpenJournal)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = PzColors.income,
-                    modifier = Modifier.size(18.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = pzString("dashboard.loggedToday"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = PzColors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (recent.title.isNotBlank()) {
-                        Text(
-                            text = recent.title,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PzColors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Text(
-                    text = pzString("dashboard.readInJournal"),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PzColors.accent,
-                )
-            }
-        }
-        return
-    }
-
+    val loggedToday = recent != null && isJournalEntryToday(recent)
     PzCard {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
         ) {
-            Text(
-                "How was today?",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = PzColors.text,
-                textAlign = TextAlign.Center,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    pzString("dashboard.howWasToday"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text,
+                    textAlign = TextAlign.Center,
+                )
+                if (loggedToday) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(PzColors.income.copy(alpha = 0.14f))
+                            .clickable(onClick = onOpenJournal)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = PzColors.income,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = pzString("dashboard.loggedToday"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PzColors.income,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
             Text(
                 "Pick a mood to start a private journal entry.",
                 style = MaterialTheme.typography.bodySmall,

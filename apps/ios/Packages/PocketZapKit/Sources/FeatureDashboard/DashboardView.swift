@@ -21,7 +21,7 @@ public struct DashboardView: View {
     private let onOpenBudgets: () -> Void
     private let onAddExpense: () -> Void
     private let onAddIncome: () -> Void
-    private let onWriteJournal: () -> Void
+    private let onWriteJournal: (String?) -> Void
 
     public init(
         model: AppModel,
@@ -31,7 +31,7 @@ public struct DashboardView: View {
         onOpenBudgets: @escaping () -> Void = {},
         onAddExpense: @escaping () -> Void = {},
         onAddIncome: @escaping () -> Void = {},
-        onWriteJournal: @escaping () -> Void = {}
+        onWriteJournal: @escaping (String?) -> Void = { _ in }
     ) {
         self.model = model
         self.onOpenLedger = onOpenLedger
@@ -416,7 +416,7 @@ public struct DashboardView: View {
                 title: i18n.t("nav.journal"),
                 systemImage: "square.and.pencil",
                 tint: PocketZapColors.zap,
-                action: onWriteJournal
+                action: { onWriteJournal(nil) }
             )
         }
     }
@@ -428,105 +428,84 @@ public struct DashboardView: View {
         return Calendar.current.isDateInToday(Date(timeIntervalSince1970: secs))
     }
 
-    @ViewBuilder
     private var journalCheckInCard: some View {
         let latest = model.journal.first
-        if let latest, isJournalEntryToday(latest) {
-            Button(action: onWriteJournal) {
-                HStack(spacing: PocketZapSpacing.sm) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(PocketZapColors.income)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(i18n.t("dashboard.loggedToday"))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(PocketZapColors.text)
-                        if !latest.title.isEmpty {
-                            Text(latest.title)
-                                .font(.caption2)
-                                .foregroundStyle(PocketZapColors.muted)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    Text(i18n.t("dashboard.readInJournal"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(PocketZapColors.accent)
-                }
-                .padding(.horizontal, PocketZapSpacing.md)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(PocketZapColors.surface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-        } else {
-            let moods: [(emoji: String, label: String)] = [
-                ("😊", "Good"),
-                ("🙏", "Grateful"),
-                ("💡", "Focused"),
-                ("😌", "Calm"),
-                ("🔥", "Energized"),
-            ]
-            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
+        let loggedToday = latest.map(isJournalEntryToday) ?? false
+        let moods: [(id: String, emoji: String, label: String)] = [
+            ("grateful", "🙏", "Grateful"),
+            ("peaceful", "😌", "Peaceful"),
+            ("inspired", "💡", "Inspired"),
+            ("energized", "🔥", "Energized"),
+            ("reflective", "🤔", "Reflect"),
+        ]
+        return VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
                         Text(i18n.t("dashboard.howWasToday"))
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(PocketZapColors.text)
-                        Text(latest.map { !$0.title.isEmpty ? "Latest: \($0.title)" : i18n.t("dashboard.journalWaiting") } ?? i18n.t("dashboard.journalWaiting"))
-                            .font(.caption2)
-                            .foregroundStyle(PocketZapColors.muted)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Button("Write") {
-                        onWriteJournal()
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PocketZapColors.accent)
-                    .buttonStyle(.plain)
-                }
-
-                HStack(spacing: 6) {
-                    ForEach(moods, id: \.label) { mood in
-                        Button {
-                            onWriteJournal()
-                        } label: {
-                            VStack(spacing: 2) {
-                                Text(mood.emoji)
-                                    .font(.title3)
-                                Text(mood.label)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(PocketZapColors.text2)
+                        if loggedToday {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(i18n.t("dashboard.loggedToday"))
+                                    .font(.system(size: 10, weight: .semibold))
                                     .lineLimit(1)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(PocketZapColors.surface2)
-                            )
+                            .foregroundStyle(PocketZapColors.income)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(PocketZapColors.income.opacity(0.14), in: Capsule())
                         }
-                        .buttonStyle(.plain)
                     }
+                    Text(latest.map { !$0.title.isEmpty ? "Latest: \($0.title)" : i18n.t("dashboard.journalWaiting") } ?? i18n.t("dashboard.journalWaiting"))
+                        .font(.caption2)
+                        .foregroundStyle(PocketZapColors.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button("Write") {
+                    onWriteJournal(nil)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(PocketZapColors.accent)
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(moods, id: \.id) { mood in
+                    Button {
+                        onWriteJournal(mood.id)
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text(mood.emoji)
+                                .font(.title3)
+                            Text(mood.label)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(PocketZapColors.text2)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(PocketZapColors.surface2)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(PocketZapSpacing.md)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(PocketZapColors.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-            )
         }
+        .padding(PocketZapSpacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(PocketZapColors.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+        )
     }
 
     private var spendingOverviewCard: some View {

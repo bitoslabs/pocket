@@ -218,6 +218,7 @@ internal fun TransactionEditorSheet(
     accounts: List<LedgerAccount>,
     assets: List<InvestmentAsset>,
     categories: List<Category>,
+    recentTransactions: List<Transaction> = emptyList(),
     fiatRate: Double,
     priceCurrency: String,
     prices: List<PriceQuote> = emptyList(),
@@ -436,6 +437,82 @@ internal fun TransactionEditorSheet(
                             }
                         },
                     )
+                }
+            }
+
+            // 1-tap "Repeat recent" presets for fast daily logging
+            val recentPresets = remember(recentTransactions, type, initial?.id) {
+                if (initial != null || (type != TxTypes.EXPENSE && type != TxTypes.INCOME)) {
+                    emptyList()
+                } else {
+                    val seen = HashSet<String>()
+                    buildList {
+                        for (tx in recentTransactions) {
+                            if (tx.type != type || tx.amount <= 0.0) continue
+                            val desc = tx.description?.trim().orEmpty()
+                            val cat = tx.category.orEmpty()
+                            if (desc.isEmpty() && cat.isEmpty()) continue
+                            val key = "${desc.lowercase()}|$cat|${tx.amount.toLong()}|${tx.unit.uppercase()}"
+                            if (seen.add(key)) {
+                                add(tx)
+                                if (size == 4) break
+                            }
+                        }
+                    }
+                }
+            }
+            if (recentPresets.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    recentPresets.forEach { preset ->
+                        val catName = categories.firstOrNull { it.id == preset.category }?.name
+                        val title = preset.description?.takeIf { it.isNotBlank() } ?: catName ?: txTypeLabel(preset.type)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PzColors.surface2)
+                                .border(1.dp, PzColors.borderSoft, RoundedCornerShape(999.dp))
+                                .clickable {
+                                    preset.accountId?.takeIf { it.isNotBlank() }?.let { accountId = it }
+                                    categoryId = preset.category.orEmpty()
+                                    description = preset.description.orEmpty()
+                                    inputInFiat = !preset.unit.equals("SATS", ignoreCase = true)
+                                    amount = if (preset.amount % 1.0 == 0.0) {
+                                        preset.amount.roundToLong().toString()
+                                    } else {
+                                        preset.amount.toString()
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PzColors.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PzColors.muted,
+                            )
+                            Text(
+                                text = "${formatAmount(preset.amount, preset.unit)} ${preset.unit}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PzColors.accent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 

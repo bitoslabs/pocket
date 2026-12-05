@@ -39,7 +39,7 @@ struct JournalEditorView: View {
     ]
     private let quickTagOptions = ["personal", "financial", "goals", "reflection", "idea"]
 
-    init(model: AppModel, existing: JournalEntryDTO?, initialDate: Date? = nil) {
+    init(model: AppModel, existing: JournalEntryDTO?, initialDate: Date? = nil, initialMood: String? = nil) {
         self.model = model
         self.existing = existing
         if let existing {
@@ -57,6 +57,7 @@ struct JournalEditorView: View {
                     : Date()
             )
         } else {
+            _mood = State(initialValue: initialMood ?? "")
             _entryDate = State(initialValue: initialDate ?? Date())
         }
     }

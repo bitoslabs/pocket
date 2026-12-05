@@ -539,6 +539,7 @@ fun TransactionsScreen(
             accounts = state.accounts,
             assets = state.assets,
             categories = state.categories,
+            recentTransactions = state.transactions,
             fiatRate = viewModel.fiatRate(),
             priceCurrency = state.priceCurrency,
             prices = state.prices,

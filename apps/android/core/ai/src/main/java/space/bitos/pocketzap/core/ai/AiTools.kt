@@ -22,7 +22,8 @@ class AiTools(private val repository: PocketZapRepository) {
     fun context(): String = buildString {
         appendLine("App: PocketZap (local-first personal finance journal).")
         appendLine("Today: ${Instant.now()}.")
-        append("Never ask for nsec/private keys. Tools are read-only; propose_transaction is a draft.")
+        appendLine("Never ask for nsec/private keys. Tools are read-only; propose_transaction is a draft.")
+        append("When the user uploads a bill or receipt image, extract total amount, currency (SATS/LAK/THB/USD/EUR/JPY), merchant/items note, best category id (food, transport, shopping, entertainment, bills, healthcare, education, other), and ISO date (occurredAt), then call propose_transaction so the user can approve saving it.")
     }
 
     suspend fun execute(name: String, arguments: String): AiToolOutcome {
@@ -168,14 +169,14 @@ class AiTools(private val repository: PocketZapRepository) {
         val raw = args["amount"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val amount = raw.toDoubleOrNull()
         require(amount != null && amount > 0) { "amount must be a positive number" }
-        val currency = (args["currency"]?.jsonPrimitive?.contentOrNull ?: "SAT")
+        val currency = (args["currency"]?.jsonPrimitive?.contentOrNull ?: "SATS")
             .uppercase()
-        require(currency in setOf("SAT", "SATS", "LAK", "THB", "USD")) {
+        require(currency in setOf("SAT", "SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY")) {
             "Unsupported currency: $currency"
         }
         return AiTransactionDraft(
             amount = raw,
-            currency = if (currency == "SATS") "SAT" else currency,
+            currency = if (currency == "SAT") "SATS" else currency,
             category = args["category"]?.jsonPrimitive?.contentOrNull,
             note = args["note"]?.jsonPrimitive?.contentOrNull?.take(80),
             occurredAt = args["occurredAt"]?.jsonPrimitive?.contentOrNull,

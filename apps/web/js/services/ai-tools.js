@@ -243,7 +243,7 @@ export const AI_TOOLS = {
         const unit = String(currency || 'SAT').toUpperCase() === 'SATS'
             ? 'SAT'
             : String(currency || 'SAT').toUpperCase();
-        if (!['SAT', 'LAK', 'THB', 'USD'].includes(unit)) {
+        if (!['SAT', 'BTC', 'LAK', 'THB', 'USD', 'EUR', 'JPY'].includes(unit)) {
             throw new Error(`Unsupported currency: ${currency}`);
         }
         return {
@@ -289,6 +289,7 @@ export function buildContext() {
         `UI language: ${getLanguage()}.`,
         `Today: ${new Date().toISOString()}.`,
         'Never ask for nsec/private keys. Read-only tools; propose_transaction is a draft only.',
+        'When the user uploads a bill or receipt image, extract total amount, currency (SAT/LAK/THB/USD/EUR/JPY), merchant/items note, best category id (food, transport, shopping, entertainment, bills, healthcare, education, other), and ISO date (occurredAt), then call propose_transaction so the user can review and approve saving it.',
     ].join('\n');
 }
 

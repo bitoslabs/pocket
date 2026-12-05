@@ -136,14 +136,46 @@ public final class AIAssistantModel {
         let amount = Double(draft.amount) ?? 0
         guard amount > 0 else { return }
 
+        let unit = draft.currency.uppercased() == "SAT" ? "SATS" : draft.currency.uppercased()
+        let matchedAccount = appModel.accounts.first(where: { $0.currency.uppercased() == unit && $0.isDefault })
+            ?? appModel.accounts.first(where: { $0.currency.uppercased() == unit })
+        let resolvedCategory: String? = {
+            guard let raw = draft.category?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+                return nil
+            }
+            let lower = raw.lowercased()
+            return appModel.categories.first(where: {
+                ($0.id.lowercased() == lower || $0.name.lowercased() == lower)
+                    && ($0.type == "expense" || $0.type == "both")
+            })?.id
+        }()
+        let occurredMs: Int64 = {
+            guard let raw = draft.occurredAt?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+                return Int64(Date().timeIntervalSince1970 * 1000)
+            }
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = iso.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) {
+                return Int64(date.timeIntervalSince1970 * 1000)
+            }
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.dateFormat = "yyyy-MM-dd"
+            if let date = df.date(from: String(raw.prefix(10))) {
+                return Int64(date.timeIntervalSince1970 * 1000)
+            }
+            return Int64(Date().timeIntervalSince1970 * 1000)
+        }()
+
         let tx = TransactionDTO(
             owner: appModel.owner,
             type: "expense",
             amount: amount,
-            unit: draft.currency,
+            unit: unit,
             description: draft.note,
-            category: draft.category,
-            createdAt: Int64(Date().timeIntervalSince1970 * 1000)
+            category: resolvedCategory,
+            accountId: matchedAccount?.id,
+            createdAt: occurredMs
         )
         if await appModel.saveTransaction(tx) {
             messages[index].saved = true

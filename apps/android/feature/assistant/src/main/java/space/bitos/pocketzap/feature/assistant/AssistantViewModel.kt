@@ -172,18 +172,44 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 val auth = repository.authInfo()
+                val unit = if (draft.currency.uppercase() == "SAT") "SATS" else draft.currency.uppercase()
+                val accounts = runCatching { repository.accounts() }.getOrDefault(emptyList())
+                val matchedAccount = accounts.firstOrNull { it.currency.equals(unit, ignoreCase = true) && it.isDefault }
+                    ?: accounts.firstOrNull { it.currency.equals(unit, ignoreCase = true) }
+                val categories = runCatching { repository.categories() }.getOrDefault(emptyList())
+                val rawCat = draft.category?.trim().orEmpty()
+                val resolvedCategory = if (rawCat.isEmpty()) {
+                    null
+                } else {
+                    categories.firstOrNull {
+                        (it.id.equals(rawCat, ignoreCase = true) || it.name.equals(rawCat, ignoreCase = true)) &&
+                            (it.type == "expense" || it.type == "both")
+                    }?.id
+                }
+                val now = System.currentTimeMillis()
+                val occurredMs = draft.occurredAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                    runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrNull()
+                        ?: runCatching {
+                            java.time.LocalDate.parse(raw.take(10))
+                                .atStartOfDay(java.time.ZoneId.systemDefault())
+                                .toInstant()
+                                .toEpochMilli()
+                        }.getOrNull()
+                } ?: now
+
                 repository.upsertTransaction(
                     Transaction(
                         id = newRecordId("tx"),
                         owner = auth.owner,
                         type = TxTypes.EXPENSE,
                         amount = amount,
-                        unit = draft.currency,
+                        unit = unit,
                         description = draft.note,
-                        category = draft.category,
+                        category = resolvedCategory,
+                        accountId = matchedAccount?.id,
                         isManual = true,
-                        createdAt = System.currentTimeMillis(),
-                        updatedAt = System.currentTimeMillis(),
+                        createdAt = occurredMs,
+                        updatedAt = now,
                     )
                 )
                 state = state.copy(

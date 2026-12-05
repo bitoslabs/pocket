@@ -12,6 +12,7 @@ public enum AITools {
             "App: PocketZap (local-first personal finance journal).",
             "Today: \(formatter.string(from: Date())).",
             "Never ask for nsec/private keys. Tools are read-only; propose_transaction is a draft.",
+            "When the user uploads a bill or receipt image, extract total amount, currency (SATS/LAK/THB/USD/EUR/JPY), merchant/items note, best category id (food, transport, shopping, entertainment, bills, healthcare, education, other), and ISO date (occurredAt), then call propose_transaction so the user can approve saving it.",
         ].joined(separator: "\n")
     }
 
@@ -157,13 +158,13 @@ public enum AITools {
         guard let amount = Double(rawAmount), amount > 0 else {
             throw AIError.invalidResponse("amount must be a positive number")
         }
-        let currency = (args["currency"] as? String ?? "SAT").uppercased()
-        guard ["SAT", "SATS", "LAK", "THB", "USD"].contains(currency) else {
+        let currency = (args["currency"] as? String ?? "SATS").uppercased()
+        guard ["SAT", "SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY"].contains(currency) else {
             throw AIError.invalidResponse("Unsupported currency: \(currency)")
         }
         return AITransactionDraft(
             amount: rawAmount,
-            currency: currency == "SATS" ? "SAT" : currency,
+            currency: currency == "SAT" ? "SATS" : currency,
             category: args["category"] as? String,
             note: (args["note"] as? String).map { String($0.prefix(80)) },
             occurredAt: args["occurredAt"] as? String

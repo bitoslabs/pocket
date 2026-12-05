@@ -112,22 +112,28 @@ public struct PocketZapQuickAction: View {
 
     public var body: some View {
         Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .bold))
+            VStack(spacing: 6) {
+                ZStack {
+                    Circle()
+                        .fill(tint.opacity(0.16))
+                        .frame(width: 30, height: 30)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 13, weight: .bold))
+                }
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption2.weight(.semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .padding(.horizontal, 8)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 4)
             .foregroundStyle(tint)
-            .background(tint.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous))
+            .background(tint.opacity(0.10))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: PocketZapTheme.controlRadius, style: .continuous)
-                    .strokeBorder(tint.opacity(0.30), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(tint.opacity(0.24), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

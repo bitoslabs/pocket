@@ -21,6 +21,9 @@ public struct AIAssistantView: View {
     @State private var draft = ""
     @State private var photoItem: PhotosPickerItem?
     @State private var attachment: ComposerImage?
+    #if os(iOS)
+    @State private var showCamera = false
+    #endif
     @StateObject private var dictation = SpeechDictation()
     @State private var dictationBase = ""
     @FocusState private var isInputFocused: Bool
@@ -379,7 +382,32 @@ public struct AIAssistantView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(PocketZapColors.text2)
-                    .accessibilityLabel("Attach image")
+                    .accessibilityLabel(i18n.t("ai.attachImage"))
+
+                    #if os(iOS)
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button {
+                            showCamera = true
+                        } label: {
+                            Image(systemName: "camera")
+                                .font(.system(size: 17, weight: .medium))
+                                .frame(width: 36, height: 36)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(PocketZapColors.text2)
+                        .accessibilityLabel(i18n.t("ai.takePhoto"))
+                        .fullScreenCover(isPresented: $showCamera) {
+                            CameraCaptureSheet { image in
+                                showCamera = false
+                                if let jpeg = image?.jpegData(compressionQuality: 0.88),
+                                   let prepared = ComposerImage.prepare(jpeg) {
+                                    attachment = prepared
+                                }
+                            }
+                            .ignoresSafeArea()
+                        }
+                    }
+                    #endif
 
                     Button {
                         toggleDictation()
@@ -593,3 +621,43 @@ private func image(from dataURL: String) -> Image? {
     return nil
     #endif
 }
+
+#if os(iOS)
+private struct CameraCaptureSheet: UIViewControllerRepresentable {
+    let onFinish: (UIImage?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onFinish: onFinish)
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let onFinish: (UIImage?) -> Void
+
+        init(onFinish: @escaping (UIImage?) -> Void) {
+            self.onFinish = onFinish
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            let image = info[.originalImage] as? UIImage
+            onFinish(image)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onFinish(nil)
+        }
+    }
+}
+#endif

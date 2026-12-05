@@ -26,6 +26,7 @@ export const Icons = {
     '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
   ),
   search: stroke('<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>'),
+  camera: stroke('<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>'),
   x: stroke('<path d="M18 6L6 18M6 6l12 12"/>'),
   check: stroke('<path d="M20 6L9 17l-5-5"/>'),
   copy: stroke(

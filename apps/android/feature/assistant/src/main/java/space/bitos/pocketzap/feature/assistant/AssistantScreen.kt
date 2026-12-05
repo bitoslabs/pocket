@@ -51,6 +51,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -117,6 +120,7 @@ fun AssistantScreen(
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
     var attachment by remember { mutableStateOf<ComposerImage?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
     val windowPosture = LocalPzWindowPosture.current
     val context = LocalContext.current
@@ -135,6 +139,46 @@ fun AssistantScreen(
                     Toast.makeText(context, "Could not read that image", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && uri != null) {
+            scope.launch {
+                val image = withContext(Dispatchers.IO) { prepareImage(context, uri) }
+                if (image != null) {
+                    attachment = image
+                } else {
+                    Toast.makeText(context, "Could not read captured photo", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val launchCamera: () -> Unit = {
+        runCatching {
+            val dir = File(context.cacheDir, "camera_captures").apply { mkdirs() }
+            val photoFile = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile,
+            )
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            Toast.makeText(context, "Camera is not available", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCamera()
+        } else {
+            Toast.makeText(context, "Camera permission is required to take a photo", Toast.LENGTH_SHORT).show()
         }
     }
     val speechLauncher = rememberLauncherForActivityResult(
@@ -369,7 +413,26 @@ fun AssistantScreen(
                         ) {
                             Icon(
                                 Icons.Filled.Image,
-                                contentDescription = "Attach image",
+                                contentDescription = pzString("ai.attachImage"),
+                                tint = PzColors.text2,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (context.checkSelfPermission(Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    launchCamera()
+                                } else {
+                                    cameraPermission.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.PhotoCamera,
+                                contentDescription = pzString("ai.takePhoto"),
                                 tint = PzColors.text2,
                                 modifier = Modifier.size(20.dp),
                             )

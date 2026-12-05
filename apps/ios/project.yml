@@ -41,6 +41,7 @@ targets:
           UIImageName: SplashLogo
           UIColorName: LaunchBackground
         NSFaceIDUsageDescription: PocketZap uses Face ID to unlock the Nostr signing key stored in the Keychain.
+        NSCameraUsageDescription: PocketZap uses the camera to capture receipts and bills for the AI assistant.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

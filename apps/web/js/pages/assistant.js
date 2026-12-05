@@ -177,7 +177,15 @@ export class AssistantPage extends Component {
             type: 'file',
             accept: 'image/*',
             hidden: true,
-            onchange: () => this._pickImage(),
+            onchange: () => this._pickImage(this._fileInput),
+        });
+
+        this._cameraInput = input({
+            type: 'file',
+            accept: 'image/*',
+            capture: 'environment',
+            hidden: true,
+            onchange: () => this._pickImage(this._cameraInput),
         });
 
         const preview = div(
@@ -222,6 +230,16 @@ export class AssistantPage extends Component {
                             innerHTML: Icons.image,
                         }
                     ),
+                    button(
+                        {
+                            class: 'ai-tool-btn',
+                            type: 'button',
+                            'data-action': 'ai-camera',
+                            'aria-label': t('ai.takePhoto'),
+                            title: t('ai.takePhoto'),
+                            innerHTML: Icons.camera,
+                        }
+                    ),
                     speechAvailable
                         ? button(
                               {
@@ -238,7 +256,8 @@ export class AssistantPage extends Component {
                     send
                 )
             ),
-            this._fileInput
+            this._fileInput,
+            this._cameraInput
         );
     }
 
@@ -274,12 +293,12 @@ export class AssistantPage extends Component {
         send.disabled = !(this._draft.trim() || this._attachment);
     }
 
-    async _pickImage() {
-        const file = this._fileInput?.files?.[0];
+    async _pickImage(inputEl = this._fileInput) {
+        const file = inputEl?.files?.[0];
         if (!file) return;
         try {
             const dataUrl = await this._readImage(file);
-            this._attachment = { dataUrl, name: file.name };
+            this._attachment = { dataUrl, name: file.name || 'receipt.jpg' };
             const preview = this.$('#aiAttachment');
             if (preview) {
                 preview.replaceChildren(...this._attachmentPreview());
@@ -289,7 +308,7 @@ export class AssistantPage extends Component {
         } catch (err) {
             toast(err.message || t('ai.imageReadFailed'), 'error');
         } finally {
-            if (this._fileInput) this._fileInput.value = '';
+            if (inputEl) inputEl.value = '';
         }
     }
 
@@ -648,6 +667,8 @@ export class AssistantPage extends Component {
                 }
             } else if (action === 'ai-attach') {
                 this._fileInput?.click();
+            } else if (action === 'ai-camera') {
+                this._cameraInput?.click();
             } else if (action === 'ai-voice') {
                 this._toggleVoice();
             } else if (action === 'ai-remove-image') {

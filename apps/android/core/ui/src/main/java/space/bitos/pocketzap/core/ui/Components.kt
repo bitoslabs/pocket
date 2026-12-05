@@ -532,26 +532,33 @@ fun PzQuickAction(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = PzShapes.control
-    Row(
+    val shape = RoundedCornerShape(14.dp)
+    Column(
         modifier = modifier
             .clip(shape)
-            .background(tint.copy(alpha = 0.12f))
-            .border(1.dp, tint.copy(alpha = 0.30f), shape)
+            .background(tint.copy(alpha = 0.10f))
+            .border(1.dp, tint.copy(alpha = 0.24f), shape)
             .clickable(onClick = onClick)
-            .heightIn(min = 48.dp)
             .padding(
-                vertical = if (LocalPocketZapCompact.current) PocketZapSpacing.sm.dp else PocketZapSpacing.md.dp,
-                horizontal = PocketZapSpacing.sm.dp,
+                vertical = if (LocalPocketZapCompact.current) 8.dp else 10.dp,
+                horizontal = 4.dp,
             ),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        }
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
             color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

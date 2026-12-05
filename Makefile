@@ -1,4 +1,4 @@
-.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android
+.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android release-version package-macos package-linux
 
 # Homebrew installs rustup keg-only; put its cargo/rustc proxies on PATH when no
 # system Rust is present so the CARGO_BIN fallback can resolve rustc.
@@ -50,6 +50,9 @@ help:
 	@echo "  make android-devices List connected Android devices and emulators"
 	@echo "  make install-android Build, install, and launch Android debug app (prompts if multiple devices) [ANDROID_SERIAL=...]"
 	@echo "  make run-android    Alias for make install-android"
+	@echo "  make release-version Print the next auto-resolved release version & tag"
+	@echo "  make package-macos  Build & package macOS .dmg and .zip into dist/macos/"
+	@echo "  make package-linux  Build & package Linux .tar.gz and .deb into dist/linux/"
 
 test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n
 
@@ -151,3 +154,12 @@ install-android:
 	@$(ANDROID_DEV_ENV) node scripts/android-device.mjs install
 
 run-android: install-android
+
+release-version:
+	@./scripts/release/resolve-version.sh
+
+package-macos:
+	@./scripts/release/package-macos.sh
+
+package-linux:
+	@./scripts/release/package-linux.sh

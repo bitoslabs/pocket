@@ -40,7 +40,7 @@ pub fn cash_delta(tx: &Transaction, account_id: &str) -> f64 {
             d -= tx.amount;
         }
         if tx.to_account_id.as_deref() == Some(account_id) {
-            d += tx.amount;
+            d += tx.target_amount.unwrap_or(tx.amount);
         }
         return d;
     }
@@ -70,7 +70,7 @@ pub fn account_balance(
                 balance -= tx.amount;
             }
             if tx.to_account_id.as_deref() == Some(account.id.as_str()) {
-                balance += tx.amount;
+                balance += tx.target_amount.unwrap_or(tx.amount);
             }
             continue;
         }
@@ -129,7 +129,7 @@ pub fn balances_by_currency(
                 .map(|a| a.currency.clone())
                 .unwrap_or_else(|| from_cur.clone());
             add(&from_cur, -tx.amount);
-            add(&to_cur, tx.amount);
+            add(&to_cur, tx.target_amount.unwrap_or(tx.amount));
             continue;
         }
 
@@ -302,8 +302,11 @@ mod tests {
             account_id: None,
             from_account_id: None,
             to_account_id: None,
+            target_amount: None,
             asset_id: None,
             asset_quantity: None,
+            tags: Vec::new(),
+            attachment_url: None,
             sender: None,
             sender_pubkey: None,
             recipient: None,

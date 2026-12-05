@@ -158,6 +158,59 @@ impl RelayPool {
         out
     }
 
+    /// Fetch stored events matching `base_filter`, paginating backward via `until`
+    /// so accounts with more than `page_limit` historical events are never truncated.
+    pub fn fetch_events_paginated(
+        &self,
+        base_filter: &Value,
+        page_limit: usize,
+        max_pages: usize,
+    ) -> Vec<Value> {
+        let limit = page_limit.max(1);
+        let pages = max_pages.max(1);
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut until: Option<i64> = None;
+
+        for _ in 0..pages {
+            let mut filter = base_filter.clone();
+            if let Some(obj) = filter.as_object_mut() {
+                obj.insert("limit".into(), json!(limit));
+                if let Some(u) = until {
+                    obj.insert("until".into(), json!(u));
+                }
+            }
+            let batch = self.fetch_events(&filter);
+            if batch.is_empty() {
+                break;
+            }
+            let mut oldest: Option<i64> = None;
+            let mut added = 0usize;
+            for event in batch {
+                if let Some(ts) = event.get("created_at").and_then(Value::as_i64) {
+                    oldest = Some(oldest.map_or(ts, |cur| cur.min(ts)));
+                }
+                let id = event
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if id.is_empty() || seen.insert(id) {
+                    out.push(event);
+                    added += 1;
+                }
+            }
+            if added < limit {
+                break;
+            }
+            match oldest {
+                Some(ts) if ts > 0 => until = Some(ts - 1),
+                _ => break,
+            }
+        }
+        out
+    }
+
 
     /// Open a live subscription on every relay, publish `event` after the
     /// subscription is active, then collect events arriving within `timeout`.

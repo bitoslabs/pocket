@@ -25,11 +25,13 @@ data class AutoSyncEvent(
  */
 object AutoSyncCoordinator {
     private const val FLUSH_DEBOUNCE_MS = 800L
+    private const val FOREGROUND_SYNC_MIN_INTERVAL_MS = 120_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private var flushJob: Job? = null
     private var authSyncJob: Job? = null
+    private var lastForegroundSyncAtMs: Long = 0L
 
     private val _events = MutableSharedFlow<AutoSyncEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<AutoSyncEvent> = _events.asSharedFlow()
@@ -71,6 +73,18 @@ object AutoSyncCoordinator {
                 }
             }
         }
+    }
+
+    /** Throttled background pull when the app returns to the foreground. */
+    fun triggerForegroundSyncIfDue(core: RustCore = RustCore) {
+        if (!core.available) return
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            if (now - lastForegroundSyncAtMs < FOREGROUND_SYNC_MIN_INTERVAL_MS) return
+            if (authSyncJob?.isActive == true) return
+            lastForegroundSyncAtMs = now
+        }
+        triggerAuthSync(core)
     }
 
     /** Cancel any queued background sync jobs (e.g. on logout or data erase). */

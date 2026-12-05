@@ -885,11 +885,11 @@ public struct SettingsView: View {
             .disabled(!vault.hasStoredNsec || vault.hasStoredRemoteSession || !biometricGate.isAvailable || isWorking)
 
             if !vault.hasStoredNsec && !vault.hasStoredRemoteSession {
-                Text("Import or generate a key to enable app unlock and key backup.")
+                Text(i18n.t("profile.importKeyToEnableSecurity"))
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.muted)
             } else if !biometricGate.isAvailable {
-                Text("Set a device passcode to enable key backup.")
+                Text(i18n.t("profile.setPasscodeToEnableBackup"))
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.zap)
             }
@@ -898,7 +898,7 @@ public struct SettingsView: View {
                 Button {
                     onLock()
                 } label: {
-                    Label("Lock now", systemImage: "lock")
+                    Label(i18n.t("profile.lockNow"), systemImage: "lock")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)

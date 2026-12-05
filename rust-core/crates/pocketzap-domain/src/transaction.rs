@@ -145,10 +145,17 @@ pub struct Transaction {
     pub from_account_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to_account_id: Option<String>,
+    /// Destination amount for cross-currency transfers (e.g. LAK -> SATS).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_amount: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_quantity: Option<f64>,
+    #[serde(default, deserialize_with = "null_default", skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment_url: Option<String>,
     // Inbound Zap receipt metadata (kind 9735)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<String>,
@@ -200,10 +207,15 @@ impl Transaction {
                 accounts.iter().find(|a| a.id == to_id),
             ) {
                 if from_acc.currency != to_acc.currency {
-                    return Err(DomainError::CrossCurrencyTransfer {
-                        from: from_acc.currency.code().to_string(),
-                        to: to_acc.currency.code().to_string(),
-                    });
+                    let valid_target = self
+                        .target_amount
+                        .is_some_and(|v| v.is_finite() && v > 0.0);
+                    if !valid_target {
+                        return Err(DomainError::CrossCurrencyTransfer {
+                            from: from_acc.currency.code().to_string(),
+                            to: to_acc.currency.code().to_string(),
+                        });
+                    }
                 }
             }
         }

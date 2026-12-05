@@ -399,6 +399,53 @@ pub fn parse_legacy_journal_dm<S: EventSigner + ?Sized>(
     ))
 }
 
+/// Extract WebSocket relay URLs (`wss://` / `ws://`) from a NIP-65 (`kind 10002`)
+/// relay list metadata event.
+pub fn parse_nip65_relay_list(event: &Value) -> Vec<String> {
+    if event.get("kind").and_then(Value::as_u64) != Some(u64::from(NostrKind::RelayList.as_u16())) {
+        return Vec::new();
+    }
+    let Some(tags) = event.get("tags").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut relays = Vec::new();
+    for tag in tags {
+        let Some(row) = tag.as_array() else { continue };
+        if row.first().and_then(Value::as_str) != Some("r") {
+            continue;
+        }
+        if let Some(url) = row.get(1).and_then(Value::as_str).map(str::trim) {
+            if (url.starts_with("wss://") || url.starts_with("ws://"))
+                && !relays.iter().any(|existing: &String| existing == url)
+            {
+                relays.push(url.to_string());
+            }
+        }
+    }
+    relays
+}
+
+/// Build and sign a NIP-65 (`kind 10002`) relay list metadata event.
+pub fn build_signed_nip65_relay_list<S: EventSigner + ?Sized>(
+    signer: &S,
+    relays: &[String],
+    now_secs: i64,
+) -> Result<String, CryptoError> {
+    let tags: Vec<Vec<String>> = relays
+        .iter()
+        .map(|r| r.trim())
+        .filter(|r| r.starts_with("wss://") || r.starts_with("ws://"))
+        .map(|r| vec!["r".to_string(), r.to_string()])
+        .collect();
+    let event = signer.sign_event(
+        NostrKind::RelayList.as_u16(),
+        now_secs,
+        tags,
+        String::new(),
+    )?;
+    Ok(event.as_json())
+}
+
 /// Extract whole satoshis from a BOLT11 Lightning invoice string (e.g. `lnbc100n1...` -> `10`).
 pub fn parse_bolt11_sats(bolt11: &str) -> Option<i64> {
     let lower = bolt11.trim().to_lowercase();
@@ -490,8 +537,11 @@ pub fn parse_zap_receipt(
         account_id: None,
         from_account_id: None,
         to_account_id: None,
+        target_amount: None,
         asset_id: None,
         asset_quantity: None,
+        tags: Vec::new(),
+        attachment_url: None,
         sender: Some(sender_pubkey.clone().unwrap_or_else(|| "Anonymous".into())),
         sender_pubkey,
         recipient,
@@ -651,5 +701,19 @@ mod tests {
         });
         let deleted = extract_deleted_event_ids(&[dm_event, del_event]);
         assert!(deleted.contains("ev_dm_1"));
+    }
+
+    #[test]
+    fn nip65_relay_list_roundtrips() {
+        let signer = NostrSigner::generate();
+        let relays = vec![
+            "wss://relay.bitos.space".to_string(),
+            "wss://relay.damus.io".to_string(),
+        ];
+        let signed_json = build_signed_nip65_relay_list(&signer, &relays, 1_700_000_000).unwrap();
+        let event: Value = serde_json::from_str(&signed_json).unwrap();
+        assert_eq!(event["kind"], Value::from(10002));
+        let parsed = parse_nip65_relay_list(&event);
+        assert_eq!(parsed, relays);
     }
 }

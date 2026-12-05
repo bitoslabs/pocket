@@ -176,6 +176,7 @@ impl SyncEngine {
             SyncEntity::Account,
             SyncEntity::Asset,
             SyncEntity::Preferences,
+            SyncEntity::Goal,
         ];
         let mut claimed = 0usize;
         for entity in entities {

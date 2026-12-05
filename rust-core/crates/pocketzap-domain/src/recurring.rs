@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
+use crate::money::CurrencyCode;
 use crate::serde_helpers::{null_default, null_one_u32, null_true};
 use crate::transaction::TxType;
 
@@ -29,6 +30,10 @@ pub struct RecurringRule {
     pub description: String,
     #[serde(default, deserialize_with = "null_default")]
     pub amount: f64,
+    #[serde(default, deserialize_with = "null_default")]
+    pub unit: CurrencyCode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     #[serde(rename = "type", default, deserialize_with = "null_default")]
     pub tx_type: TxType,
     #[serde(default, skip_serializing_if = "Option::is_none")]

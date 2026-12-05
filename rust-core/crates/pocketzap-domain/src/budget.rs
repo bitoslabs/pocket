@@ -1,6 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::DomainError;
+use crate::money::CurrencyCode;
 use crate::serde_helpers::{null_default, null_true};
 
 pub const DEFAULT_WARNING_THRESHOLD: f64 = 0.7;
@@ -38,6 +39,8 @@ pub struct Budget {
     pub category_id: String,
     #[serde(default, deserialize_with = "null_default")]
     pub amount: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<CurrencyCode>,
     #[serde(default, deserialize_with = "null_default")]
     pub period: BudgetPeriod,
     #[serde(default, deserialize_with = "null_default")]
@@ -236,6 +239,11 @@ pub fn budget_progress_at(
         {
             continue;
         }
+        if let Some(ref cur) = budget.currency {
+            if &tx.unit != cur {
+                continue;
+            }
+        }
         spent += tx.amount;
     }
     evaluate_budget_progress(budget, spent)
@@ -253,6 +261,7 @@ mod tests {
             name: "Food".into(),
             category_id: "food".into(),
             amount: 1000.0,
+            currency: None,
             period: BudgetPeriod::Monthly,
             start_date: 0,
             end_date: None,

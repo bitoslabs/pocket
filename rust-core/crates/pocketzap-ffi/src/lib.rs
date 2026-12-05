@@ -14,19 +14,19 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use pocketzap_domain::{
     account_balance, asset_positions, balances_by_currency, budget_progress_at, cash_balance,
-    default_categories,
-    evaluate_budget_progress, fiat_to_sats, parse_d_tag, period_totals_in_range, sats_to_fiat,
-    AssetPosition, Budget, BudgetHealth, BudgetPeriod, BudgetProgress, Category, CategoryType,
-    CurrencyCode, DomainError, InvestmentAsset, JournalEntry, LedgerAccount, OutboxOp, OwnerScope,
-    PeriodTotals, RecurringRule, SyncEntity, SyncStatusSnapshot, SyncedPreferences, Transaction,
+    default_categories, evaluate_budget_progress, evaluate_goal_progress, fiat_to_sats,
+    parse_d_tag, period_totals_in_range, sats_to_fiat, AssetPosition, Budget, BudgetHealth,
+    BudgetPeriod, BudgetProgress, Category, CategoryType, CurrencyCode, DomainError, GoalProgress,
+    InvestmentAsset, JournalEntry, LedgerAccount, OutboxOp, OwnerScope, PeriodTotals,
+    RecurringRule, SavingsGoal, SyncEntity, SyncStatusSnapshot, SyncedPreferences, Transaction,
     TxType, GUEST_OWNER,
 };
 use pocketzap_nostr::{
-    build_signed_sync_event, decrypt_sync_envelope_for_event, extract_deleted_event_ids,
-    fetch_btc_rate, now_ms, now_secs, parse_legacy_journal_dm, parse_zap_receipt, AccountInfo,
-    CryptoError, EncryptionScheme, EventSigner, NostrConnectPending, NostrSigner, PriceError,
-    PriceQuote, RelayPool, RelayPublishResult, RelayStatus, RemoteSigner, SignerBackend,
-    DEFAULT_RELAYS,
+    build_signed_nip65_relay_list, build_signed_sync_event, decrypt_sync_envelope_for_event,
+    extract_deleted_event_ids, fetch_btc_rate, now_ms, now_secs, parse_legacy_journal_dm,
+    parse_nip65_relay_list, parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme,
+    EventSigner, NostrConnectPending, NostrSigner, PriceError, PriceQuote, RelayPool,
+    RelayPublishResult, RelayStatus, RemoteSigner, SignerBackend, DEFAULT_RELAYS,
 };
 use pocketzap_storage::{
     InMemoryStoreRepository, SqliteStoreRepository, StorageError, StoreRepository, StoredRecord,
@@ -91,8 +91,33 @@ pub struct SyncStatus {
     pub authenticated: bool,
     pub status: String,
     pub pending: usize,
+    #[serde(default)]
+    pub failed: usize,
     pub last_synced_at: i64,
     pub error: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PreferencesPatch {
+    pub app_lang: Option<String>,
+    pub hide_balances: Option<bool>,
+    pub price_currency: Option<String>,
+    pub show_fiat: Option<bool>,
+    pub default_unit: Option<String>,
+    pub theme: Option<String>,
+    pub auto_lock_seconds: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetWorthSnapshot {
+    pub currency: String,
+    pub total_cash: f64,
+    pub total_investments: f64,
+    pub total_net_worth: f64,
+    pub cash_by_currency: BTreeMap<String, f64>,
+    pub asset_positions: BTreeMap<String, AssetPosition>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -216,6 +241,9 @@ pub struct TransactionFilter {
     #[serde(rename = "type")]
     pub tx_type: Option<String>,
     pub category: Option<String>,
+    pub account_id: Option<String>,
+    pub unit: Option<String>,
+    pub search: Option<String>,
     pub start_date: Option<i64>,
     pub end_date: Option<i64>,
     pub limit: Option<usize>,
@@ -384,6 +412,69 @@ impl PocketZapCore {
     pub fn probe_relays(&self) -> Result<Vec<RelayStatus>, ContractError> {
         let pool = RelayPool::new(self.relays()?);
         Ok(pool.probe())
+    }
+
+    /// Fetch the active account's latest NIP-65 (`kind 10002`) relay list and
+    /// merge discovered relays into the local relay configuration.
+    pub fn pull_nip65_relays(&self) -> Result<Vec<String>, ContractError> {
+        let pubkey = {
+            let guard = self
+                .signer
+                .read()
+                .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+            let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+            signer.public_key_hex()
+        };
+        let pool = RelayPool::new(self.relays()?);
+        let filter = json!({
+            "kinds": [10002],
+            "authors": [pubkey],
+            "limit": 1,
+        });
+        let events = pool.fetch_events(&filter);
+        let Some(latest) = events
+            .into_iter()
+            .max_by_key(|e| e.get("created_at").and_then(Value::as_i64).unwrap_or(0))
+        else {
+            return self.relays();
+        };
+        let discovered = parse_nip65_relay_list(&latest);
+        if discovered.is_empty() {
+            return self.relays();
+        }
+        let mut merged = self.relays()?;
+        let mut changed = false;
+        for url in discovered {
+            if !merged.contains(&url) {
+                merged.push(url);
+                changed = true;
+            }
+        }
+        if changed {
+            self.set_relays(merged)
+        } else {
+            Ok(merged)
+        }
+    }
+
+    /// Sign and publish the configured relays as a NIP-65 (`kind 10002`) event.
+    pub fn publish_nip65_relays(&self) -> Result<ProfilePublishResult, ContractError> {
+        let guard = self
+            .signer
+            .read()
+            .map_err(|_| ContractError::Internal("signer read lock".into()))?;
+        let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
+        let relays = self.relays()?;
+        let signed_json = build_signed_nip65_relay_list(signer, &relays, now_secs())?;
+        let signed: Value = serde_json::from_str(&signed_json)?;
+        let pool = RelayPool::with_timeout(relays, std::time::Duration::from_secs(8));
+        let results = pool.publish_event(&signed);
+        let published = results.iter().filter(|r| r.ok).count();
+        Ok(ProfilePublishResult {
+            published,
+            total: results.len(),
+            relays: results,
+        })
     }
 
     // ---- Auth / crypto -----------------------------------------------------
@@ -975,6 +1066,32 @@ impl PocketZapCore {
         if let Some(category) = filter.category.as_deref().filter(|s| !s.is_empty()) {
             txs.retain(|t| t.category.as_deref() == Some(category));
         }
+        if let Some(account_id) = filter.account_id.as_deref().filter(|s| !s.is_empty()) {
+            txs.retain(|t| {
+                t.account_id.as_deref() == Some(account_id)
+                    || t.from_account_id.as_deref() == Some(account_id)
+                    || t.to_account_id.as_deref() == Some(account_id)
+            });
+        }
+        if let Some(unit) = filter.unit.as_deref().filter(|s| !s.is_empty()) {
+            let expected = CurrencyCode::parse(unit);
+            txs.retain(|t| t.unit == expected);
+        }
+        if let Some(search) = filter.search.as_deref().filter(|s| !s.trim().is_empty()) {
+            let needle = search.trim().to_lowercase();
+            txs.retain(|t| {
+                t.description
+                    .as_deref()
+                    .is_some_and(|d| d.to_lowercase().contains(&needle))
+                    || t.sender
+                        .as_deref()
+                        .is_some_and(|s| s.to_lowercase().contains(&needle))
+                    || t.category
+                        .as_deref()
+                        .is_some_and(|c| c.to_lowercase().contains(&needle))
+                    || t.tags.iter().any(|tag| tag.to_lowercase().contains(&needle))
+            });
+        }
         if let Some(start) = filter.start_date {
             txs.retain(|t| t.created_at >= start);
         }
@@ -985,6 +1102,39 @@ impl PocketZapCore {
             txs.truncate(limit);
         }
         Ok(txs)
+    }
+
+    /// Export all owned transactions as an RFC-4180 CSV string for spreadsheets/accounting.
+    pub fn export_transactions_csv(&self) -> Result<String, ContractError> {
+        let txs = self.list_transactions()?;
+        let mut out = String::from(
+            "id,dateMs,type,amount,unit,fiatAmount,fiatCurrency,satsAmount,category,accountId,fromAccountId,toAccountId,targetAmount,description,tags\n",
+        );
+        for tx in txs {
+            let row = [
+                csv_escape(&tx.id),
+                pocketzap_domain::to_ms(tx.created_at).to_string(),
+                tx_type_name(tx.tx_type).to_string(),
+                tx.amount.to_string(),
+                csv_escape(tx.unit.code()),
+                tx.fiat_amount.map(|v| v.to_string()).unwrap_or_default(),
+                tx.fiat_currency
+                    .as_ref()
+                    .map(|c| csv_escape(c.code()))
+                    .unwrap_or_default(),
+                tx.sats_amount.map(|v| v.to_string()).unwrap_or_default(),
+                csv_escape(tx.category.as_deref().unwrap_or("")),
+                csv_escape(tx.account_id.as_deref().unwrap_or("")),
+                csv_escape(tx.from_account_id.as_deref().unwrap_or("")),
+                csv_escape(tx.to_account_id.as_deref().unwrap_or("")),
+                tx.target_amount.map(|v| v.to_string()).unwrap_or_default(),
+                csv_escape(tx.description.as_deref().unwrap_or("")),
+                csv_escape(&tx.tags.join("|")),
+            ];
+            out.push_str(&row.join(","));
+            out.push('\n');
+        }
+        Ok(out)
     }
 
     pub fn transaction_stats(&self, at_ms: i64) -> Result<TransactionStats, ContractError> {
@@ -1086,6 +1236,9 @@ impl PocketZapCore {
             } else {
                 Some(category_id.to_string())
             },
+            account_id: None,
+            unit: None,
+            search: None,
             start_date: Some(start),
             end_date: None,
             limit: None,
@@ -1328,6 +1481,52 @@ impl PocketZapCore {
         Ok(evaluate_budget_progress(&budget, spent))
     }
 
+    // ---- Savings Goals -----------------------------------------------------
+
+    pub fn upsert_goal(
+        &self,
+        mut goal: SavingsGoal,
+        at_ms: i64,
+    ) -> Result<SavingsGoal, ContractError> {
+        goal.owner = self.owner_or_active(&goal.owner)?;
+        if goal.created_at == 0 {
+            goal.created_at = at_ms;
+        }
+        goal.updated_at = goal.updated_at.max(at_ms).max(goal.created_at);
+        if goal.target_amount > 0.0 && goal.current_amount >= goal.target_amount {
+            goal.is_completed = true;
+        }
+        goal.validate()?;
+        self.save_and_queue(
+            SyncEntity::Goal,
+            &goal.id,
+            &goal.owner,
+            goal.updated_at,
+            &goal,
+            at_ms,
+        )?;
+        Ok(goal)
+    }
+
+    pub fn list_goals(&self) -> Result<Vec<SavingsGoal>, ContractError> {
+        let mut goals = self.list_typed::<SavingsGoal>(SyncEntity::Goal)?;
+        goals.sort_by_key(|g| std::cmp::Reverse(g.updated_at));
+        Ok(goals)
+    }
+
+    pub fn delete_goal(&self, id: &str, at_ms: i64) -> Result<(), ContractError> {
+        self.ensure_exists(SyncEntity::Goal, id)?;
+        self.delete_and_queue(SyncEntity::Goal, id, at_ms)
+    }
+
+    pub fn all_goal_progress(&self) -> Result<Vec<GoalProgress>, ContractError> {
+        Ok(self
+            .list_goals()?
+            .iter()
+            .map(evaluate_goal_progress)
+            .collect())
+    }
+
     // ---- Recurring ---------------------------------------------------------
 
     pub fn upsert_recurring(
@@ -1373,9 +1572,7 @@ impl PocketZapCore {
         Ok(prefs.into_iter().next().unwrap_or_else(|| SyncedPreferences {
             id: "preferences_default".to_string(),
             owner: self.active_owner().unwrap_or_else(|_| GUEST_OWNER.to_string()),
-            app_lang: None,
-            hide_balances: None,
-            updated_at: 0,
+            ..Default::default()
         }))
     }
 
@@ -1385,17 +1582,53 @@ impl PocketZapCore {
         hide_balances: Option<bool>,
         at_ms: i64,
     ) -> Result<SyncedPreferences, ContractError> {
+        self.save_preferences_patch(
+            PreferencesPatch {
+                app_lang,
+                hide_balances,
+                ..Default::default()
+            },
+            at_ms,
+        )
+    }
+
+    pub fn save_preferences_patch(
+        &self,
+        patch: PreferencesPatch,
+        at_ms: i64,
+    ) -> Result<SyncedPreferences, ContractError> {
         let existing = self.get_preferences()?;
         let owner = self.active_owner()?;
-        let normalized_lang = app_lang
+        let normalized_lang = patch
+            .app_lang
             .map(|v| v.trim().to_ascii_lowercase())
             .filter(|v| matches!(v.as_str(), "lo" | "th" | "en"))
             .or(existing.app_lang);
+        let normalized_currency = patch
+            .price_currency
+            .map(|v| v.trim().to_ascii_uppercase())
+            .filter(|v| !v.is_empty())
+            .or(existing.price_currency);
+        let normalized_unit = patch
+            .default_unit
+            .map(|v| v.trim().to_ascii_uppercase())
+            .filter(|v| !v.is_empty())
+            .or(existing.default_unit);
+        let normalized_theme = patch
+            .theme
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| matches!(v.as_str(), "system" | "light" | "dark"))
+            .or(existing.theme);
         let prefs = SyncedPreferences {
             id: "preferences_default".to_string(),
             owner: owner.clone(),
             app_lang: normalized_lang,
-            hide_balances: hide_balances.or(existing.hide_balances),
+            hide_balances: patch.hide_balances.or(existing.hide_balances),
+            price_currency: normalized_currency,
+            show_fiat: patch.show_fiat.or(existing.show_fiat),
+            default_unit: normalized_unit,
+            theme: normalized_theme,
+            auto_lock_seconds: patch.auto_lock_seconds.or(existing.auto_lock_seconds),
             updated_at: at_ms.max(existing.updated_at + 1),
         };
         self.save_and_queue(
@@ -1434,18 +1667,21 @@ impl PocketZapCore {
                     owner: rule.owner.clone(),
                     tx_type: rule.tx_type,
                     amount: rule.amount,
-                    unit: CurrencyCode::Sats,
+                    unit: rule.unit.clone(),
                     fiat_amount: None,
                     fiat_currency: None,
                     sats_amount: None,
                     description: Some(rule.name.clone()),
                     category: rule.category_id.clone(),
                     direction: None,
-                    account_id: None,
+                    account_id: rule.account_id.clone(),
                     from_account_id: None,
                     to_account_id: None,
+                    target_amount: None,
                     asset_id: None,
                     asset_quantity: None,
+                    tags: Vec::new(),
+                    attachment_url: None,
                     sender: None,
                     sender_pubkey: None,
                     recipient: None,
@@ -1540,6 +1776,7 @@ impl PocketZapCore {
         let txs = self.list_transactions()?;
         let accounts = self.list_accounts()?;
         let pending = self.pending_count()?;
+        let (failed, last_error) = self.failed_outbox_summary()?;
         let authenticated = self.is_authenticated()?;
 
         Ok(DashboardSnapshot {
@@ -1550,24 +1787,118 @@ impl PocketZapCore {
             asset_positions: asset_positions(&txs),
             sync: SyncStatusSnapshot {
                 online: authenticated,
-                status: "idle".into(),
+                status: if failed > 0 { "error" } else { "idle" }.into(),
                 pending,
+                failed,
                 last_synced_at: self.last_synced(),
-                error: String::new(),
+                error: last_error,
             },
+        })
+    }
+
+    /// Aggregate cash accounts and investment asset cost basis into a net worth snapshot
+    /// denominated in `target_currency` (using cached BTC/FX rates when available).
+    pub fn net_worth_snapshot(
+        &self,
+        target_currency: &str,
+    ) -> Result<NetWorthSnapshot, ContractError> {
+        let target = CurrencyCode::parse(target_currency);
+        let target_code = target.code().to_string();
+        let txs = self.list_transactions()?;
+        let accounts = self.list_accounts()?;
+        let cash_by_currency = balances_by_currency(&txs, &accounts);
+        let positions = asset_positions(&txs);
+        let rates = self
+            .rates
+            .read()
+            .map_err(|_| ContractError::Internal("rates read lock".into()))?
+            .clone();
+
+        let convert = |amount: f64, from_code: &str| -> f64 {
+            if from_code.eq_ignore_ascii_case(&target_code) {
+                return amount;
+            }
+            let btc_amount = if from_code.eq_ignore_ascii_case("SATS") {
+                Some(amount / pocketzap_domain::SATS_PER_BTC as f64)
+            } else if from_code.eq_ignore_ascii_case("BTC") {
+                Some(amount)
+            } else {
+                rates
+                    .get(&from_code.to_uppercase())
+                    .filter(|q| q.btc_rate > 0.0)
+                    .map(|q| amount / q.btc_rate)
+            };
+            let Some(btc) = btc_amount else { return 0.0 };
+            if target_code == "SATS" {
+                btc * pocketzap_domain::SATS_PER_BTC as f64
+            } else if target_code == "BTC" {
+                btc
+            } else {
+                rates
+                    .get(&target_code)
+                    .filter(|q| q.btc_rate > 0.0)
+                    .map(|q| btc * q.btc_rate)
+                    .unwrap_or(0.0)
+            }
+        };
+
+        let total_cash: f64 = cash_by_currency
+            .iter()
+            .map(|(code, &val)| convert(val, code))
+            .sum();
+
+        let mut total_investments = 0.0;
+        for pos in positions.values() {
+            if pos.cost_basis > 0.0 {
+                // Cost basis is tracked in the primary transaction currency; convert if possible.
+                let primary_code = accounts
+                    .iter()
+                    .find(|a| a.is_default)
+                    .or_else(|| accounts.first())
+                    .map(|a| a.currency.code())
+                    .unwrap_or("SATS");
+                total_investments += convert(pos.cost_basis, primary_code);
+            }
+        }
+
+        Ok(NetWorthSnapshot {
+            currency: target_code,
+            total_cash,
+            total_investments,
+            total_net_worth: total_cash + total_investments,
+            cash_by_currency,
+            asset_positions: positions,
         })
     }
 
     pub fn sync_status(&self) -> Result<SyncStatus, ContractError> {
         let authenticated = self.is_authenticated()?;
+        let (failed, last_error) = self.failed_outbox_summary()?;
         Ok(SyncStatus {
             online: authenticated,
             authenticated,
-            status: "idle".into(),
+            status: if failed > 0 { "error" } else { "idle" }.into(),
             pending: self.pending_count()?,
+            failed,
             last_synced_at: self.last_synced(),
-            error: String::new(),
+            error: last_error,
         })
+    }
+
+    fn failed_outbox_summary(&self) -> Result<(usize, String), ContractError> {
+        let owner = self.active_owner()?;
+        let entries = self.store.list_outbox()?;
+        let mut count = 0usize;
+        let mut last_error = String::new();
+        for e in entries {
+            if e.owner == owner && e.state == pocketzap_domain::OutboxState::Failed {
+                count += 1;
+                if let Some(err) = e.last_error {
+                    last_error = err;
+                }
+            }
+        }
+        Ok((count, last_error))
     }
 
     pub fn pending_count(&self) -> Result<usize, ContractError> {
@@ -1699,8 +2030,8 @@ impl PocketZapCore {
         }
 
         let pool = RelayPool::new(self.relays()?);
-        let events = pool.fetch_events(&app_data_filter);
-        let legacy_events = pool.fetch_events(&legacy_journal_filter);
+        let events = pool.fetch_events_paginated(&app_data_filter, 500, 10);
+        let legacy_events = pool.fetch_events_paginated(&legacy_journal_filter, 200, 5);
         let total_fetched = events.len() + legacy_events.len();
 
         let mut report = PullReport {
@@ -1806,7 +2137,7 @@ impl PocketZapCore {
             "limit": 500
         });
         let pool = RelayPool::new(self.relays()?);
-        let events = pool.fetch_events(&filter);
+        let events = pool.fetch_events_paginated(&filter, 500, 10);
         let existing: std::collections::HashSet<String> = self
             .list_transactions()?
             .into_iter()
@@ -1899,6 +2230,7 @@ impl PocketZapCore {
         let recurring = self.list_recurring()?;
         let transactions = self.list_transactions()?;
         let journal = self.list_journal()?;
+        let goals = self.list_goals()?;
 
         let mut counts = BTreeMap::new();
         counts.insert("transactions".to_string(), transactions.len());
@@ -1908,6 +2240,7 @@ impl PocketZapCore {
         counts.insert("categories".to_string(), categories.len());
         counts.insert("budgets".to_string(), budgets.len());
         counts.insert("recurring".to_string(), recurring.len());
+        counts.insert("goals".to_string(), goals.len());
 
         let document = json!({
             "version": 1,
@@ -1920,6 +2253,7 @@ impl PocketZapCore {
             "recurring": recurring,
             "transactions": transactions,
             "journal": journal,
+            "goals": goals,
         });
         let plaintext = serde_json::to_string(&document)?;
         let ciphertext = signer.encrypt_to_self(&plaintext, EncryptionScheme::Nip04)?;
@@ -2004,6 +2338,15 @@ impl PocketZapCore {
                 entry.updated_at = at_ms;
                 self.upsert_journal(entry, at_ms)?;
                 bump_import(&mut report, "journal");
+            }
+        }
+        if let Some(rows) = document.get("goals").and_then(Value::as_array) {
+            for row in rows {
+                let mut goal: SavingsGoal = serde_json::from_value(row.clone())?;
+                goal.owner = owner.clone();
+                goal.updated_at = at_ms;
+                self.upsert_goal(goal, at_ms)?;
+                bump_import(&mut report, "goals");
             }
         }
         if let Some(rows) = document.get("transactions").and_then(Value::as_array) {
@@ -2160,6 +2503,8 @@ impl PocketZapCore {
                 serde_json::to_value(self.remove_relay(url)?)?
             }
             "relays.probe" => serde_json::to_value(self.probe_relays()?)?,
+            "relays.pullNip65" => serde_json::to_value(self.pull_nip65_relays()?)?,
+            "relays.publishNip65" => serde_json::to_value(self.publish_nip65_relays()?)?,
             "dashboard.snapshot" => {
                 let start = params
                     .get("periodStartMs")
@@ -2170,6 +2515,13 @@ impl PocketZapCore {
                     .and_then(Value::as_i64)
                     .unwrap_or(i64::MAX);
                 serde_json::to_value(self.dashboard_snapshot(start, end)?)?
+            }
+            "dashboard.netWorth" => {
+                let currency = params
+                    .get("currency")
+                    .and_then(Value::as_str)
+                    .unwrap_or("USD");
+                serde_json::to_value(self.net_worth_snapshot(currency)?)?
             }
             "accounts.list" => serde_json::to_value(self.list_accounts()?)?,
             "accounts.balances" => serde_json::to_value(self.account_balances()?)?,
@@ -2221,6 +2573,7 @@ impl PocketZapCore {
                 let days = params.get("days").and_then(Value::as_u64).unwrap_or(30) as u32;
                 serde_json::to_value(self.spending_trend(days, at_ms)?)?
             }
+            "transactions.exportCsv" => Value::String(self.export_transactions_csv()?),
             "journal.list" => {
                 let filter: JournalFilter =
                     serde_json::from_value(params.clone()).unwrap_or_default();
@@ -2273,14 +2626,21 @@ impl PocketZapCore {
                 serde_json::to_value(self.upcoming_recurring(days, at_ms)?)?
             }
             "recurring.stats" => serde_json::to_value(self.recurring_stats(at_ms)?)?,
+            "goals.list" => serde_json::to_value(self.list_goals()?)?,
+            "goals.upsert" => {
+                let goal: SavingsGoal = serde_json::from_value(params)?;
+                serde_json::to_value(self.upsert_goal(goal, at_ms)?)?
+            }
+            "goals.delete" => {
+                self.delete_goal(require_str(&params, "id")?, at_ms)?;
+                Value::Null
+            }
+            "goals.progress" => serde_json::to_value(self.all_goal_progress()?)?,
             "preferences.get" => serde_json::to_value(self.get_preferences()?)?,
             "preferences.save" => {
-                let app_lang = params
-                    .get("appLang")
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string);
-                let hide_balances = params.get("hideBalances").and_then(Value::as_bool);
-                serde_json::to_value(self.save_preferences(app_lang, hide_balances, at_ms)?)?
+                let patch: PreferencesPatch =
+                    serde_json::from_value(params.clone()).unwrap_or_default();
+                serde_json::to_value(self.save_preferences_patch(patch, at_ms)?)?
             }
             "sync.status" => serde_json::to_value(self.sync_status()?)?,
             "sync.flush" => serde_json::to_value(self.sync_flush(at_ms)?)?,
@@ -2566,6 +2926,14 @@ fn bump_import(report: &mut BackupImport, entity: &str) {
     report.imported += 1;
 }
 
+fn csv_escape(raw: &str) -> String {
+    if raw.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", raw.replace('"', "\"\""))
+    } else {
+        raw.to_string()
+    }
+}
+
 fn tx_type_name(tx_type: TxType) -> &'static str {
     match tx_type {
         TxType::Income => "income",
@@ -2651,8 +3019,11 @@ mod tests {
             account_id: Some("acc_1".into()),
             from_account_id: None,
             to_account_id: None,
+            target_amount: None,
             asset_id: None,
             asset_quantity: None,
+            tags: Vec::new(),
+            attachment_url: None,
             sender: None,
             sender_pubkey: None,
             recipient: None,
@@ -2793,6 +3164,7 @@ mod tests {
                 name: "Food".into(),
                 category_id: "food".into(),
                 amount: 1000.0,
+                currency: None,
                 period: BudgetPeriod::Monthly,
                 start_date: 0,
                 end_date: None,
@@ -2889,6 +3261,7 @@ mod tests {
                     name: "Food".into(),
                     category_id: "food".into(),
                     amount: 1000.0,
+                    currency: None,
                     period: BudgetPeriod::Monthly,
                     start_date: 0,
                     end_date: None,
@@ -2934,6 +3307,8 @@ mod tests {
                 name: "Rent".into(),
                 description: String::new(),
                 amount: 500.0,
+                unit: CurrencyCode::Sats,
+                account_id: None,
                 tx_type: TxType::Expense,
                 category_id: Some("bills".into()),
                 frequency: RecurringFrequency::Daily,
@@ -3080,5 +3455,134 @@ mod tests {
 
         let snap = core.dashboard_snapshot(0, i64::MAX).unwrap();
         assert_eq!(snap.primary_cash_balance, -500.0);
+    }
+
+    #[test]
+    fn cross_currency_transfer_budget_currency_goals_csv_and_prefs() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        // Two accounts in different currencies
+        core.upsert_account(account(), 10).unwrap(); // acc_1: SATS, opening 1000
+        core.upsert_account(
+            LedgerAccount {
+                id: "acc_lak".into(),
+                owner: GUEST_OWNER.into(),
+                name: "BCEL".into(),
+                currency: CurrencyCode::Lak,
+                opening_balance: 500_000.0,
+                is_default: false,
+                created_at: 10,
+                updated_at: 10,
+            },
+            10,
+        )
+        .unwrap();
+
+        // Cross-currency transfer WITH explicit target_amount succeeds
+        let mut xfer = transaction("tx_fx", TxType::Transfer, 200_000.0);
+        xfer.unit = CurrencyCode::Lak;
+        xfer.from_account_id = Some("acc_lak".into());
+        xfer.to_account_id = Some("acc_1".into());
+        xfer.target_amount = Some(40_000.0);
+        xfer.tags = vec!["btc-dca".into()];
+        core.upsert_transaction(xfer, 1_700_000_000_000).unwrap();
+
+        let balances = core.account_balances().unwrap();
+        let lak = balances.iter().find(|b| b.account_id == "acc_lak").unwrap();
+        let sats = balances.iter().find(|b| b.account_id == "acc_1").unwrap();
+        assert_eq!(lak.balance, 300_000.0);
+        assert_eq!(sats.balance, 41_000.0);
+
+        // Currency-scoped budget ignores other currencies
+        core.upsert_budget(
+            Budget {
+                id: "b_lak".into(),
+                owner: GUEST_OWNER.into(),
+                name: "Food LAK".into(),
+                category_id: "food".into(),
+                amount: 100_000.0,
+                currency: Some(CurrencyCode::Lak),
+                period: BudgetPeriod::Monthly,
+                start_date: 0,
+                end_date: None,
+                alert_threshold: 0.7,
+                rollover: false,
+                is_active: true,
+                created_at: 10,
+                updated_at: 10,
+            },
+            1_700_000_000_000,
+        )
+        .unwrap();
+        let mut lak_food = transaction("tx_food_lak", TxType::Expense, 50_000.0);
+        lak_food.unit = CurrencyCode::Lak;
+        lak_food.category = Some("food".into());
+        lak_food.description = Some("Noodle soup".into());
+        lak_food.created_at = 1_700_000_000_000;
+        core.upsert_transaction(lak_food, 1_700_000_000_000).unwrap();
+
+        let mut sats_food = transaction("tx_food_sats", TxType::Expense, 999.0);
+        sats_food.unit = CurrencyCode::Sats;
+        sats_food.category = Some("food".into());
+        sats_food.created_at = 1_700_000_000_000;
+        core.upsert_transaction(sats_food, 1_700_000_000_000).unwrap();
+
+        let prog = core.budget_progress("b_lak", 1_700_000_000_000).unwrap();
+        assert_eq!(prog.spent, 50_000.0);
+
+        // Search & unit filter + CSV export
+        let found = core
+            .filter_transactions(&TransactionFilter {
+                search: Some("noodle".into()),
+                unit: Some("LAK".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "tx_food_lak");
+
+        let csv = core.export_transactions_csv().unwrap();
+        assert!(csv.contains("tx_food_lak"));
+        assert!(csv.contains("btc-dca"));
+
+        // Savings goal CRUD + progress
+        core.upsert_goal(
+            SavingsGoal {
+                id: "goal_1".into(),
+                owner: GUEST_OWNER.into(),
+                name: "Stack 1M sats".into(),
+                target_amount: 1_000_000.0,
+                current_amount: 250_000.0,
+                currency: CurrencyCode::Sats,
+                deadline: None,
+                icon: "⚡".into(),
+                color: "#20C4D8".into(),
+                is_completed: false,
+                created_at: 10,
+                updated_at: 10,
+            },
+            100,
+        )
+        .unwrap();
+        let goal_prog = core.all_goal_progress().unwrap();
+        assert_eq!(goal_prog.len(), 1);
+        assert_eq!(goal_prog[0].percentage, 25.0);
+
+        // Expanded preferences patch
+        let prefs = core
+            .save_preferences_patch(
+                PreferencesPatch {
+                    price_currency: Some("LAK".into()),
+                    show_fiat: Some(true),
+                    theme: Some("dark".into()),
+                    auto_lock_seconds: Some(300),
+                    ..Default::default()
+                },
+                200,
+            )
+            .unwrap();
+        assert_eq!(prefs.price_currency.as_deref(), Some("LAK"));
+        assert_eq!(prefs.show_fiat, Some(true));
+        assert_eq!(prefs.theme.as_deref(), Some("dark"));
+        assert_eq!(prefs.auto_lock_seconds, Some(300));
     }
 }

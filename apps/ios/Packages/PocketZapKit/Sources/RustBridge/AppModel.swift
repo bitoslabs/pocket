@@ -1015,6 +1015,18 @@ public final class AppModel {
         }
     }
 
+    private var lastForegroundSyncAt: Date = .distantPast
+    private static let foregroundSyncMinInterval: TimeInterval = 120
+
+    /// Throttled incremental sync when the app becomes active again.
+    public func syncOnForegroundIfNeeded() {
+        guard isAvailable, authenticated else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastForegroundSyncAt) >= Self.foregroundSyncMinInterval else { return }
+        lastForegroundSyncAt = now
+        scheduleAuthSync()
+    }
+
     // MARK: - Internals
 
     private func scheduleAutoFlush() {

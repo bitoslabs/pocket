@@ -15,6 +15,7 @@ pub enum SyncEntity {
     Account,
     Asset,
     Preferences,
+    Goal,
 }
 
 impl SyncEntity {
@@ -28,6 +29,7 @@ impl SyncEntity {
             Self::Account => "account",
             Self::Asset => "asset",
             Self::Preferences => "preferences",
+            Self::Goal => "goal",
         }
     }
 
@@ -41,12 +43,13 @@ impl SyncEntity {
             "account" => Some(Self::Account),
             "asset" => Some(Self::Asset),
             "preferences" => Some(Self::Preferences),
+            "goal" => Some(Self::Goal),
             _ => None,
         }
     }
 }
 
-/// Cross-device synced user preferences (language & privacy mode).
+/// Cross-device synced user preferences (language, privacy, currency, theme, auto-lock).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncedPreferences {
@@ -58,6 +61,16 @@ pub struct SyncedPreferences {
     pub app_lang: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hide_balances: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_currency: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_fiat: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_unit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_lock_seconds: Option<u32>,
     #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
@@ -154,6 +167,8 @@ pub struct SyncStatusSnapshot {
     pub online: bool,
     pub status: String,
     pub pending: usize,
+    #[serde(default)]
+    pub failed: usize,
     pub last_synced_at: i64,
     pub error: String,
 }

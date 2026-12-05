@@ -19,6 +19,7 @@ pub enum NostrKind {
     Delete = 5,
     ZapRequest = 9734,
     ZapReceipt = 9735,
+    RelayList = 10002,
     AppData = 30078,
 }
 

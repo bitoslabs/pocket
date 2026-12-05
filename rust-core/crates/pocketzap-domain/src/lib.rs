@@ -5,6 +5,7 @@
 pub mod budget;
 pub mod category;
 pub mod error;
+pub mod goal;
 pub mod journal;
 pub mod ledger;
 pub mod money;
@@ -18,6 +19,7 @@ pub mod transaction;
 pub use budget::*;
 pub use category::*;
 pub use error::*;
+pub use goal::*;
 pub use journal::*;
 pub use ledger::*;
 pub use money::*;

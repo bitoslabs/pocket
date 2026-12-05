@@ -358,6 +358,8 @@
     "npubCopied": "npub copied to clipboard",
     "lightningCopied": "Lightning address copied ⚡",
     "backupKey": "Backup key",
+    "importKeyToEnableSecurity": "Import or generate a key to enable app unlock and key backup.",
+    "setPasscodeToEnableBackup": "Set a device passcode to enable key backup.",
     "backupKeySub": "Reveal, copy or download your secret key (nsec)",
     "keyManagedByExt": "Managed by your browser extension",
     "keyManagedByExtBody": "You signed in with a browser extension (NIP-07), so your secret key never leaves the extension. Back it up from your extension or wallet — PocketZap cannot see it.",

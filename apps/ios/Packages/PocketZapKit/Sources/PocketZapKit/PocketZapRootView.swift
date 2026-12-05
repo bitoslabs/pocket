@@ -17,6 +17,7 @@ public struct PocketZapRootView: View {
     private let biometricGate: BiometricGate
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showLogin = false
     @State private var showSettings = false
     @State private var showAssistant = false
@@ -156,6 +157,11 @@ public struct PocketZapRootView: View {
         .environment(\.locale, i18n.language.locale)
         .environment(\.pocketZapCompact, theme.compact)
         .dynamicTypeSize(theme.textSize.dynamicTypeSize)
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active && !isLocked {
+                model.syncOnForegroundIfNeeded()
+            }
+        }
         .task { await start() }
         .onChange(of: model.syncedPreferences) { _, next in
             applySyncedPreferences(next)

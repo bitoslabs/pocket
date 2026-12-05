@@ -22,6 +22,7 @@ import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import space.bitos.pocketzap.core.rustbridge.AutoSyncCoordinator
 import space.bitos.pocketzap.core.ui.PocketZapTheme
 import space.bitos.pocketzap.core.ui.ProvidePzLocalization
 import space.bitos.pocketzap.core.ui.ProvidePzWindowPosture
@@ -32,6 +33,11 @@ import space.bitos.pocketzap.core.ui.rememberPocketZapThemeController
 import space.bitos.pocketzap.feature.auth.AuthScreen
 
 class MainActivity : FragmentActivity() {
+    override fun onResume() {
+        super.onResume()
+        AutoSyncCoordinator.triggerForegroundSyncIfDue()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_PocketZap)
         super.onCreate(savedInstanceState)

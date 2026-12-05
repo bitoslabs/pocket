@@ -241,133 +241,6 @@ public struct SettingsView: View {
             await loadProfileIfNeeded()
             await loadAIBalance()
         }
-        .sheet(isPresented: Binding(
-            get: { generatedNsec != nil },
-            set: { if !$0 { generatedNsec = nil } }
-        )) {
-            SecretRevealSheet(
-                title: "Save your nsec",
-                message: "This secret key is stored in the Keychain and shown only once. Anyone with it controls this identity. Reveal or copy it now and keep it offline.",
-                secret: generatedNsec ?? ""
-            ) {
-                generatedNsec = nil
-            }
-        }
-        .confirmationDialog(
-            "Log out and remove key?",
-            isPresented: $confirmLogout,
-            titleVisibility: .visible
-        ) {
-            Button("Back up key first") { requestBackup() }
-            Button("Remove key", role: .destructive) { logout() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes the signing key and nsec from this device. Your local ledger stays here, but without a backup you cannot sign in again.")
-        }
-        .confirmationDialog(
-            "Erase all data?",
-            isPresented: $confirmErase,
-            titleVisibility: .visible
-        ) {
-            Button("Erase everything", role: .destructive) { eraseAllData() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This permanently deletes every account, transaction, journal entry, budget, recurring rule, category, cached rate, relay override, and the signing key on this device. This cannot be undone.")
-        }
-        .sheet(item: $backupPayload) { payload in
-            IdentityBackupSheet(payload: payload) { backupPayload = nil }
-        }
-        .sheet(item: $accountDraft) { draft in
-            AccountEditorSheet(
-                account: draft.account,
-                balance: draft.account.flatMap { model.accountBalance(for: $0.id) },
-                isFirstAccount: model.accounts.isEmpty,
-                onCancel: { accountDraft = nil },
-                onSave: { name, currency, opening, makeDefault in
-                    saveAccount(
-                        draft.account,
-                        name: name,
-                        currency: currency,
-                        opening: opening,
-                        makeDefault: makeDefault
-                    )
-                },
-                onDelete: draft.account.map { account in
-                    {
-                        Task {
-                            _ = await model.deleteAccount(account)
-                            accountDraft = nil
-                        }
-                    }
-                }
-            )
-        }
-        .sheet(isPresented: $showProfileEditor) {
-            ProfileEditorSheet(
-                initialName: profileName,
-                initialAbout: profileAbout,
-                initialPicture: profilePicture,
-                initialNip05: profileNip05,
-                initialLud16: profileLud16,
-                onCancel: { showProfileEditor = false },
-                onSave: { name, about, picture, nip05, lud16 in
-                    showProfileEditor = false
-                    saveProfile(
-                        name: name,
-                        about: about,
-                        picture: picture,
-                        nip05: nip05,
-                        lud16: lud16
-                    )
-                }
-            )
-        }
-        .sheet(item: $assetDraft) { draft in
-            AssetEditorSheet(
-                asset: draft.asset,
-                position: draft.asset.flatMap { model.assetPosition(for: $0.id) },
-                onCancel: { assetDraft = nil },
-                onSave: { name, subtype, symbol in
-                    saveAsset(draft.asset, name: name, subtype: subtype, symbol: symbol)
-                },
-                onDelete: draft.asset.map { asset in
-                    {
-                        Task {
-                            _ = await model.deleteAsset(asset)
-                            assetDraft = nil
-                        }
-                    }
-                }
-            )
-        }
-        .confirmationDialog(
-            "Replace stored key?",
-            isPresented: $confirmGenerate,
-            titleVisibility: .visible
-        ) {
-            Button("Generate new key", role: .destructive) { generateAccount() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The new key overwrites the nsec stored on this device. Without a backup of the current key you will lose access to that identity.")
-        }
-        .confirmationDialog(
-            "Delete category?",
-            isPresented: Binding(
-                get: { pendingCategoryDelete != nil },
-                set: { if !$0 { pendingCategoryDelete = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let category = pendingCategoryDelete {
-                    Task { _ = await model.deleteCategory(category) }
-                }
-                pendingCategoryDelete = nil
-            }
-            Button("Cancel", role: .cancel) { pendingCategoryDelete = nil }
-        } message: {
-            Text("Transactions that used this category keep their history but become uncategorized.")
-        }
     }
 
     private var aiCard: some View {
@@ -691,6 +564,48 @@ public struct SettingsView: View {
                 }
             }
         }
+        .sheet(isPresented: Binding(
+            get: { generatedNsec != nil },
+            set: { if !$0 { generatedNsec = nil } }
+        )) {
+            SecretRevealSheet(
+                title: "Save your nsec",
+                message: "This secret key is stored in the Keychain and shown only once. Anyone with it controls this identity. Reveal or copy it now and keep it offline.",
+                secret: generatedNsec ?? ""
+            ) {
+                generatedNsec = nil
+            }
+        }
+        .sheet(isPresented: $showProfileEditor) {
+            ProfileEditorSheet(
+                initialName: profileName,
+                initialAbout: profileAbout,
+                initialPicture: profilePicture,
+                initialNip05: profileNip05,
+                initialLud16: profileLud16,
+                onCancel: { showProfileEditor = false },
+                onSave: { name, about, picture, nip05, lud16 in
+                    showProfileEditor = false
+                    saveProfile(
+                        name: name,
+                        about: about,
+                        picture: picture,
+                        nip05: nip05,
+                        lud16: lud16
+                    )
+                }
+            )
+        }
+        .confirmationDialog(
+            "Replace stored key?",
+            isPresented: $confirmGenerate,
+            titleVisibility: .visible
+        ) {
+            Button("Generate new key", role: .destructive) { generateAccount() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new key overwrites the nsec stored on this device. Without a backup of the current key you will lose access to that identity.")
+        }
     }
 
     private func loadProfileIfNeeded() async {
@@ -773,6 +688,27 @@ public struct SettingsView: View {
             }
             .buttonStyle(.bordered)
             .tint(PocketZapColors.expense)
+        }
+        .confirmationDialog(
+            "Log out and remove key?",
+            isPresented: $confirmLogout,
+            titleVisibility: .visible
+        ) {
+            Button("Back up key first") { requestBackup() }
+            Button("Remove key", role: .destructive) { logout() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the signing key and nsec from this device. Your local ledger stays here, but without a backup you cannot sign in again.")
+        }
+        .confirmationDialog(
+            "Erase all data?",
+            isPresented: $confirmErase,
+            titleVisibility: .visible
+        ) {
+            Button("Erase everything", role: .destructive) { eraseAllData() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes every account, transaction, journal entry, budget, recurring rule, category, cached rate, relay override, and the signing key on this device. This cannot be undone.")
         }
     }
 
@@ -973,6 +909,9 @@ public struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.expense)
             }
+        }
+        .sheet(item: $backupPayload) { payload in
+            IdentityBackupSheet(payload: payload) { backupPayload = nil }
         }
     }
 

@@ -139,6 +139,15 @@ public struct TransactionsView: View {
                     isFilterExpanded.toggle()
                 }
             }
+            #if os(macOS)
+            PocketZapHeaderIconButton(
+                systemImage: "plus",
+                label: "Add transaction",
+                accentStyle: true
+            ) {
+                sheet = .quickAdd
+            }
+            #endif
             PocketZapHeaderTrailingActions(
                 authenticated: model.authenticated,
                 owner: model.owner,

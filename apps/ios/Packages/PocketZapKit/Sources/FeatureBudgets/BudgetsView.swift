@@ -145,6 +145,18 @@ public struct BudgetsView: View {
                 .buttonStyle(.plain)
                 .disabled(isGenerating)
             }
+            #if os(macOS)
+            PocketZapHeaderIconButton(
+                systemImage: "plus",
+                label: tab == .budgets ? "Add budget" : "Add recurring rule",
+                accentStyle: true
+            ) {
+                switch tab {
+                case .budgets: sheet = .budget(nil)
+                case .recurring: sheet = .recurring(nil)
+                }
+            }
+            #endif
             PocketZapHeaderTrailingActions(
                 authenticated: model.authenticated,
                 owner: model.owner,

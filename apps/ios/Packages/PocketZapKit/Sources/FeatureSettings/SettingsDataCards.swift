@@ -45,6 +45,31 @@ extension SettingsView {
             }
             quickAddAccountPresetsRow
         }
+        .sheet(item: $accountDraft) { draft in
+            AccountEditorSheet(
+                account: draft.account,
+                balance: draft.account.flatMap { model.accountBalance(for: $0.id) },
+                isFirstAccount: model.accounts.isEmpty,
+                onCancel: { accountDraft = nil },
+                onSave: { name, currency, opening, makeDefault in
+                    saveAccount(
+                        draft.account,
+                        name: name,
+                        currency: currency,
+                        opening: opening,
+                        makeDefault: makeDefault
+                    )
+                },
+                onDelete: draft.account.map { account in
+                    {
+                        Task {
+                            _ = await model.deleteAccount(account)
+                            accountDraft = nil
+                        }
+                    }
+                }
+            )
+        }
     }
 
     private var quickAddAccountPresetsRow: some View {
@@ -190,6 +215,24 @@ extension SettingsView {
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.muted)
             }
+        }
+        .sheet(item: $assetDraft) { draft in
+            AssetEditorSheet(
+                asset: draft.asset,
+                position: draft.asset.flatMap { model.assetPosition(for: $0.id) },
+                onCancel: { assetDraft = nil },
+                onSave: { name, subtype, symbol in
+                    saveAsset(draft.asset, name: name, subtype: subtype, symbol: symbol)
+                },
+                onDelete: draft.asset.map { asset in
+                    {
+                        Task {
+                            _ = await model.deleteAsset(asset)
+                            assetDraft = nil
+                        }
+                    }
+                }
+            )
         }
     }
 
@@ -446,6 +489,24 @@ extension SettingsView {
             CategoryEditorSheet(model: model, draft: draft) {
                 categoryDraft = nil
             }
+        }
+        .confirmationDialog(
+            "Delete category?",
+            isPresented: Binding(
+                get: { pendingCategoryDelete != nil },
+                set: { if !$0 { pendingCategoryDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let category = pendingCategoryDelete {
+                    Task { _ = await model.deleteCategory(category) }
+                }
+                pendingCategoryDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingCategoryDelete = nil }
+        } message: {
+            Text("Transactions that used this category keep their history but become uncategorized.")
         }
     }
 

@@ -3855,6 +3855,27 @@
   align-self: flex-start;
 }
 
+.ai-proposal.is-saved {
+  border-color: color-mix(in srgb, var(--in) 45%, var(--border));
+  background: color-mix(in srgb, var(--in) 10%, var(--surface));
+}
+
+.ai-proposal.is-saved .ai-proposal-head {
+  color: var(--in);
+}
+
+.ai-proposal-saved {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--in) 16%, transparent);
+  color: var(--in);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .ai-composer {
   flex: 0 0 auto;
   margin-top: 8px;

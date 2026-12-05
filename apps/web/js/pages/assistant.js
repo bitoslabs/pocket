@@ -445,8 +445,9 @@ export class AssistantPage extends Component {
 
     _proposalNode(message, index) {
         const draft = message.draft || {};
+        const saved = Boolean(message.saved);
         return div(
-            { class: 'ai-proposal' },
+            { class: saved ? 'ai-proposal is-saved' : 'ai-proposal' },
             div(
                 { class: 'ai-proposal-head' },
                 span({ class: 'ic', innerHTML: Icons.bolt }),
@@ -458,23 +459,30 @@ export class AssistantPage extends Component {
                 draft.category ? p(`${t('ai.category')}: ${draft.category}`) : null,
                 draft.note ? p(draft.note) : null
             ),
-            button(
-                {
-                    class: 'btn btn-primary btn-sm',
-                    'data-action': 'ai-review',
-                    'data-index': String(index),
-                },
-                t('ai.review')
-            )
+            saved
+                ? div({ class: 'ai-proposal-saved' }, `✓ ${t('tx.saved')}`)
+                : button(
+                    {
+                        class: 'btn btn-primary btn-sm',
+                        'data-action': 'ai-review',
+                        'data-index': String(index),
+                    },
+                    t('ai.review')
+                )
         );
     }
 
-    _renderThread() {
+    _renderThread({ preserveScroll = false } = {}) {
         const thread = this.$('#aiThread');
         if (!thread) return;
+        const prevTop = thread.scrollTop;
         const nodes = this._threadNodes();
         thread.replaceChildren(...(Array.isArray(nodes) ? nodes : [nodes]));
-        this._scrollToEnd();
+        if (preserveScroll) {
+            thread.scrollTop = prevTop;
+        } else {
+            this._scrollToEnd();
+        }
     }
 
     _isNearBottom(thread) {
@@ -606,7 +614,7 @@ export class AssistantPage extends Component {
 
     _reviewProposal(index) {
         const message = this._thread[index];
-        if (!message?.draft) return;
+        if (!message?.draft || message.saved) return;
         const draft = message.draft;
         openTxModal({
             dir: 'out',
@@ -616,6 +624,10 @@ export class AssistantPage extends Component {
                 category: draft.category,
                 note: draft.note,
                 occurredAt: draft.occurredAt,
+            },
+            onSaved: () => {
+                message.saved = true;
+                this._renderThread({ preserveScroll: true });
             },
         });
     }

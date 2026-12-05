@@ -12,6 +12,7 @@ import van from './vendor/van.js';
 import { config } from './config.js';
 import { initI18n, getLanguage, setLanguage, t } from './core/i18n.js';
 import { detectPlatform, getLatestRelease } from './services/release-service.js';
+import { buildDeviceShowcase } from './landing-preview.js';
 import { Icons } from './utils/icons.js';
 
 const {
@@ -60,6 +61,18 @@ function icon(name) {
   return span({ class: 'ic', innerHTML: Icons[name] || Icons.download });
 }
 
+function makeQrDataUrl(url) {
+  try {
+    if (typeof window.qrcode !== 'function' || !url) return '';
+    const qr = window.qrcode(0, 'M');
+    qr.addData(url);
+    qr.make();
+    return qr.createDataURL(4, 3);
+  } catch {
+    return '';
+  }
+}
+
 function getTheme() {
   return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
 }
@@ -97,9 +110,12 @@ function buildHeroCta(os, release) {
   );
 }
 
-function buildPlatformCard(id, titleKey, subKey, ctaKey, altKey, os, release) {
+function buildPlatformCard(id, titleKey, subKey, ctaKey, altKey, os, release, state, onRerender) {
   const info = release.platforms[id];
   const isRec = os === id;
+  const showQrToggle = id === 'android' && os !== 'android';
+  const qrImgSrc = showQrToggle && state.showAndroidQr ? makeQrDataUrl(info.primary.url) : '';
+
   return div(
     { class: `lp-card ${isRec ? 'is-recommended' : ''}` },
     div(
@@ -134,15 +150,40 @@ function buildPlatformCard(id, titleKey, subKey, ctaKey, altKey, os, release) {
             t(altKey)
           )
         : null,
+      showQrToggle
+        ? button(
+            {
+              type: 'button',
+              class: 'lp-btn lp-btn-sm lp-btn-secondary',
+              onclick: () => {
+                state.showAndroidQr = !state.showAndroidQr;
+                onRerender();
+              },
+            },
+            state.showAndroidQr ? t('downloads.qrHide') : t('downloads.qrButton')
+          )
+        : null,
       info.primary.size ? span({ class: 'lp-size' }, info.primary.size) : null
-    )
+    ),
+    qrImgSrc
+      ? div(
+          { class: 'lp-qr-box' },
+          img({ src: qrImgSrc, alt: 'Android APK QR Code', width: 128, height: 128 }),
+          div(
+            { class: 'lp-qr-meta' },
+            p(t('downloads.qrCaption')),
+            span({ class: 'lp-size' }, release.tag)
+          )
+        )
+      : null
   );
 }
 
-function render(root, release, os) {
+function render(root, release, os, state) {
   document.title = `${t('downloads.pageTitle')} — ${config.app.name}`;
   const lang = getLanguage();
   const isLight = getTheme() === 'light';
+  const rerender = () => render(root, release, os, state);
 
   const langPicker = select(
     {
@@ -151,7 +192,7 @@ function render(root, release, os) {
       value: lang,
       onchange: (e) => {
         setLanguage(e.target.value);
-        render(root, release, os);
+        rerender();
       },
     },
     option({ value: 'lo', selected: lang === 'lo' }, 'LAO'),
@@ -166,7 +207,7 @@ function render(root, release, os) {
       'aria-label': 'Toggle theme',
       onclick: () => {
         toggleTheme();
-        render(root, release, os);
+        rerender();
       },
     },
     icon(isLight ? 'Moon' : 'Sun')
@@ -238,7 +279,11 @@ function render(root, release, os) {
             { href: config.app.repository, target: '_blank', rel: 'noopener noreferrer' },
             'GitHub'
           )
-        )
+        ),
+        buildDeviceShowcase(state.previewTab, (tabId) => {
+          state.previewTab = tabId;
+          rerender();
+        })
       ),
       section(
         { class: 'lp-section', id: 'platforms' },
@@ -249,10 +294,10 @@ function render(root, release, os) {
         ),
         div(
           { class: 'lp-platform-grid' },
-          buildPlatformCard('android', 'downloads.androidTitle', 'downloads.androidSub', 'downloads.androidCta', null, os, release),
-          buildPlatformCard('macos', 'downloads.macosTitle', 'downloads.macosSub', 'downloads.macosCta', 'downloads.macosAlt', os, release),
-          buildPlatformCard('windows', 'downloads.windowsTitle', 'downloads.windowsSub', 'downloads.windowsCta', null, os, release),
-          buildPlatformCard('linux', 'downloads.linuxTitle', 'downloads.linuxSub', 'downloads.linuxCta', 'downloads.linuxAlt', os, release)
+          buildPlatformCard('android', 'downloads.androidTitle', 'downloads.androidSub', 'downloads.androidCta', null, os, release, state, rerender),
+          buildPlatformCard('macos', 'downloads.macosTitle', 'downloads.macosSub', 'downloads.macosCta', 'downloads.macosAlt', os, release, state, rerender),
+          buildPlatformCard('windows', 'downloads.windowsTitle', 'downloads.windowsSub', 'downloads.windowsCta', null, os, release, state, rerender),
+          buildPlatformCard('linux', 'downloads.linuxTitle', 'downloads.linuxSub', 'downloads.linuxCta', 'downloads.linuxAlt', os, release, state, rerender)
         ),
         div(
           { class: 'lp-pwa-banner' },
@@ -315,8 +360,12 @@ async function boot() {
   const root = document.getElementById('landing-root');
   if (!root) return;
   const os = detectPlatform();
+  const state = {
+    previewTab: 'dashboard',
+    showAndroidQr: os !== 'android',
+  };
   const initial = await getLatestRelease();
-  render(root, initial, os);
+  render(root, initial, os, state);
 }
 
 boot();

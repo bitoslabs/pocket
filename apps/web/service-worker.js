@@ -23,6 +23,7 @@ const STATIC_ASSETS = [
     'css/landing.css',
     'js/app.js',
     'js/landing.js',
+    'js/landing-preview.js',
     'js/config.js',
     'js/vendor/van.js',
     'js/vendor/qrcode.js',

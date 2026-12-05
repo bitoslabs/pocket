@@ -25,7 +25,7 @@ public struct SettingsView: View {
     let onLock: () -> Void
     let onLoggedOut: () -> Void
 
-    @AppStorage("pocketzap.requireUnlock") var requireUnlock = true
+    @AppStorage("pocketzap.requireUnlock") var requireUnlock = false
     @AppStorage("pocketzap.priceCurrency") var priceCurrency = "USD"
     @AppStorage("pocketzap.showFiat") var showFiat = true
     @AppStorage("pocketzap.rateSource") var rateSource = "auto"

@@ -1,6 +1,7 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::DomainError;
+use crate::serde_helpers::{null_default, null_true};
 
 pub const DEFAULT_WARNING_THRESHOLD: f64 = 0.7;
 pub const DEFAULT_DANGER_GAP: f64 = 0.2;
@@ -29,31 +30,44 @@ pub enum BudgetHealth {
 #[serde(rename_all = "camelCase")]
 pub struct Budget {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub category_id: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub amount: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub period: BudgetPeriod,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub start_date: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_date: Option<i64>,
-    #[serde(default = "default_alert_threshold")]
+    #[serde(
+        default = "default_alert_threshold",
+        deserialize_with = "null_alert_threshold"
+    )]
     pub alert_threshold: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub rollover: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", deserialize_with = "null_true")]
     pub is_active: bool,
-    #[serde(default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
 
 fn default_alert_threshold() -> f64 {
     DEFAULT_WARNING_THRESHOLD
+}
+
+fn null_alert_threshold<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(DEFAULT_WARNING_THRESHOLD))
 }
 
 fn default_true() -> bool {

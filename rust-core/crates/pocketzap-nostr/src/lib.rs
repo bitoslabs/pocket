@@ -15,11 +15,11 @@ pub use price::{fetch_btc_rate, fetch_btc_usd, fetch_usd_fx, PriceError, PriceQu
 pub use relay::{RelayError, RelayPool, RelayPublishResult, RelayStatus};
 
 use pocketzap_domain::{
-    build_d_tag, CurrencyCode, NostrKind, OutboxEntry, OutboxOp, SyncEnvelope, Transaction, TxType,
-    APP_TAG,
+    build_d_tag, CurrencyCode, NostrKind, OutboxEntry, OutboxOp, SyncEntity, SyncEnvelope,
+    Transaction, TxType, APP_TAG,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Default PocketZap Nostr relays matching `apps/web/js/config.js`.
 pub const DEFAULT_RELAYS: &[&str] = &[
@@ -208,6 +208,197 @@ pub fn decrypt_sync_envelope<S: EventSigner + ?Sized>(
     Ok(serde_json::from_str(&plaintext)?)
 }
 
+/// Decrypt a remote NIP-78 event's content into a `SyncEnvelope` (trying NIP-04
+/// then NIP-44) and fill in `entity`, `id`, `updatedAt`, and `eventId` from the
+/// outer Nostr event metadata when omitted by legacy web payloads.
+pub fn decrypt_sync_envelope_for_event<S: EventSigner + ?Sized>(
+    signer: &S,
+    content: &str,
+    d_entity: SyncEntity,
+    d_id: &str,
+    event_created_at: i64,
+    event_id: Option<&str>,
+) -> Result<SyncEnvelope, CryptoError> {
+    let plaintext = signer
+        .decrypt_from_self(content, EncryptionScheme::Nip04)
+        .or_else(|_| signer.decrypt_from_self(content, EncryptionScheme::Nip44))?;
+    let raw: Value = serde_json::from_str(&plaintext)?;
+
+    let v = raw
+        .get("v")
+        .and_then(Value::as_u64)
+        .map(|n| n as u32)
+        .unwrap_or(SyncEnvelope::VERSION);
+    let entity = raw
+        .get("entity")
+        .and_then(Value::as_str)
+        .and_then(SyncEntity::parse)
+        .unwrap_or(d_entity);
+    let id = raw
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(d_id)
+        .to_string();
+    let deleted = raw.get("deleted").and_then(Value::as_bool).unwrap_or(false);
+    let updated_at = raw
+        .get("updatedAt")
+        .or_else(|| raw.get("updated_at"))
+        .and_then(Value::as_i64)
+        .filter(|&ts| ts > 0)
+        .unwrap_or_else(|| event_created_at.saturating_mul(1000));
+
+    let mut data = if deleted {
+        None
+    } else {
+        raw.get("data").cloned()
+    };
+    if let (Some(Value::Object(map)), Some(ev_id)) = (data.as_mut(), event_id) {
+        if !ev_id.is_empty() && !map.contains_key("eventId") {
+            map.insert("eventId".into(), Value::String(ev_id.to_string()));
+        }
+    }
+
+    Ok(SyncEnvelope {
+        v,
+        entity,
+        id,
+        deleted,
+        updated_at,
+        data,
+    })
+}
+
+/// Extract all event IDs referenced by `["e", ...]` tags in kind 5 deletion events.
+pub fn extract_deleted_event_ids(events: &[Value]) -> std::collections::HashSet<String> {
+    let mut ids = std::collections::HashSet::new();
+    for event in events {
+        if event.get("kind").and_then(Value::as_u64) != Some(u64::from(NostrKind::Delete.as_u16())) {
+            continue;
+        }
+        if let Some(tags) = event.get("tags").and_then(Value::as_array) {
+            for tag in tags {
+                if let Some(row) = tag.as_array() {
+                    if row.first().and_then(Value::as_str) == Some("e") {
+                        if let Some(id) = row.get(1).and_then(Value::as_str).filter(|s| !s.is_empty())
+                        {
+                            ids.insert(id.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
+/// Parse a legacy kind 4 self-DM journal event (pre-NIP-78 web format, matching
+/// `apps/web/js/services/journal-service.js`) into a canonical `SyncEnvelope`.
+pub fn parse_legacy_journal_dm<S: EventSigner + ?Sized>(
+    signer: &S,
+    event: &Value,
+) -> Option<SyncEnvelope> {
+    if event.get("kind").and_then(Value::as_u64) != Some(u64::from(NostrKind::EncryptedDm.as_u16()))
+    {
+        return None;
+    }
+    let event_id = event
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let created_at = event.get("created_at").and_then(Value::as_i64).unwrap_or(0);
+    let content = event.get("content").and_then(Value::as_str)?;
+
+    let tags = event.get("tags").and_then(Value::as_array)?;
+    let mut has_app_tag = false;
+    let mut tag_list: Vec<String> = Vec::new();
+    let mut linked_tx: Option<String> = None;
+    let mut client_id: Option<String> = None;
+
+    for tag in tags {
+        let Some(row) = tag.as_array() else { continue };
+        let key = row.first().and_then(Value::as_str).unwrap_or_default();
+        let val = row.get(1).and_then(Value::as_str).unwrap_or_default();
+        if val.is_empty() {
+            continue;
+        }
+        match key {
+            "app" if val == APP_TAG => has_app_tag = true,
+            "t" => {
+                if !tag_list.iter().any(|existing| existing == val) {
+                    tag_list.push(val.to_string());
+                }
+            }
+            "e" if linked_tx.is_none() => linked_tx = Some(val.to_string()),
+            "client" if client_id.is_none() => client_id = Some(val.to_string()),
+            _ => {}
+        }
+    }
+    if !has_app_tag {
+        return None;
+    }
+
+    let plaintext = signer
+        .decrypt_from_self(content, EncryptionScheme::Nip04)
+        .or_else(|_| signer.decrypt_from_self(content, EncryptionScheme::Nip44))
+        .ok()?;
+
+    let parsed: Value =
+        serde_json::from_str(&plaintext).unwrap_or_else(|_| json!({ "text": plaintext }));
+
+    let title = parsed
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Untitled")
+        .to_string();
+    let text = parsed
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let mood = parsed.get("mood").cloned().filter(|v| !v.is_null());
+    let updated_at_secs = parsed
+        .get("updated_at")
+        .and_then(Value::as_i64)
+        .filter(|&ts| ts > 0)
+        .unwrap_or(created_at);
+    let updated_at_ms = if updated_at_secs > 10_000_000_000 {
+        updated_at_secs
+    } else {
+        updated_at_secs.saturating_mul(1000)
+    };
+
+    let primary_tag = tag_list
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "personal".to_string());
+    let entry_id = client_id.unwrap_or_else(|| event_id.to_string());
+
+    let mut data = json!({
+        "id": entry_id,
+        "title": title,
+        "text": text,
+        "tag": primary_tag,
+        "tags": tag_list,
+        "linkedTransaction": linked_tx,
+        "eventId": event_id,
+        "created_at": created_at,
+        "updatedAt": updated_at_ms,
+    });
+    if let (Some(map), Some(mood_val)) = (data.as_object_mut(), mood) {
+        map.insert("mood".into(), mood_val);
+    }
+
+    Some(SyncEnvelope::upsert(
+        SyncEntity::Journal,
+        entry_id,
+        updated_at_ms,
+        data,
+    ))
+}
+
 /// Extract whole satoshis from a BOLT11 Lightning invoice string (e.g. `lnbc100n1...` -> `10`).
 pub fn parse_bolt11_sats(bolt11: &str) -> Option<i64> {
     let lower = bolt11.trim().to_lowercase();
@@ -377,5 +568,88 @@ mod tests {
         assert_eq!(tx.sats_amount, Some(21));
         assert_eq!(tx.description.as_deref(), Some("Great journal!"));
         assert_eq!(tx.sender_pubkey.as_deref(), Some("bob_pk"));
+    }
+
+    #[test]
+    fn decrypt_sync_envelope_falls_back_to_event_metadata() {
+        let signer = NostrSigner::generate();
+        // Legacy web payload omitting `v`, `entity`, `id`, `deleted`, `updatedAt`.
+        let plaintext = serde_json::json!({
+            "data": {
+                "title": "Old Note",
+                "text": "Synced from web",
+                "created_at": 1_700_000_000
+            }
+        })
+        .to_string();
+        let ciphertext = signer
+            .encrypt_to_self(&plaintext, EncryptionScheme::Nip04)
+            .unwrap();
+
+        let envelope = decrypt_sync_envelope_for_event(
+            &signer,
+            &ciphertext,
+            SyncEntity::Journal,
+            "journal_from_d_tag",
+            1_700_000_123,
+            Some("evt_abc"),
+        )
+        .unwrap();
+        assert_eq!(envelope.v, 1);
+        assert_eq!(envelope.entity, SyncEntity::Journal);
+        assert_eq!(envelope.id, "journal_from_d_tag");
+        assert!(!envelope.deleted);
+        assert_eq!(envelope.updated_at, 1_700_000_123_000);
+        assert_eq!(
+            envelope.data.as_ref().unwrap()["eventId"],
+            Value::from("evt_abc")
+        );
+    }
+
+    #[test]
+    fn parses_legacy_kind4_journal_dm_and_kind5_deletes() {
+        let signer = NostrSigner::generate();
+        let body = serde_json::json!({
+            "title": "Early Web Entry",
+            "text": "Stored as kind 4 DM",
+            "mood": "good",
+            "updated_at": 1_700_000_050
+        })
+        .to_string();
+        let encrypted = signer
+            .encrypt_to_self(&body, EncryptionScheme::Nip04)
+            .unwrap();
+
+        let dm_event = serde_json::json!({
+            "id": "ev_dm_1",
+            "kind": 4,
+            "created_at": 1_700_000_000,
+            "tags": [
+                ["p", signer.public_key_hex()],
+                ["app", APP_TAG],
+                ["t", "financial"],
+                ["t", "goals"],
+                ["e", "tx_linked_1"]
+            ],
+            "content": encrypted
+        });
+        let envelope = parse_legacy_journal_dm(&signer, &dm_event).unwrap();
+        assert_eq!(envelope.entity, SyncEntity::Journal);
+        assert_eq!(envelope.id, "ev_dm_1");
+        assert_eq!(envelope.updated_at, 1_700_000_050_000);
+        let data = envelope.data.unwrap();
+        assert_eq!(data["title"], Value::from("Early Web Entry"));
+        assert_eq!(data["tag"], Value::from("financial"));
+        assert_eq!(data["linkedTransaction"], Value::from("tx_linked_1"));
+
+        let del_event = serde_json::json!({
+            "id": "ev_del_1",
+            "kind": 5,
+            "created_at": 1_700_000_100,
+            "tags": [["e", "ev_dm_1"]],
+            "content": ""
+        });
+        let deleted = extract_deleted_event_ids(&[dm_event, del_event]);
+        assert!(deleted.contains("ev_dm_1"));
     }
 }

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
+use crate::serde_helpers::{null_default, null_one_u32, null_true};
 use crate::transaction::TxType;
 
 const MS_PER_DAY: i64 = 86_400_000;
@@ -20,21 +21,23 @@ pub enum RecurringFrequency {
 #[serde(rename_all = "camelCase")]
 pub struct RecurringRule {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub description: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub amount: f64,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default, deserialize_with = "null_default")]
     pub tx_type: TxType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub frequency: RecurringFrequency,
-    #[serde(default = "default_interval")]
+    #[serde(default = "default_interval", deserialize_with = "null_one_u32")]
     pub interval: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub start_date: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_date: Option<i64>,
@@ -46,17 +49,17 @@ pub struct RecurringRule {
     pub day_of_month: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub month_of_year: Option<u8>,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", deserialize_with = "null_true")]
     pub is_active: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_generated: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub next_due: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub generated_count: u32,
-    #[serde(default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
 

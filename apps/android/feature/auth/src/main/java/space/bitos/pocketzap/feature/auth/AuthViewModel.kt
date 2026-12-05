@@ -22,7 +22,7 @@ data class AuthUiState(
     val npub: String? = null,
     val generatedNsec: String? = null,
     val encryptedStorageAvailable: Boolean = true,
-    val requireUnlock: Boolean = true,
+    val requireUnlock: Boolean = false,
     val hasRemoteSession: Boolean = false,
 )
 

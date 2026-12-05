@@ -142,7 +142,15 @@ impl SyncEngine {
             return Ok(MergeOutcome::AppliedDelete);
         }
 
-        let payload = envelope.data.unwrap_or(Value::Null);
+        let mut payload = match envelope.data {
+            Some(Value::Object(map)) => Value::Object(map),
+            _ => Value::Object(serde_json::Map::new()),
+        };
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert("id".into(), Value::String(envelope.id.clone()));
+            obj.insert("owner".into(), Value::String(owner.to_string()));
+            obj.insert("updatedAt".into(), Value::Number(envelope.updated_at.into()));
+        }
         self.store.put_record(StoredRecord {
             entity: envelope.entity,
             id: envelope.id,
@@ -281,5 +289,39 @@ mod tests {
             .get_record(SyncEntity::Journal, "j1")
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn merge_hydrates_missing_id_owner_and_updated_at() {
+        let store = Arc::new(InMemoryStoreRepository::default());
+        let engine = SyncEngine::new(store.clone());
+
+        // Matches web `_buildJournalEvent`, which omits `id`, `owner`, `updatedAt` inside `data`.
+        let outcome = engine
+            .merge_remote_envelope(
+                "pk_web",
+                SyncEnvelope::upsert(
+                    SyncEntity::Journal,
+                    "journal_legacy_1".into(),
+                    1_700_000_000_000,
+                    json!({
+                        "title": "From Web",
+                        "text": "Legacy entry",
+                        "tag": "personal",
+                        "tags": ["personal"],
+                        "created_at": 1_700_000_000
+                    }),
+                ),
+            )
+            .unwrap();
+        assert_eq!(outcome, MergeOutcome::AppliedUpsert);
+
+        let stored = store
+            .get_record(SyncEntity::Journal, "journal_legacy_1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.payload["id"], json!("journal_legacy_1"));
+        assert_eq!(stored.payload["owner"], json!("pk_web"));
+        assert_eq!(stored.payload["updatedAt"], json!(1_700_000_000_000_i64));
     }
 }

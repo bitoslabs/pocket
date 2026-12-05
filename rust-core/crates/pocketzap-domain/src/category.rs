@@ -1,12 +1,14 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::DomainError;
 use crate::owner::GUEST_OWNER;
+use crate::serde_helpers::null_default;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CategoryType {
     Income,
+    #[default]
     Expense,
     Both,
 }
@@ -16,19 +18,48 @@ pub enum CategoryType {
 #[serde(rename_all = "camelCase")]
 pub struct Category {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
+    #[serde(default = "default_icon", deserialize_with = "null_default_icon")]
     pub icon: String,
+    #[serde(default = "default_color", deserialize_with = "null_default_color")]
     pub color: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default, deserialize_with = "null_default")]
     pub category_type: CategoryType,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub is_custom: bool,
-    #[serde(default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
+}
+
+fn default_icon() -> String {
+    "📌".to_string()
+}
+
+fn null_default_icon<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(default_icon))
+}
+
+fn default_color() -> String {
+    "#8C8C8C".to_string()
+}
+
+fn null_default_color<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(default_color))
 }
 
 impl Category {

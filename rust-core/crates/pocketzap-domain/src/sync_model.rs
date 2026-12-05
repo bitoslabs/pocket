@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::serde_helpers::{null_default, null_one_u32};
+
 /// Every entity synced through the durable Outbox and NIP-78 replaceable events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,12 +50,15 @@ impl SyncEntity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncedPreferences {
+    #[serde(default, deserialize_with = "null_default")]
     pub id: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_lang: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hide_balances: Option<bool>,
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
 
@@ -99,13 +104,21 @@ pub struct OutboxEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncEnvelope {
+    #[serde(default = "default_envelope_version", deserialize_with = "null_one_u32")]
     pub v: u32,
     pub entity: SyncEntity,
+    #[serde(default, deserialize_with = "null_default")]
     pub id: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub deleted: bool,
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
     #[serde(default)]
     pub data: Option<Value>,
+}
+
+fn default_envelope_version() -> u32 {
+    SyncEnvelope::VERSION
 }
 
 impl SyncEnvelope {

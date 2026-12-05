@@ -9,7 +9,7 @@ import android.content.SharedPreferences
  */
 class UnlockPreferences private constructor(private val prefs: SharedPreferences) {
     var requireUnlock: Boolean
-        get() = prefs.getBoolean(KEY_REQUIRE_UNLOCK, true)
+        get() = prefs.getBoolean(KEY_REQUIRE_UNLOCK, false)
         set(value) {
             prefs.edit().putBoolean(KEY_REQUIRE_UNLOCK, value).apply()
         }

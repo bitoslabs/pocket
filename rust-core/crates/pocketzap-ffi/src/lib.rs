@@ -22,15 +22,16 @@ use pocketzap_domain::{
     TxType, GUEST_OWNER,
 };
 use pocketzap_nostr::{
-    build_signed_sync_event, decrypt_sync_envelope, fetch_btc_rate, now_ms, now_secs,
-    parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme, EventSigner, NostrSigner,
-    NostrConnectPending, PriceError, PriceQuote, RelayPool, RelayPublishResult, RelayStatus,
-    RemoteSigner, SignerBackend, DEFAULT_RELAYS,
+    build_signed_sync_event, decrypt_sync_envelope_for_event, extract_deleted_event_ids,
+    fetch_btc_rate, now_ms, now_secs, parse_legacy_journal_dm, parse_zap_receipt, AccountInfo,
+    CryptoError, EncryptionScheme, EventSigner, NostrConnectPending, NostrSigner, PriceError,
+    PriceQuote, RelayPool, RelayPublishResult, RelayStatus, RemoteSigner, SignerBackend,
+    DEFAULT_RELAYS,
 };
 use pocketzap_storage::{
     InMemoryStoreRepository, SqliteStoreRepository, StorageError, StoreRepository, StoredRecord,
 };
-use pocketzap_sync::{EnqueueMutation, SyncEngine, SyncError};
+use pocketzap_sync::{EnqueueMutation, MergeOutcome, SyncEngine, SyncError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -355,6 +356,11 @@ impl PocketZapCore {
         }
         self.store
             .put_meta("relays", &serde_json::to_string(&final_relays)?)?;
+        if let Ok(owner) = self.active_owner() {
+            if owner != GUEST_OWNER {
+                let _ = self.store.put_meta(&format!("sync_cursor_{owner}"), "0");
+            }
+        }
         Ok(final_relays)
     }
 
@@ -1640,8 +1646,18 @@ impl PocketZapCore {
         Ok(report)
     }
 
-    /// Pull remote NIP-78 records and merge them last-write-wins.
+    /// Pull remote NIP-78 records and legacy kind 4/5 journal events and merge them last-write-wins.
     pub fn sync_pull(&self, at_ms: i64) -> Result<PullReport, ContractError> {
+        self.sync_pull_with_options(at_ms, false)
+    }
+
+    /// Pull remote records with an optional `full` flag that ignores the incremental
+    /// cursor so all historical events on configured relays are re-fetched.
+    pub fn sync_pull_with_options(
+        &self,
+        at_ms: i64,
+        full: bool,
+    ) -> Result<PullReport, ContractError> {
         let owner = self.active_owner()?;
         if owner == GUEST_OWNER {
             return Ok(PullReport::default());
@@ -1653,24 +1669,42 @@ impl PocketZapCore {
         let signer = guard.as_ref().ok_or(ContractError::NoSigner)?;
 
         let cursor_key = format!("sync_cursor_{owner}");
-        let since = self
-            .store
-            .get_meta(&cursor_key)?
-            .and_then(|raw| raw.parse::<i64>().ok())
-            .unwrap_or(0);
-        let mut filter = json!({
+        let since = if full {
+            0
+        } else {
+            self.store
+                .get_meta(&cursor_key)?
+                .and_then(|raw| raw.parse::<i64>().ok())
+                .unwrap_or(0)
+        };
+        // Overlap incremental pulls by 60 seconds to absorb relay clock skew.
+        let query_since = if since > 60 { since - 60 } else { 0 };
+
+        let mut app_data_filter = json!({
             "kinds": [30078],
             "authors": [owner],
             "limit": 500
         });
-        if since > 0 {
-            filter["since"] = json!(since);
+        if query_since > 0 {
+            app_data_filter["since"] = json!(query_since);
+        }
+
+        let mut legacy_journal_filter = json!({
+            "kinds": [4, 5],
+            "authors": [owner],
+            "limit": 200
+        });
+        if query_since > 0 {
+            legacy_journal_filter["since"] = json!(query_since);
         }
 
         let pool = RelayPool::new(self.relays()?);
-        let events = pool.fetch_events(&filter);
+        let events = pool.fetch_events(&app_data_filter);
+        let legacy_events = pool.fetch_events(&legacy_journal_filter);
+        let total_fetched = events.len() + legacy_events.len();
+
         let mut report = PullReport {
-            fetched: events.len(),
+            fetched: total_fetched,
             ..Default::default()
         };
 
@@ -1689,26 +1723,74 @@ impl PocketZapCore {
                     })
                 });
             let Some(d_tag) = d_tag else { continue };
-            if parse_d_tag(&d_tag).is_err() {
+            let Ok((d_entity, d_id)) = parse_d_tag(&d_tag) else {
                 continue;
-            }
+            };
             let content = event
                 .get("content")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let envelope = decrypt_sync_envelope(signer, content, EncryptionScheme::Nip04)
-                .or_else(|_| decrypt_sync_envelope(signer, content, EncryptionScheme::Nip44));
+            let event_created_at = event.get("created_at").and_then(Value::as_i64).unwrap_or(0);
+            let event_id = event.get("id").and_then(Value::as_str);
+            let envelope = decrypt_sync_envelope_for_event(
+                signer,
+                content,
+                d_entity,
+                &d_id,
+                event_created_at,
+                event_id,
+            );
             match envelope {
                 Ok(envelope) => {
-                    self.sync.merge_remote_envelope(&owner, envelope)?;
-                    report.merged += 1;
+                    let outcome = self.sync.merge_remote_envelope(&owner, envelope)?;
+                    if outcome != MergeOutcome::IgnoredStale {
+                        report.merged += 1;
+                    }
                 }
                 Err(_) => continue,
             }
         }
 
-        self.store
-            .put_meta(&cursor_key, &(at_ms / 1000).to_string())?;
+        // Legacy kind 4 encrypted-DM journal entries + kind 5 deletes from older web versions.
+        let deleted_ids = extract_deleted_event_ids(&legacy_events);
+        if !deleted_ids.is_empty() {
+            let existing_journal = self.store.list_records(SyncEntity::Journal, &owner)?;
+            for row in existing_journal {
+                let row_event_id = row
+                    .payload
+                    .get("eventId")
+                    .or_else(|| row.payload.get("event_id"))
+                    .and_then(Value::as_str);
+                if deleted_ids.contains(&row.id)
+                    || row_event_id.is_some_and(|ev| deleted_ids.contains(ev))
+                {
+                    self.store.delete_record(SyncEntity::Journal, &row.id)?;
+                    report.merged += 1;
+                }
+            }
+        }
+        for event in &legacy_events {
+            let ev_id = event
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if deleted_ids.contains(ev_id) {
+                continue;
+            }
+            if let Some(envelope) = parse_legacy_journal_dm(signer, event) {
+                let outcome = self.sync.merge_remote_envelope(&owner, envelope)?;
+                if outcome != MergeOutcome::IgnoredStale {
+                    report.merged += 1;
+                }
+            }
+        }
+
+        // Only advance the cursor when relays actually returned events so an offline
+        // or timed-out initial pull never permanently skips older relay history.
+        if total_fetched > 0 {
+            self.store
+                .put_meta(&cursor_key, &(at_ms / 1000).to_string())?;
+        }
         Ok(report)
     }
 
@@ -2202,7 +2284,10 @@ impl PocketZapCore {
             }
             "sync.status" => serde_json::to_value(self.sync_status()?)?,
             "sync.flush" => serde_json::to_value(self.sync_flush(at_ms)?)?,
-            "sync.pull" => serde_json::to_value(self.sync_pull(at_ms)?)?,
+            "sync.pull" => {
+                let full = params.get("full").and_then(Value::as_bool).unwrap_or(false);
+                serde_json::to_value(self.sync_pull_with_options(at_ms, full)?)?
+            }
             "sync.pullZaps" => serde_json::to_value(self.sync_pull_zaps(at_ms)?)?,
             "sync.retryNow" => serde_json::to_value(self.sync_retry_now(at_ms)?)?,
             "backup.export" => serde_json::to_value(self.export_backup(at_ms)?)?,
@@ -2425,7 +2510,34 @@ impl PocketZapCore {
         let rows = self.store.list_records(entity, &owner)?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            out.push(serde_json::from_value(row.payload)?);
+            let mut payload = match row.payload {
+                Value::Object(map) => Value::Object(map),
+                _ => Value::Object(serde_json::Map::new()),
+            };
+            if let Some(obj) = payload.as_object_mut() {
+                let needs_id = obj
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_none_or(|s| s.trim().is_empty());
+                if needs_id {
+                    obj.insert("id".into(), Value::String(row.id));
+                }
+                let needs_owner = obj
+                    .get("owner")
+                    .and_then(Value::as_str)
+                    .is_none_or(|s| s.trim().is_empty());
+                if needs_owner {
+                    obj.insert("owner".into(), Value::String(row.owner));
+                }
+                let needs_updated = obj
+                    .get("updatedAt")
+                    .and_then(Value::as_i64)
+                    .is_none_or(|ts| ts == 0);
+                if needs_updated && row.updated_at > 0 {
+                    obj.insert("updatedAt".into(), Value::Number(row.updated_at.into()));
+                }
+            }
+            out.push(serde_json::from_value(payload)?);
         }
         Ok(out)
     }
@@ -2890,5 +3002,83 @@ mod tests {
         assert_eq!(via_json["ok"], json!(true));
         assert_eq!(via_json["data"]["appLang"], json!("lo"));
         assert_eq!(via_json["data"]["hideBalances"], json!(true));
+    }
+
+    #[test]
+    fn list_typed_self_heals_legacy_web_records_missing_id_and_null_fields() {
+        let core = PocketZapCore::try_new(CoreConfig::default()).unwrap();
+        let owner = core.active_owner().unwrap();
+
+        // Simulate a journal row already stored in SQLite without `id`, `owner`, or `title`.
+        core.store
+            .put_record(StoredRecord {
+                entity: SyncEntity::Journal,
+                id: "journal_old_web".into(),
+                owner: owner.clone(),
+                updated_at: 1_700_000_000_000,
+                payload: json!({
+                    "title": null,
+                    "text": "Hello from old web",
+                    "tag": null,
+                    "tags": null,
+                    "created_at": 1_700_000_000
+                }),
+            })
+            .unwrap();
+
+        // Simulate a web transaction using `currency` instead of `fiatCurrency`, null `unit`, and no `id`.
+        core.store
+            .put_record(StoredRecord {
+                entity: SyncEntity::Transaction,
+                id: "manual_old_web".into(),
+                owner: owner.clone(),
+                updated_at: 1_700_000_001_000,
+                payload: json!({
+                    "type": "expense",
+                    "amount": 500,
+                    "unit": null,
+                    "fiatAmount": 25000,
+                    "currency": "LAK",
+                    "isManual": true,
+                    "created_at": 1_700_000_001_000_i64
+                }),
+            })
+            .unwrap();
+
+        // Simulate a web budget with null `categoryId` and missing `id`.
+        core.store
+            .put_record(StoredRecord {
+                entity: SyncEntity::Budget,
+                id: "budget_old_web".into(),
+                owner: owner.clone(),
+                updated_at: 1_700_000_002_000,
+                payload: json!({
+                    "name": "Monthly Overall",
+                    "categoryId": null,
+                    "amount": 100000,
+                    "period": null,
+                    "isActive": null
+                }),
+            })
+            .unwrap();
+
+        let journals = core.list_journal().unwrap();
+        assert_eq!(journals.len(), 1);
+        assert_eq!(journals[0].id, "journal_old_web");
+        assert_eq!(journals[0].tag, "personal");
+
+        let txs = core.list_transactions().unwrap();
+        assert_eq!(txs.len(), 1);
+        assert_eq!(txs[0].id, "manual_old_web");
+        assert_eq!(txs[0].unit, CurrencyCode::Sats);
+        assert_eq!(txs[0].fiat_currency, Some(CurrencyCode::Lak));
+
+        let budgets = core.list_budgets().unwrap();
+        assert_eq!(budgets.len(), 1);
+        assert_eq!(budgets[0].id, "budget_old_web");
+        assert!(budgets[0].is_active);
+
+        let snap = core.dashboard_snapshot(0, i64::MAX).unwrap();
+        assert_eq!(snap.primary_cash_balance, -500.0);
     }
 }

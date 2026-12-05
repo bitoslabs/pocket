@@ -57,7 +57,7 @@ data class SettingsUiState(
     val storedKeyAvailable: Boolean = false,
     val remoteSessionAvailable: Boolean = false,
     val encryptedStorageAvailable: Boolean = true,
-    val requireUnlock: Boolean = true,
+    val requireUnlock: Boolean = false,
     val loggedOut: Boolean = false,
     val dataErased: Boolean = false,
     val backupText: String = "",

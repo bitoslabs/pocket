@@ -11,6 +11,7 @@ pub mod money;
 pub mod nostr_kinds;
 pub mod owner;
 pub mod recurring;
+pub(crate) mod serde_helpers;
 pub mod sync_model;
 pub mod transaction;
 

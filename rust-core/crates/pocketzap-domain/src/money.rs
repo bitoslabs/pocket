@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 pub const SATS_PER_BTC: i64 = 100_000_000;
 
 /// Supported currency codes. Uses uppercase ISO-4217 codes plus `SATS` and `BTC`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum CurrencyCode {
+    #[default]
     Sats,
     Btc,
     Lak,

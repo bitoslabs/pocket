@@ -61,9 +61,12 @@ object AutoSyncCoordinator {
                 val pullReport = runCatching {
                     core.invoke("sync.pull", JsonObject(emptyMap()), PullReport.serializer())
                 }.getOrNull()
+                val zapsReport = runCatching {
+                    core.invoke("sync.pullZaps", JsonObject(emptyMap()), PullReport.serializer())
+                }.getOrNull()
                 val published = flushReport?.published ?: 0
-                val merged = pullReport?.merged ?: 0
-                if (flushReport != null || pullReport != null) {
+                val merged = (pullReport?.merged ?: 0) + (zapsReport?.merged ?: 0)
+                if (flushReport != null || pullReport != null || zapsReport != null) {
                     _events.tryEmit(AutoSyncEvent(published = published, merged = merged))
                 }
             }

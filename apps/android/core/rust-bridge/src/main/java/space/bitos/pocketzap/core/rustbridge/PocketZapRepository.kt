@@ -467,8 +467,8 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
     suspend fun syncFlush(): FlushReport =
         callWrite("sync.flush", JsonObject(emptyMap()), FlushReport.serializer())
 
-    suspend fun syncPull(): PullReport =
-        callWrite("sync.pull", JsonObject(emptyMap()), PullReport.serializer()).also { report ->
+    suspend fun syncPull(full: Boolean = true): PullReport =
+        callWrite("sync.pull", buildJsonObject { put("full", full) }, PullReport.serializer()).also { report ->
             if (report.merged > 0) notifyDataChanged()
         }
 

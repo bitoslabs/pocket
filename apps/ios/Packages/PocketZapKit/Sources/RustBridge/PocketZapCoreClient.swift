@@ -330,8 +330,8 @@ public extension PocketZapCoreClient {
         try await invokeDecoded(FlushReportDTO.self, method: "sync.flush")
     }
 
-    func pull() async throws -> PullReportDTO {
-        try await invokeDecoded(PullReportDTO.self, method: "sync.pull")
+    func pull(full: Bool = false) async throws -> PullReportDTO {
+        try await invokeDecoded(PullReportDTO.self, method: "sync.pull", params: ["full": full])
     }
 
     func pullZaps() async throws -> PullReportDTO {

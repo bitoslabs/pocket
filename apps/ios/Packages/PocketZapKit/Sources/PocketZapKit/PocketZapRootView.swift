@@ -30,7 +30,7 @@ public struct PocketZapRootView: View {
     @State private var pendingIntent: PocketZapIntent?
     @StateObject private var theme = PocketZapThemeStore()
     @StateObject private var i18n = PocketZapLocalizationStore()
-    @AppStorage("pocketzap.requireUnlock") private var requireUnlock = true
+    @AppStorage("pocketzap.requireUnlock") private var requireUnlock = false
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     @AppStorage("pocketzap.profileName") private var profileName = ""
     @AppStorage("pocketzap.profilePicture") private var profilePicture = ""

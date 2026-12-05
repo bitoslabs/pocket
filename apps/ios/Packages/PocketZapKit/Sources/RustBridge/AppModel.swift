@@ -976,7 +976,7 @@ public final class AppModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            let report = try await client.pull()
+            let report = try await client.pull(full: true)
             await refreshAll()
             return report.error?.isEmpty ?? true
         } catch {
@@ -1035,9 +1035,11 @@ public final class AppModel {
         autoAuthSyncTask = Task { [weak self] in
             guard let self, self.isAvailable, self.authenticated else { return }
             _ = try? await self.client.flush()
-            let pullReport = try? await self.client.pull()
+            let pullReport = try? await self.client.pull(full: false)
+            let zapsReport = try? await self.client.pullZaps()
             guard !Task.isCancelled else { return }
-            if (pullReport?.merged ?? 0) > 0 {
+            let totalMerged = (pullReport?.merged ?? 0) + (zapsReport?.merged ?? 0)
+            if totalMerged > 0 {
                 await self.refreshAll()
             } else {
                 await self.refreshSync()

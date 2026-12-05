@@ -1,6 +1,7 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::DomainError;
+use crate::serde_helpers::null_default;
 
 /// Optional mood tag attached to a private journal entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,31 +22,42 @@ pub enum JournalMood {
 #[serde(rename_all = "camelCase")]
 pub struct JournalEntry {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub title: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub text: String,
     /// Primary tag (legacy compatibility: `personal`, `financial`, `goals`, etc.).
-    #[serde(default = "default_tag")]
+    #[serde(default = "default_tag", deserialize_with = "null_default_tag")]
     pub tag: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mood: Option<JournalMood>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_transaction: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "event_id", default, skip_serializing_if = "Option::is_none")]
     pub event_id: Option<String>,
     /// Unix timestamp in seconds (matching Nostr `created_at`).
-    #[serde(alias = "created_at", default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
     /// Last-write-wins merge timestamp in milliseconds.
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
 
 fn default_tag() -> String {
     "personal".to_string()
+}
+
+fn null_default_tag<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(default_tag))
 }
 
 impl JournalEntry {

@@ -2,12 +2,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::DomainError;
 use crate::money::CurrencyCode;
+use crate::serde_helpers::null_default;
 
 /// Supported transaction types matching `apps/web/js/utils/ledger.js`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TxType {
     Income,
+    #[default]
     Expense,
     Transfer,
     Investment,
@@ -34,11 +36,12 @@ pub enum AdjustmentDirection {
 }
 
 /// Supported investment asset subtypes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetSubtype {
     Stock,
     Bitcoin,
+    #[default]
     Crypto,
     Fund,
     Gold,
@@ -51,17 +54,19 @@ pub enum AssetSubtype {
 #[serde(rename_all = "camelCase")]
 pub struct LedgerAccount {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub currency: CurrencyCode,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub opening_balance: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub is_default: bool,
-    #[serde(default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
 
@@ -84,15 +89,17 @@ impl LedgerAccount {
 #[serde(rename_all = "camelCase")]
 pub struct InvestmentAsset {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub subtype: AssetSubtype,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub symbol: String,
-    #[serde(default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
 }
 
@@ -110,18 +117,19 @@ impl InvestmentAsset {
 #[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub owner: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default, deserialize_with = "null_default")]
     pub tx_type: TxType,
     /// Positive amount in `unit` (defaults to SATS for legacy zap records).
+    #[serde(default, deserialize_with = "null_default")]
     pub amount: f64,
-    #[serde(default = "default_unit")]
+    #[serde(default, deserialize_with = "null_default")]
     pub unit: CurrencyCode,
     /// Optional fiat snapshot at time of entry (for multi-currency history).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fiat_amount: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "currency", default, skip_serializing_if = "Option::is_none")]
     pub fiat_currency: Option<CurrencyCode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sats_amount: Option<i64>,
@@ -152,21 +160,17 @@ pub struct Transaction {
     pub bolt11: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preimage: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(alias = "event_id", default, skip_serializing_if = "Option::is_none")]
     pub event_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub is_manual: bool,
     /// Unix timestamp (seconds or milliseconds; normalized by `to_ms`).
-    #[serde(alias = "created_at", default)]
+    #[serde(alias = "created_at", default, deserialize_with = "null_default")]
     pub created_at: i64,
-    #[serde(default)]
+    #[serde(alias = "updated_at", default, deserialize_with = "null_default")]
     pub updated_at: i64,
-}
-
-fn default_unit() -> CurrencyCode {
-    CurrencyCode::Sats
 }
 
 impl Transaction {

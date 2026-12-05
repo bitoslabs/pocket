@@ -35,7 +35,7 @@ STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR" "$LOCAL_ZIP"' EXIT
 
 # files/folders that make up the deployed site
-DEPLOY_PATHS=(index.html manifest.json assets css js)
+DEPLOY_PATHS=(index.html download.html manifest.json assets css js)
 
 log() { printf '\033[1;36m==>\033[0m %s\n' "$1"; }
 
@@ -76,7 +76,7 @@ mkdir -p "\$REMOTE_DIR/assets" "\$REMOTE_DIR/css" "\$REMOTE_DIR/js"
 cp -R "\$REMOTE_STAGE/assets/." "\$REMOTE_DIR/assets/"
 cp -R "\$REMOTE_STAGE/css/." "\$REMOTE_DIR/css/"
 cp -R "\$REMOTE_STAGE/js/." "\$REMOTE_DIR/js/"
-cp "\$REMOTE_STAGE/manifest.json" "\$REMOTE_STAGE/index.html" "\$REMOTE_DIR/"
+cp "\$REMOTE_STAGE/manifest.json" "\$REMOTE_STAGE/index.html" "\$REMOTE_STAGE/download.html" "\$REMOTE_DIR/"
 cp "\$REMOTE_STAGE"/service-worker.*.js "\$REMOTE_DIR/"
 
 chown -R www-data:www-data "\$REMOTE_DIR" 2>/dev/null || true

@@ -226,7 +226,7 @@ struct CustomAccentSheet: View {
                 }
             }
             if !isValidHex {
-                Text("Enter a hex color like #22D3EE.")
+                Text("Enter a hex color like #F7931A.")
                     .font(.caption2)
                     .foregroundStyle(PocketZapColors.expense)
             }

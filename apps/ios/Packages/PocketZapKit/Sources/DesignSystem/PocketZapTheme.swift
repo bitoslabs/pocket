@@ -96,7 +96,7 @@ public struct PocketZapAccentPreset: Identifiable, Hashable, Sendable {
 }
 
 public enum PocketZapAccents {
-    public static let defaultHex = "#22D3EE"
+    public static let defaultHex = "#F7931A"
 
     /// Curated, hue-ordered palette shared with the Android theme picker.
     public static let presets: [PocketZapAccentPreset] = [
@@ -108,7 +108,7 @@ public enum PocketZapAccents {
         PocketZapAccentPreset(name: "Emerald", hex: "#22C55E"),
         PocketZapAccentPreset(name: "Lime", hex: "#84CC16"),
         PocketZapAccentPreset(name: "Amber", hex: "#F59E0B"),
-        PocketZapAccentPreset(name: "Orange", hex: "#F97316"),
+        PocketZapAccentPreset(name: "Orange", hex: "#F7931A"),
         PocketZapAccentPreset(name: "Rose", hex: "#F43F5E"),
         PocketZapAccentPreset(name: "Pink", hex: "#EC4899"),
         PocketZapAccentPreset(name: "Red", hex: "#EF4444"),
@@ -123,7 +123,7 @@ public enum PocketZapAccentRuntime {
     nonisolated(unsafe) public static var hex = PocketZapAccents.defaultHex
 
     public static var color: Color {
-        Color(hex: hex) ?? Color(red: 0.545, green: 0.361, blue: 0.965)
+        Color(hex: hex) ?? Color(red: 0.969, green: 0.576, blue: 0.102)
     }
 
     public static var deep: Color {

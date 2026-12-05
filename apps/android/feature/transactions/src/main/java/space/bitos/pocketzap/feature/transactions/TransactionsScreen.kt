@@ -148,6 +148,7 @@ fun TransactionsScreen(
     openQuickAdd: Boolean = false,
     onConsumed: () -> Unit = {},
     onQuickAddConsumed: () -> Unit = {},
+    onNewJournal: () -> Unit = {},
     onManageAccounts: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
@@ -565,6 +566,10 @@ fun TransactionsScreen(
                 editing = null
                 createType = type
                 showEditor = true
+            },
+            onNewJournal = {
+                showQuickAdd = false
+                onNewJournal()
             },
             onManageAccounts = {
                 showQuickAdd = false

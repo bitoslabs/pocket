@@ -187,7 +187,7 @@ const PZ_ACCENT_PRESETS: [PzAccentPreset; 9] = [
     PzAccentPreset { name: "Cyan", hex: "#22D3EE" },
     PzAccentPreset { name: "Emerald", hex: "#16A34A" },
     PzAccentPreset { name: "Amber", hex: "#F59E0B" },
-    PzAccentPreset { name: "Orange", hex: "#F97316" },
+    PzAccentPreset { name: "Orange", hex: "#F7931A" },
     PzAccentPreset { name: "Rose", hex: "#F43F5E" },
     PzAccentPreset { name: "Pink", hex: "#EC4899" },
 ];
@@ -205,7 +205,7 @@ impl Default for PzAppearance {
     fn default() -> Self {
         Self {
             mode: PzMode::Light,
-            accent_hex: "#22D3EE".to_string(),
+            accent_hex: "#F7931A".to_string(),
             font: PzFont::System,
             compact: false,
             lang: i18n::PzLang::En,

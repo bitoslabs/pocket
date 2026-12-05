@@ -13,6 +13,7 @@ public struct TransactionsView: View {
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
     private let model: AppModel
     private let intent: Binding<PocketZapIntent?>
+    private let onNewJournal: () -> Void
     private let onManageAccounts: () -> Void
     private let onOpenAssistant: () -> Void
     private let onOpenSettings: () -> Void
@@ -33,12 +34,14 @@ public struct TransactionsView: View {
     public init(
         model: AppModel,
         intent: Binding<PocketZapIntent?> = .constant(nil),
+        onNewJournal: @escaping () -> Void = {},
         onManageAccounts: @escaping () -> Void = {},
         onOpenAssistant: @escaping () -> Void = {},
         onOpenSettings: @escaping () -> Void = {}
     ) {
         self.model = model
         self.intent = intent
+        self.onNewJournal = onNewJournal
         self.onManageAccounts = onManageAccounts
         self.onOpenAssistant = onOpenAssistant
         self.onOpenSettings = onOpenSettings
@@ -80,6 +83,10 @@ public struct TransactionsView: View {
             case .quickAdd:
                 QuickAddView(
                     onSelect: { type in sheet = .create(type: type) },
+                    onNewJournal: {
+                        sheet = nil
+                        onNewJournal()
+                    },
                     onManageAccounts: {
                         sheet = nil
                         onManageAccounts()
@@ -1131,9 +1138,11 @@ private struct QuickAddOption: Identifiable {
 
 private struct QuickAddView: View {
     let onSelect: (TxType) -> Void
+    let onNewJournal: () -> Void
     let onManageAccounts: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     private let options: [QuickAddOption] = [
         QuickAddOption(type: .expense, title: "Expense", subtitle: "Money going out", systemImage: "arrow.up", tint: PocketZapColors.expense),
@@ -1160,6 +1169,20 @@ private struct QuickAddView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    Divider().overlay(PocketZapColors.borderSoft)
+
+                    Button {
+                        onNewJournal()
+                    } label: {
+                        quickAddRow(
+                            icon: "book.fill",
+                            tint: PocketZapColors.accent,
+                            title: i18n.t("quickAdd.journalTitle"),
+                            subtitle: i18n.t("quickAdd.journalSub")
+                        )
+                    }
+                    .buttonStyle(.plain)
 
                     Divider().overlay(PocketZapColors.borderSoft)
 

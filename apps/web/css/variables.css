@@ -20,7 +20,7 @@
   /* Base accent is overridden by JS (one property only).
      Variants are derived here so they follow `--accent` automatically and
      can be re-tuned per theme without JS touching them. */
-  --accent: #22d3ee;
+  --accent: #f7931a;
   --accent-2: color-mix(in srgb, var(--accent) 82%, #fff);
   --accent-deep: color-mix(in srgb, var(--accent) 70%, #000);
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);

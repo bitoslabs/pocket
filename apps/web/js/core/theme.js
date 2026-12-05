@@ -15,7 +15,7 @@ const THEME_KEY = config.storage.keys.THEME; // 'app_theme'
 const ACCENT_KEY = 'app_accent';
 const FONT_KEY = config.storage.keys.FONT || 'app_font';
 
-export const DEFAULT_ACCENT = '#22D3EE';
+export const DEFAULT_ACCENT = '#F7931A';
 export const DEFAULT_FONT = 'default';
 
 export const ACCENT_PRESETS = [
@@ -25,7 +25,7 @@ export const ACCENT_PRESETS = [
   { name: 'Cyan', hex: '#22D3EE' },
   { name: 'Emerald', hex: '#22C55E' },
   { name: 'Amber', hex: '#F59E0B' },
-  { name: 'Orange', hex: '#F97316' },
+  { name: 'Orange', hex: '#F7931A' },
   { name: 'Rose', hex: '#F43F5E' },
   { name: 'Pink', hex: '#EC4899' },
 ];

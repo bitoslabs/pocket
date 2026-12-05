@@ -552,7 +552,7 @@ private fun CustomAccentSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val initialColor = remember(initialHex) {
-        parseAccentColor(initialHex) ?: Color(0xFF22D3EE)
+        parseAccentColor(initialHex) ?: Color(0xFFF7931A)
     }
     val initialHsv = remember(initialColor) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor.toArgb(), it) }
@@ -689,7 +689,7 @@ private fun CustomAccentSheet(
 
             if (!hexIsValid) {
                 Text(
-                    "Enter a hex color like #22D3EE.",
+                    "Enter a hex color like #F7931A.",
                     style = MaterialTheme.typography.labelSmall,
                     color = PzColors.expense,
                 )

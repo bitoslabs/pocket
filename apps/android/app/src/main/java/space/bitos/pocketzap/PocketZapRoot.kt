@@ -281,6 +281,18 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                         quickAddType = null
                     },
                     onQuickAddConsumed = { ledgerQuickAdd = false },
+                    onNewJournal = {
+                        journalInitialMood = ""
+                        journalQuickAdd = true
+                        selectedTab = "journal"
+                        navController.navigate("journal") {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                     onManageAccounts = openAccounts,
                     onOpenAssistant = openAssistant,
                     onOpenProfile = openProfile,

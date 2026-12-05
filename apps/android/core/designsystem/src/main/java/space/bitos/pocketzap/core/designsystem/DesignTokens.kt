@@ -11,7 +11,7 @@ object PocketZapColors {
     const val text: Long = 0xFFEFEAF7L
     const val text2: Long = 0xFFB9B0CCL
     const val muted: Long = 0xFF7D7396L
-    const val accent: Long = 0xFF22D3EEL
+    const val accent: Long = 0xFFF7931AL
     const val zap: Long = 0xFFFFC24BL
     const val income: Long = 0xFF4ADE80L
     const val expense: Long = 0xFFF87171L
@@ -27,7 +27,7 @@ object PocketZapColorsLight {
     const val text: Long = 0xFF10231AL
     const val text2: Long = 0xFF3D5647L
     const val muted: Long = 0xFF6B7F72L
-    const val accent: Long = 0xFF22D3EEL
+    const val accent: Long = 0xFFF7931AL
     const val zap: Long = 0xFFF59E0BL
     const val income: Long = 0xFF22C55EL
     const val expense: Long = 0xFFEF4444L

@@ -405,6 +405,10 @@ public struct PocketZapRootView: View {
             TransactionsView(
                 model: model,
                 intent: $pendingIntent,
+                onNewJournal: {
+                    pendingIntent = .newJournal
+                    selectTab(.journal)
+                },
                 onManageAccounts: { openProfileSettings() },
                 onOpenAssistant: { openAssistant() },
                 onOpenSettings: { openProfileSettings() }

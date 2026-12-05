@@ -161,7 +161,7 @@ const initialState = {
     isLoading: false,
     error: null,
     theme: 'dark',
-    accent: '#22D3EE',
+    accent: '#F7931A',
     appLock: false,
 
     // Data

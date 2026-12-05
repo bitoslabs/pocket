@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -118,6 +119,7 @@ import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzFilterChip
 import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPageHeader
+import space.bitos.pocketzap.core.ui.pzString
 import space.bitos.pocketzap.core.ui.PzProfileHeaderButton
 import space.bitos.pocketzap.core.ui.PzBanner
 import space.bitos.pocketzap.core.ui.PzCard
@@ -855,6 +857,7 @@ private data class QuickAddOption(
 internal fun QuickAddSheet(
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit,
+    onNewJournal: () -> Unit = {},
     onManageAccounts: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -944,6 +947,15 @@ internal fun QuickAddSheet(
                 )
                 if (index < options.lastIndex) PzDivider()
             }
+
+            PzDivider()
+            QuickAddRow(
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                tint = PzColors.accent,
+                title = pzString("quickAdd.journalTitle"),
+                subtitle = pzString("quickAdd.journalSub"),
+                onClick = onNewJournal,
+            )
 
             PzDivider()
             QuickAddRow(

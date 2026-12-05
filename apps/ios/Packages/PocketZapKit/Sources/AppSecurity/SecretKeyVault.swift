@@ -36,6 +36,11 @@ public protocol SecretKeyVault: Sendable {
     func loadAISession() throws -> String?
     func wipeAISession() throws
     var hasStoredAISession: Bool { get }
+
+    func saveNwcUri(_ uri: String) throws
+    func loadNwcUri() throws -> String?
+    func wipeNwcUri() throws
+    var hasStoredNwcUri: Bool { get }
 }
 
 public extension SecretKeyVault {
@@ -45,6 +50,10 @@ public extension SecretKeyVault {
 
     var hasStoredAISession: Bool {
         (try? loadAISession())?.isEmpty == false
+    }
+
+    var hasStoredNwcUri: Bool {
+        (try? loadNwcUri())?.isEmpty == false
     }
 }
 
@@ -62,6 +71,7 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
 
     private var remoteAccount: String { "\(account).nip46" }
     private var aiAccount: String { "\(account).ai" }
+    private var nwcAccount: String { "\(account).nwc" }
 
     private func baseQuery(for account: String) -> [String: Any] {
         [
@@ -111,6 +121,18 @@ public final class KeychainSecretVault: SecretKeyVault, @unchecked Sendable {
         try wipe(account: aiAccount)
     }
 
+    public func saveNwcUri(_ uri: String) throws {
+        try save(uri, account: nwcAccount)
+    }
+
+    public func loadNwcUri() throws -> String? {
+        try load(account: nwcAccount)
+    }
+
+    public func wipeNwcUri() throws {
+        try wipe(account: nwcAccount)
+    }
+
     private func save(_ value: String, account: String) throws {
         guard let data = value.data(using: .utf8) else { throw SecretVaultError.invalidData }
         let query = baseQuery(for: account)
@@ -155,6 +177,7 @@ public final class InMemorySecretKeyVault: SecretKeyVault, @unchecked Sendable {
     private var stored: String?
     private var storedRemote: String?
     private var storedAI: String?
+    private var storedNwc: String?
 
     public init(nsec: String? = nil) {
         self.stored = nsec
@@ -217,6 +240,24 @@ public final class InMemorySecretKeyVault: SecretKeyVault, @unchecked Sendable {
     public func wipeAISession() throws {
         lock.lock()
         storedAI = nil
+        lock.unlock()
+    }
+
+    public func saveNwcUri(_ uri: String) throws {
+        lock.lock()
+        storedNwc = uri
+        lock.unlock()
+    }
+
+    public func loadNwcUri() throws -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedNwc
+    }
+
+    public func wipeNwcUri() throws {
+        lock.lock()
+        storedNwc = nil
         lock.unlock()
     }
 }

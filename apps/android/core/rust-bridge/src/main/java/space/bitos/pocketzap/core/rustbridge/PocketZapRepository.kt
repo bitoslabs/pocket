@@ -516,6 +516,30 @@ class PocketZapRepository(private val core: RustCore = RustCore) {
             NetWorthSnapshot(currency = currency),
         )
 
+    suspend fun nwcInfo(uri: String): NwcInfo =
+        callWrite("nwc.info", buildJsonObject { put("uri", uri) }, NwcInfo.serializer())
+
+    suspend fun nwcBalanceSats(uri: String): Long =
+        callWrite("nwc.balance", buildJsonObject { put("uri", uri) }, NwcBalance.serializer()).balanceSats
+
+    suspend fun nwcSyncTransactions(
+        uri: String,
+        accountId: String? = null,
+        limit: Int = 50,
+    ): PullReport {
+        val params = buildJsonObject {
+            put("uri", uri)
+            put("limit", limit)
+            if (!accountId.isNullOrBlank()) put("accountId", accountId)
+        }
+        return callWrite("nwc.syncTransactions", params, PullReport.serializer()).also { report ->
+            if (report.merged > 0) {
+                notifyDataChanged()
+                AutoSyncCoordinator.scheduleFlush(core)
+            }
+        }
+    }
+
     // ---- Encrypted backup ------------------------------------------------
 
     suspend fun exportBackup(): BackupExport =

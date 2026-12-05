@@ -244,6 +244,9 @@ internal fun TransactionEditorSheet(
     var toAccountId by remember(initial?.id) {
         mutableStateOf(initial?.toAccountId ?: accounts.getOrNull(1)?.id ?: accounts.firstOrNull()?.id ?: "")
     }
+    var targetAmount by remember(initial?.id) {
+        mutableStateOf(initial?.targetAmount?.toString() ?: "")
+    }
     var categoryId by remember(initial?.id) { mutableStateOf(initial?.category ?: "") }
     var assetId by remember(initial?.id) {
         mutableStateOf(initial?.assetId ?: assets.firstOrNull()?.id ?: "")
@@ -272,8 +275,18 @@ internal fun TransactionEditorSheet(
     }
 
     val parsedAmount = amount.toDoubleOrNull() ?: 0.0
-    val transferInvalid = type == TxTypes.TRANSFER &&
-        (fromAccountId.isBlank() || toAccountId.isBlank() || fromAccountId == toAccountId)
+    val fromAccountObj = accounts.firstOrNull { it.id == fromAccountId }
+    val toAccountObj = accounts.firstOrNull { it.id == toAccountId }
+    val isCrossCurrencyTransfer = type == TxTypes.TRANSFER &&
+        fromAccountObj != null && toAccountObj != null &&
+        fromAccountObj.currency != toAccountObj.currency
+    val parsedTargetAmount = targetAmount.toDoubleOrNull()
+    val transferInvalid = type == TxTypes.TRANSFER && (
+        fromAccountId.isBlank() ||
+            toAccountId.isBlank() ||
+            fromAccountId == toAccountId ||
+            (isCrossCurrencyTransfer && (parsedTargetAmount ?: 0.0) <= 0.0)
+        )
     val canSave = parsedAmount > 0.0 &&
         (type == TxTypes.TRANSFER || accountId.isNotBlank()) &&
         !transferInvalid &&
@@ -350,6 +363,7 @@ internal fun TransactionEditorSheet(
                     TxTypes.INVESTMENT_RETURN -> accountId.ifBlank { null }
                     else -> null
                 },
+                targetAmount = parsedTargetAmount?.takeIf { isCrossCurrencyTransfer && it > 0.0 },
                 assetId = assetId.takeIf {
                     it.isNotBlank() &&
                         (type == TxTypes.INVESTMENT || type == TxTypes.INVESTMENT_RETURN)
@@ -638,9 +652,21 @@ internal fun TransactionEditorSheet(
                     selectedId = toAccountId,
                     onSelect = { toAccountId = it },
                 )
+                if (isCrossCurrencyTransfer && toAccountObj != null) {
+                    PzField(
+                        value = targetAmount,
+                        onValueChange = { targetAmount = it },
+                        label = "Amount received (${toAccountObj.currency})",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
                 if (transferInvalid && accounts.isNotEmpty()) {
                     Text(
-                        "Choose two different accounts for the transfer.",
+                        if (isCrossCurrencyTransfer && (parsedTargetAmount ?: 0.0) <= 0.0) {
+                            "Enter the amount received in ${toAccountObj?.currency.orEmpty()}."
+                        } else {
+                            "Choose two different accounts for the transfer."
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = PzColors.expense,
                     )

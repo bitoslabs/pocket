@@ -2012,6 +2012,7 @@ private fun SyncSection(state: SettingsUiState, viewModel: SettingsViewModel) {
             )
         }
     }
+    SettingsNwcCard(state = state, viewModel = viewModel)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -37,6 +37,7 @@ public struct BudgetsView: View {
             header
             Picker("View", selection: $tab) {
                 Text("Budgets").tag(BudgetTab.budgets)
+                Text("Savings").tag(BudgetTab.goals)
                 Text("Recurring").tag(BudgetTab.recurring)
             }
             .pickerStyle(.segmented)
@@ -58,6 +59,14 @@ public struct BudgetsView: View {
             } else {
                 switch tab {
                 case .budgets: budgetsContent
+                case .goals:
+                    SavingsGoalsContentView(
+                        model: model,
+                        hideBalances: hideBalances,
+                        onAdd: { sheet = .goal(nil) },
+                        onEdit: { sheet = .goal($0) },
+                        onDelete: { goal in Task { await model.deleteGoal(goal) } }
+                    )
                 case .recurring: recurringContent
                 }
             }
@@ -106,6 +115,8 @@ public struct BudgetsView: View {
             switch destination {
             case .budget(let budget):
                 BudgetEditorView(model: model, existing: budget)
+            case .goal(let goal):
+                SavingsGoalEditorView(model: model, existing: goal)
             case .recurring(let rule):
                 RecurringEditorView(model: model, existing: rule)
             }
@@ -116,6 +127,7 @@ public struct BudgetsView: View {
         guard intent.wrappedValue == .newBudget else { return }
         switch tab {
         case .budgets: sheet = .budget(nil)
+        case .goals: sheet = .goal(nil)
         case .recurring: sheet = .recurring(nil)
         }
         intent.wrappedValue = nil
@@ -153,6 +165,7 @@ public struct BudgetsView: View {
             ) {
                 switch tab {
                 case .budgets: sheet = .budget(nil)
+                case .goals: sheet = .goal(nil)
                 case .recurring: sheet = .recurring(nil)
                 }
             }
@@ -495,16 +508,19 @@ public struct BudgetsView: View {
 
 private enum BudgetTab: Hashable {
     case budgets
+    case goals
     case recurring
 }
 
 private enum BudgetSheet: Identifiable {
     case budget(BudgetDTO?)
+    case goal(SavingsGoalDTO?)
     case recurring(RecurringRuleDTO?)
 
     var id: String {
         switch self {
         case .budget(let budget): return "budget-\(budget?.id ?? "new")"
+        case .goal(let goal): return "goal-\(goal?.id ?? "new")"
         case .recurring(let rule): return "recurring-\(rule?.id ?? "new")"
         }
     }
@@ -521,6 +537,7 @@ struct BudgetEditorView: View {
     @State private var name = ""
     @State private var categoryId = ""
     @State private var amountText = ""
+    @State private var currency = ""
     @State private var period: BudgetPeriod = .monthly
     @State private var threshold: Double = 0.7
     @State private var rollover = false
@@ -534,6 +551,7 @@ struct BudgetEditorView: View {
             _name = State(initialValue: existing.name)
             _categoryId = State(initialValue: existing.categoryId)
             _amountText = State(initialValue: String(existing.amount))
+            _currency = State(initialValue: existing.currency ?? "")
             _period = State(initialValue: BudgetPeriod(rawValue: existing.period) ?? .monthly)
             _threshold = State(initialValue: existing.alertThreshold)
             _rollover = State(initialValue: existing.rollover)
@@ -557,6 +575,12 @@ struct BudgetEditorView: View {
                     }
                 }
                 TextField("Amount", text: $amountText)
+                Picker("Currency", selection: $currency) {
+                    Text("Any currency").tag("")
+                    ForEach(["SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY"], id: \.self) { code in
+                        Text(code).tag(code)
+                    }
+                }
                 Picker("Period", selection: $period) {
                     ForEach(BudgetPeriod.allCases) { option in
                         Text(option.title).tag(option)
@@ -610,6 +634,7 @@ struct BudgetEditorView: View {
         budget.name = name.trimmingCharacters(in: .whitespaces)
         budget.categoryId = categoryId
         budget.amount = Double(amountText) ?? budget.amount
+        budget.currency = currency.isEmpty ? nil : currency
         budget.period = period.rawValue
         budget.alertThreshold = threshold
         budget.rollover = rollover
@@ -640,6 +665,8 @@ struct RecurringEditorView: View {
     @State private var name = ""
     @State private var descriptionText = ""
     @State private var amountText = ""
+    @State private var unit = "SATS"
+    @State private var accountId = ""
     @State private var type: TxType = .expense
     @State private var categoryId = ""
     @State private var frequency: RecurringFrequency = .monthly
@@ -655,6 +682,8 @@ struct RecurringEditorView: View {
             _name = State(initialValue: existing.name)
             _descriptionText = State(initialValue: existing.description)
             _amountText = State(initialValue: String(existing.amount))
+            _unit = State(initialValue: existing.unit)
+            _accountId = State(initialValue: existing.accountId ?? "")
             _type = State(initialValue: TxType(rawValue: existing.type) ?? .expense)
             _categoryId = State(initialValue: existing.categoryId ?? "")
             _frequency = State(initialValue: RecurringFrequency(rawValue: existing.frequency) ?? .monthly)
@@ -675,6 +704,19 @@ struct RecurringEditorView: View {
                 TextField("Name", text: $name)
                 TextField("Description", text: $descriptionText)
                 TextField("Amount", text: $amountText)
+                Picker("Currency", selection: $unit) {
+                    ForEach(["SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY"], id: \.self) { code in
+                        Text(code).tag(code)
+                    }
+                }
+                if !model.accounts.isEmpty {
+                    Picker("Account", selection: $accountId) {
+                        Text("Default account").tag("")
+                        ForEach(model.accounts) { account in
+                            Text("\(account.name) · \(account.currency)").tag(account.id)
+                        }
+                    }
+                }
                 Picker("Type", selection: $type) {
                     Text(TxType.income.title).tag(TxType.income)
                     Text(TxType.expense.title).tag(TxType.expense)
@@ -715,6 +757,8 @@ struct RecurringEditorView: View {
         rule.name = name.trimmingCharacters(in: .whitespaces)
         rule.description = descriptionText
         rule.amount = Double(amountText) ?? rule.amount
+        rule.unit = unit
+        rule.accountId = accountId.isEmpty ? nil : accountId
         rule.type = type.rawValue
         rule.categoryId = categoryId.isEmpty ? nil : categoryId
         rule.frequency = frequency.rawValue

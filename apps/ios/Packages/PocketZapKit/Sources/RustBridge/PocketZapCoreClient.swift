@@ -380,6 +380,23 @@ public extension PocketZapCoreClient {
         try await invokeDecoded(NetWorthSnapshotDTO.self, method: "dashboard.netWorth", params: ["currency": currency])
     }
 
+    func nwcInfo(uri: String) async throws -> NwcInfoDTO {
+        try await invokeDecoded(NwcInfoDTO.self, method: "nwc.info", params: ["uri": uri])
+    }
+
+    func nwcBalanceSats(uri: String) async throws -> Int64 {
+        let dto = try await invokeDecoded(NwcBalanceDTO.self, method: "nwc.balance", params: ["uri": uri])
+        return dto.balanceSats
+    }
+
+    func nwcSyncTransactions(uri: String, accountId: String? = nil, limit: Int = 50) async throws -> PullReportDTO {
+        var params: [String: Any] = ["uri": uri, "limit": limit]
+        if let accountId, !accountId.isEmpty {
+            params["accountId"] = accountId
+        }
+        return try await invokeDecoded(PullReportDTO.self, method: "nwc.syncTransactions", params: params)
+    }
+
     func addRelay(url: String) async throws -> [String] {
         try await invokeDecoded([String].self, method: "relays.add", params: ["url": url])
     }

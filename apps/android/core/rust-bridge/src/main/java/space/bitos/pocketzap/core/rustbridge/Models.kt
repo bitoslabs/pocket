@@ -147,6 +147,7 @@ data class Transaction(
     val accountId: String? = null,
     val fromAccountId: String? = null,
     val toAccountId: String? = null,
+    val targetAmount: Double? = null,
     val assetId: String? = null,
     val assetQuantity: Double? = null,
     val sender: String? = null,
@@ -197,6 +198,7 @@ data class Budget(
     val name: String = "",
     val categoryId: String = "",
     val amount: Double = 0.0,
+    val currency: String? = null,
     val period: String = BudgetPeriods.MONTHLY,
     val startDate: Long = 0L,
     val endDate: Long? = null,
@@ -224,6 +226,8 @@ data class RecurringRule(
     val name: String = "",
     val description: String = "",
     val amount: Double = 0.0,
+    val unit: String = "SATS",
+    val accountId: String? = null,
     @SerialName("type") val type: String = TxTypes.EXPENSE,
     val categoryId: String? = null,
     val frequency: String = RecurringFrequencies.MONTHLY,
@@ -310,6 +314,18 @@ data class NetWorthSnapshot(
     val totalNetWorth: Double = 0.0,
     val cashByCurrency: Map<String, Double> = emptyMap(),
     val assetPositions: Map<String, AssetPosition> = emptyMap(),
+)
+
+@Serializable
+data class NwcInfo(
+    val walletPubkey: String = "",
+    val relays: List<String> = emptyList(),
+    val lud16: String? = null,
+)
+
+@Serializable
+data class NwcBalance(
+    val balanceSats: Long = 0L,
 )
 
 @Serializable

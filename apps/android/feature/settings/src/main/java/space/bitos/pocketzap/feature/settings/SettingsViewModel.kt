@@ -72,6 +72,9 @@ data class SettingsUiState(
     val newCategoryColor: String = "#8C8C8C",
     val newCategoryType: String = "expense",
     val aiBalance: String? = null,
+    val nwcConnected: Boolean = false,
+    val nwcLabel: String = "",
+    val nwcBalanceSats: Long? = null,
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -148,6 +151,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     remoteSessionAvailable = vault.hasRemoteSession(),
                     encryptedStorageAvailable = vault.isEncryptedStorageAvailable,
                     requireUnlock = unlockPreferences.requireUnlock,
+                    nwcConnected = vault.hasNwcUri(),
+                    nwcLabel = vault.readNwcUri()?.let { uri ->
+                        runCatching { repository.nwcInfo(uri) }.getOrNull()?.let { info ->
+                            info.lud16?.takeIf { it.isNotBlank() } ?: "${info.walletPubkey.take(12)}…"
+                        }
+                    }.orEmpty(),
                 )
                 if (authInfo.authenticated) {
                     viewModelScope.launch { refreshProfile() }
@@ -910,6 +919,64 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 state = state.copy(error = t.message ?: "CSV export failed")
             }
         }
+    }
+
+    fun connectNwc(uri: String) {
+        viewModelScope.launch {
+            try {
+                val info = repository.nwcInfo(uri)
+                vault.saveNwcUri(uri)
+                val label = info.lud16?.takeIf { it.isNotBlank() }
+                    ?: "${info.walletPubkey.take(12)}…"
+                state = state.copy(
+                    nwcConnected = true,
+                    nwcLabel = label,
+                    message = "NWC wallet connected",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Invalid NWC URI")
+            }
+        }
+    }
+
+    fun refreshNwcBalance() {
+        val uri = vault.readNwcUri() ?: return
+        viewModelScope.launch {
+            try {
+                val sats = repository.nwcBalanceSats(uri)
+                state = state.copy(
+                    nwcBalanceSats = sats,
+                    message = "NWC balance: $sats sats",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not fetch NWC balance")
+            }
+        }
+    }
+
+    fun syncNwc() {
+        val uri = vault.readNwcUri() ?: return
+        viewModelScope.launch {
+            try {
+                val satsAccountId = state.accounts.firstOrNull { it.currency == "SATS" }?.id
+                val report = repository.nwcSyncTransactions(uri, accountId = satsAccountId)
+                state = state.copy(
+                    message = "NWC synced: ${report.merged} new (${report.fetched} fetched)",
+                )
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "NWC sync failed")
+            }
+        }
+    }
+
+    fun disconnectNwc() {
+        vault.clearNwcUri()
+        state = state.copy(
+            nwcConnected = false,
+            nwcLabel = "",
+            nwcBalanceSats = null,
+            message = "NWC wallet disconnected",
+        )
     }
 
     fun saveSyncedPreferences(appLang: String? = null, hideBalances: Boolean? = null) {

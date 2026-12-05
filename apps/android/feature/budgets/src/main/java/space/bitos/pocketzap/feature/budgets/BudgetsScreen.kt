@@ -69,6 +69,7 @@ import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.Category
 import space.bitos.pocketzap.core.rustbridge.RecurringFrequencies
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
+import space.bitos.pocketzap.core.rustbridge.SavingsGoal
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
 import space.bitos.pocketzap.core.ui.PzAssistantButton
@@ -112,6 +113,8 @@ fun BudgetsScreen(
     var editingBudget by remember { mutableStateOf<Budget?>(null) }
     var showRecurringEditor by remember { mutableStateOf(false) }
     var editingRecurring by remember { mutableStateOf<RecurringRule?>(null) }
+    var showGoalEditor by remember { mutableStateOf(false) }
+    var editingGoal by remember { mutableStateOf<SavingsGoal?>(null) }
     var pendingBudgetDelete by remember { mutableStateOf<Budget?>(null) }
     var pendingRecurringDelete by remember { mutableStateOf<RecurringRule?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -161,7 +164,11 @@ fun BudgetsScreen(
                 PzPageHeader(
                     icon = Icons.Filled.Savings,
                     title = pzString("nav.goals"),
-                    subtitle = if (tab == 0) "Category spending limits" else "Scheduled recurring rules",
+                    subtitle = when (tab) {
+                        0 -> "Category spending limits"
+                        1 -> "Personal savings targets"
+                        else -> "Scheduled recurring rules"
+                    },
                     actions = {
                         PzHeaderIconButton(
                             icon = Icons.Filled.AutoAwesome,
@@ -228,6 +235,45 @@ fun BudgetsScreen(
                                 showBudgetEditor = true
                             },
                             onDelete = { pendingBudgetDelete = budget },
+                        )
+                    }
+                }
+            } else if (tab == 1) {
+                if (state.goals.isEmpty()) {
+                    item {
+                        PzCard {
+                            PzEmpty(
+                                icon = Icons.Filled.Savings,
+                                title = "No savings goals yet",
+                                subtitle = "Set a savings target like stacking 1,000,000 sats or an emergency fund.",
+                                actionLabel = "Add goal",
+                                onAction = {
+                                    editingGoal = null
+                                    showGoalEditor = true
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    item {
+                        PzSecondaryButton(
+                            text = "Add goal",
+                            onClick = {
+                                editingGoal = null
+                                showGoalEditor = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    items(state.goals, key = { it.id }) { goal ->
+                        SavingsGoalCard(
+                            goal = goal,
+                            progress = viewModel.goalProgressFor(goal.id),
+                            onEdit = {
+                                editingGoal = goal
+                                showGoalEditor = true
+                            },
+                            onDelete = { viewModel.deleteGoal(goal.id) },
                         )
                     }
                 }
@@ -334,6 +380,21 @@ fun BudgetsScreen(
         }
     }
 
+    if (showGoalEditor) {
+        SavingsGoalEditorSheet(
+            initial = editingGoal,
+            onDismiss = {
+                showGoalEditor = false
+                editingGoal = null
+            },
+            onSave = { goal ->
+                viewModel.saveGoal(goal)
+                showGoalEditor = false
+                editingGoal = null
+            },
+        )
+    }
+
     if (showBudgetEditor) {
         BudgetEditorSheet(
             initial = editingBudget,
@@ -408,10 +469,15 @@ private fun BudgetTabSwitch(selectedTab: Int, onSelect: (Int) -> Unit) {
             modifier = Modifier.weight(1f),
         ) { onSelect(0) }
         BudgetTab(
-            label = "Recurring",
+            label = "Savings",
             selected = selectedTab == 1,
             modifier = Modifier.weight(1f),
         ) { onSelect(1) }
+        BudgetTab(
+            label = "Recurring",
+            selected = selectedTab == 2,
+            modifier = Modifier.weight(1f),
+        ) { onSelect(2) }
     }
 }
 
@@ -666,6 +732,9 @@ private fun BudgetEditorSheet(
     var amount by remember(initial?.id) {
         mutableStateOf(initial?.amount?.toString() ?: "")
     }
+    var currency by remember(initial?.id) {
+        mutableStateOf(initial?.currency ?: "")
+    }
     var period by remember(initial?.id) {
         mutableStateOf(initial?.period ?: BudgetPeriods.MONTHLY)
     }
@@ -689,6 +758,7 @@ private fun BudgetEditorSheet(
                 name = name.trim(),
                 categoryId = categoryId,
                 amount = parsedAmount,
+                currency = currency.ifBlank { null },
                 period = period,
                 startDate = initial?.startDate?.takeIf { it > 0 } ?: now,
                 endDate = initial?.endDate,
@@ -762,6 +832,13 @@ private fun BudgetEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
             PzDropdown(
+                label = "Currency",
+                options = listOf("" to "Any currency") +
+                    listOf("SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY").map { it to it },
+                selectedId = currency,
+                onSelect = { currency = it },
+            )
+            PzDropdown(
                 label = "Period",
                 options = BudgetPeriods.all.map {
                     it to it.replaceFirstChar { c -> c.uppercase() }
@@ -806,6 +883,7 @@ private fun RecurringEditorSheet(
     var name by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
     var description by remember(initial?.id) { mutableStateOf(initial?.description ?: "") }
     var amount by remember(initial?.id) { mutableStateOf(initial?.amount?.toString() ?: "") }
+    var unit by remember(initial?.id) { mutableStateOf(initial?.unit ?: "SATS") }
     var type by remember(initial?.id) { mutableStateOf(initial?.type ?: TxTypes.EXPENSE) }
     var categoryId by remember(initial?.id) { mutableStateOf(initial?.categoryId ?: "") }
     var frequency by remember(initial?.id) {
@@ -829,6 +907,7 @@ private fun RecurringEditorSheet(
                 name = name.trim(),
                 description = description.trim(),
                 amount = parsedAmount,
+                unit = unit,
                 type = type,
                 categoryId = categoryId.ifBlank { null },
                 frequency = frequency,
@@ -893,6 +972,12 @@ private fun RecurringEditorSheet(
                 onValueChange = { amount = it },
                 label = "Amount",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+            PzDropdown(
+                label = "Currency",
+                options = listOf("SATS", "BTC", "LAK", "THB", "USD", "EUR", "JPY").map { it to it },
+                selectedId = unit,
+                onSelect = { unit = it },
             )
             PzDropdown(
                 label = "Type",

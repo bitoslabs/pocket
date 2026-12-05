@@ -22,6 +22,7 @@ import space.bitos.pocketzap.core.rustbridge.CategoryTrend
 import space.bitos.pocketzap.core.rustbridge.DashboardSnapshot
 import space.bitos.pocketzap.core.rustbridge.InvestmentAsset
 import space.bitos.pocketzap.core.rustbridge.JournalEntry
+import space.bitos.pocketzap.core.rustbridge.NetWorthSnapshot
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.Transaction
@@ -33,6 +34,7 @@ data class DashboardUiState(
     val error: String? = null,
     val coreAvailable: Boolean = true,
     val snapshot: DashboardSnapshot? = null,
+    val netWorth: NetWorthSnapshot? = null,
     val assets: List<InvestmentAsset> = emptyList(),
     val recentTransactions: List<Transaction> = emptyList(),
     val recentJournal: JournalEntry? = null,
@@ -140,6 +142,10 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     val trendDeferred = async { repository.spendingTrend(30) }
                     val budgetProgressDeferred = async { repository.allBudgetProgress() }
                     val upcomingDeferred = async { repository.upcomingRecurring(30) }
+                    val primaryCur = snapshot.balancesByCurrency.keys.firstOrNull() ?: "SATS"
+                    val netWorthDeferred = async {
+                        runCatching { repository.netWorthSnapshot(primaryCur) }.getOrNull()
+                    }
                     SecondaryDashboardData(
                         assets = assetsDeferred.await(),
                         budgets = budgetsDeferred.await(),
@@ -147,6 +153,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                         trend = trendDeferred.await(),
                         budgetProgress = budgetProgressDeferred.await(),
                         upcomingRecurring = upcomingDeferred.await(),
+                        netWorth = netWorthDeferred.await(),
                     )
                 }
 
@@ -163,6 +170,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
                     budgetProgress = secondary.budgetProgress,
                     budgetAlerts = alerts,
                     upcomingRecurring = secondary.upcomingRecurring,
+                    netWorth = secondary.netWorth,
                     assetNames = secondary.assets.associate { it.id to it.name },
                     budgetNames = secondary.budgets.associate { it.id to it.name },
                 )
@@ -263,6 +271,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         val trend: CategoryTrend,
         val budgetProgress: List<BudgetProgress>,
         val upcomingRecurring: List<RecurringRule>,
+        val netWorth: NetWorthSnapshot?,
     )
 
     private companion object {

@@ -23,10 +23,11 @@ use pocketzap_domain::{
 };
 use pocketzap_nostr::{
     build_signed_nip65_relay_list, build_signed_sync_event, decrypt_sync_envelope_for_event,
-    extract_deleted_event_ids, fetch_btc_rate, now_ms, now_secs, parse_legacy_journal_dm,
-    parse_nip65_relay_list, parse_zap_receipt, AccountInfo, CryptoError, EncryptionScheme,
-    EventSigner, NostrConnectPending, NostrSigner, PriceError, PriceQuote, RelayPool,
-    RelayPublishResult, RelayStatus, RemoteSigner, SignerBackend, DEFAULT_RELAYS,
+    extract_deleted_event_ids, fetch_btc_rate, now_ms, now_secs, nwc_tx_to_transaction,
+    parse_legacy_journal_dm, parse_nip65_relay_list, parse_zap_receipt, AccountInfo, CryptoError,
+    EncryptionScheme, EventSigner, NostrConnectPending, NostrSigner, NwcConnection, NwcError,
+    NwcInfo, PriceError, PriceQuote, RelayPool, RelayPublishResult, RelayStatus, RemoteSigner,
+    SignerBackend, DEFAULT_RELAYS,
 };
 use pocketzap_storage::{
     InMemoryStoreRepository, SqliteStoreRepository, StorageError, StoreRepository, StoredRecord,
@@ -49,6 +50,8 @@ pub enum ContractError {
     Crypto(#[from] CryptoError),
     #[error(transparent)]
     Price(#[from] PriceError),
+    #[error(transparent)]
+    Nwc(#[from] NwcError),
     #[error("serialization error: {0}")]
     Serde(#[from] serde_json::Error),
     #[error("no signing key is loaded")]
@@ -2367,6 +2370,72 @@ impl PocketZapCore {
         Ok(report)
     }
 
+    // ---- NIP-47 Nostr Wallet Connect (NWC) ---------------------------------
+
+    /// Validate a `nostr+walletconnect://` URI and return non-secret metadata.
+    pub fn nwc_info(&self, uri: &str) -> Result<NwcInfo, ContractError> {
+        let conn = NwcConnection::parse(uri)?;
+        Ok(conn.info())
+    }
+
+    /// Query the connected NWC wallet's balance in satoshis.
+    pub fn nwc_balance_sats(&self, uri: &str) -> Result<i64, ContractError> {
+        let conn = NwcConnection::parse(uri)?;
+        Ok(conn.get_balance_sats()?)
+    }
+
+    /// Fetch settled Lightning payments from an NWC wallet, deduplicate against
+    /// existing ledger entries (by `id` and `preimage`), and save new records.
+    pub fn nwc_sync_transactions(
+        &self,
+        uri: &str,
+        account_id: Option<&str>,
+        limit: u32,
+        at_ms: i64,
+    ) -> Result<PullReport, ContractError> {
+        let owner = self.active_owner()?;
+        let conn = NwcConnection::parse(uri)?;
+        let nwc_txs = conn.list_transactions(limit, None)?;
+        let existing = self.list_transactions()?;
+        let existing_ids: std::collections::HashSet<String> =
+            existing.iter().map(|t| t.id.clone()).collect();
+        let existing_preimages: std::collections::HashSet<String> = existing
+            .iter()
+            .filter_map(|t| t.preimage.clone())
+            .filter(|p| !p.is_empty())
+            .collect();
+
+        let mut report = PullReport {
+            fetched: nwc_txs.len(),
+            ..Default::default()
+        };
+        for item in &nwc_txs {
+            let Some(tx) = nwc_tx_to_transaction(item, &owner, account_id) else {
+                continue;
+            };
+            if existing_ids.contains(&tx.id) {
+                continue;
+            }
+            if tx
+                .preimage
+                .as_deref()
+                .is_some_and(|p| existing_preimages.contains(p))
+            {
+                continue;
+            }
+            self.save_and_queue(
+                SyncEntity::Transaction,
+                &tx.id,
+                &tx.owner,
+                tx.updated_at.max(at_ms),
+                &tx,
+                at_ms,
+            )?;
+            report.merged += 1;
+        }
+        Ok(report)
+    }
+
     // ---- Price -------------------------------------------------------------
 
     pub fn refresh_price(&self, currency: &str) -> Result<PriceQuote, ContractError> {
@@ -2654,6 +2723,20 @@ impl PocketZapCore {
             "backup.import" => {
                 let ciphertext = require_str(&params, "ciphertext")?;
                 serde_json::to_value(self.import_backup(ciphertext, at_ms)?)?
+            }
+            "nwc.info" => {
+                let uri = require_str(&params, "uri")?;
+                serde_json::to_value(self.nwc_info(uri)?)?
+            }
+            "nwc.balance" => {
+                let uri = require_str(&params, "uri")?;
+                json!({ "balanceSats": self.nwc_balance_sats(uri)? })
+            }
+            "nwc.syncTransactions" => {
+                let uri = require_str(&params, "uri")?;
+                let account_id = params.get("accountId").and_then(Value::as_str);
+                let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(50) as u32;
+                serde_json::to_value(self.nwc_sync_transactions(uri, account_id, limit, at_ms)?)?
             }
             "price.refresh" => {
                 let currency = require_str(&params, "currency")?;

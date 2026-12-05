@@ -36,6 +36,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         AutoSyncCoordinator.triggerForegroundSyncIfDue()
+        LocalNotificationScheduler.checkAndNotify(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

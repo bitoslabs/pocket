@@ -44,6 +44,9 @@ public final class AppModel {
     }
     public private(set) var budgetProgress: [BudgetProgressDTO] = []
     public private(set) var budgetAlerts: [BudgetProgressDTO] = []
+    public private(set) var goals: [SavingsGoalDTO] = []
+    public private(set) var goalProgress: [GoalProgressDTO] = []
+    public private(set) var netWorth: NetWorthSnapshotDTO?
     public private(set) var recurring: [RecurringRuleDTO] = []
     public private(set) var upcomingRecurring: [RecurringRuleDTO] = []
     public private(set) var recurringStats: RecurringStatsDTO?
@@ -175,6 +178,60 @@ public final class AppModel {
 
     public func progress(for budgetId: String) -> BudgetProgressDTO? {
         budgetProgress.first(where: { $0.budgetId == budgetId })
+    }
+
+    public func goalProgress(for goalId: String) -> GoalProgressDTO? {
+        goalProgress.first(where: { $0.goalId == goalId })
+    }
+
+    public func refreshGoals() async {
+        guard isAvailable else { return }
+        do {
+            async let g = client.listGoals()
+            async let p = client.goalProgress()
+            goals = try await g
+            goalProgress = try await p
+        } catch {
+            handle(error)
+        }
+    }
+
+    @discardableResult
+    public func saveGoal(_ goal: SavingsGoalDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            _ = try await client.upsertGoal(goal)
+            await refreshGoals()
+            scheduleAutoFlush()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func deleteGoal(_ goal: SavingsGoalDTO) async -> Bool {
+        guard requireCore() else { return false }
+        do {
+            try await client.deleteGoal(id: goal.id)
+            await refreshGoals()
+            scheduleAutoFlush()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    public func refreshNetWorth(currency: String? = nil) async {
+        guard isAvailable else { return }
+        let target = currency ?? UserDefaults.standard.string(forKey: "pocketzap.priceCurrency") ?? primaryCurrency
+        do {
+            netWorth = try await client.netWorthSnapshot(currency: target)
+        } catch {
+            // Non-fatal: dashboard still renders cash balances if rates aren't cached yet.
+        }
     }
 
     // MARK: - Bootstrap / refresh
@@ -968,6 +1025,42 @@ public final class AppModel {
         guard requireCore() else { return nil }
         do {
             return try await client.exportTransactionsCsv()
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func nwcInfo(uri: String) async -> NwcInfoDTO? {
+        guard requireCore() else { return nil }
+        do {
+            return try await client.nwcInfo(uri: uri)
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func nwcBalanceSats(uri: String) async -> Int64? {
+        guard requireCore() else { return nil }
+        do {
+            return try await client.nwcBalanceSats(uri: uri)
+        } catch {
+            handle(error)
+            return nil
+        }
+    }
+
+    public func nwcSyncTransactions(uri: String, accountId: String? = nil) async -> PullReportDTO? {
+        guard requireCore() else { return nil }
+        do {
+            let satsAccountId = accountId ?? accounts.first(where: { $0.currency == "SATS" })?.id
+            let report = try await client.nwcSyncTransactions(uri: uri, accountId: satsAccountId)
+            if (report.merged ?? 0) > 0 {
+                await refreshAfterLedgerChange()
+                scheduleAutoFlush()
+            }
+            return report
         } catch {
             handle(error)
             return nil

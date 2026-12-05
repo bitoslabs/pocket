@@ -53,6 +53,18 @@ class SecretVault private constructor(
         prefs?.edit()?.remove(KEY_AI_SESSION)?.commit()
     }
 
+    fun saveNwcUri(uri: String) {
+        prefs?.edit()?.putString(KEY_NWC_URI, uri)?.apply()
+    }
+
+    fun readNwcUri(): String? = prefs?.getString(KEY_NWC_URI, null)
+
+    fun hasNwcUri(): Boolean = !readNwcUri().isNullOrBlank()
+
+    fun clearNwcUri() {
+        prefs?.edit()?.remove(KEY_NWC_URI)?.commit()
+    }
+
     fun clearNsec() {
         memorySecret = null
         prefs?.edit()?.remove(KEY_NSEC)?.commit()
@@ -61,7 +73,12 @@ class SecretVault private constructor(
     fun clear() {
         memorySecret = null
         // Logout must be durable: commit the removal instead of scheduling it.
-        prefs?.edit()?.remove(KEY_NSEC)?.remove(KEY_NIP46)?.remove(KEY_AI_SESSION)?.commit()
+        prefs?.edit()
+            ?.remove(KEY_NSEC)
+            ?.remove(KEY_NIP46)
+            ?.remove(KEY_AI_SESSION)
+            ?.remove(KEY_NWC_URI)
+            ?.commit()
     }
 
     companion object {
@@ -69,6 +86,7 @@ class SecretVault private constructor(
         private const val KEY_NSEC = "nostr_nsec"
         private const val KEY_NIP46 = "nip46_session"
         private const val KEY_AI_SESSION = "ai_session"
+        private const val KEY_NWC_URI = "nwc_uri"
 
         fun create(context: Context): SecretVault {
             val appContext = context.applicationContext

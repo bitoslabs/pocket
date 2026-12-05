@@ -9,9 +9,11 @@ import kotlinx.coroutines.launch
 import space.bitos.pocketzap.core.rustbridge.Budget
 import space.bitos.pocketzap.core.rustbridge.BudgetProgress
 import space.bitos.pocketzap.core.rustbridge.Category
+import space.bitos.pocketzap.core.rustbridge.GoalProgress
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.RecurringStats
+import space.bitos.pocketzap.core.rustbridge.SavingsGoal
 
 data class BudgetsUiState(
     val loading: Boolean = true,
@@ -25,6 +27,8 @@ data class BudgetsUiState(
     val upcoming: List<RecurringRule> = emptyList(),
     val recurringStats: RecurringStats = RecurringStats(),
     val categories: List<Category> = emptyList(),
+    val goals: List<SavingsGoal> = emptyList(),
+    val goalProgress: List<GoalProgress> = emptyList(),
 )
 
 class BudgetsViewModel : ViewModel() {
@@ -48,6 +52,8 @@ class BudgetsViewModel : ViewModel() {
                 val upcoming = repository.upcomingRecurring(30)
                 val stats = repository.recurringStats()
                 val categories = repository.categories()
+                val goals = repository.listGoals()
+                val goalProgress = repository.goalProgress()
                 state = state.copy(
                     loading = false,
                     error = null,
@@ -59,6 +65,8 @@ class BudgetsViewModel : ViewModel() {
                     upcoming = upcoming,
                     recurringStats = stats,
                     categories = categories,
+                    goals = goals,
+                    goalProgress = goalProgress,
                 )
             } catch (t: Throwable) {
                 state = state.copy(
@@ -104,6 +112,43 @@ class BudgetsViewModel : ViewModel() {
                 reloadBudgets("Budget deleted")
             } catch (t: Throwable) {
                 state = state.copy(error = t.message ?: "Could not delete budget")
+            }
+        }
+    }
+
+    fun goalProgressFor(goalId: String): GoalProgress? =
+        state.goalProgress.firstOrNull { it.goalId == goalId }
+
+    fun saveGoal(goal: SavingsGoal) {
+        if (goal.name.isBlank()) {
+            state = state.copy(error = "Goal name is required")
+            return
+        }
+        if (goal.targetAmount <= 0.0) {
+            state = state.copy(error = "Target amount must be greater than zero")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.upsertGoal(goal)
+                val goals = repository.listGoals()
+                val progress = repository.goalProgress()
+                state = state.copy(goals = goals, goalProgress = progress, message = "Goal saved")
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not save goal")
+            }
+        }
+    }
+
+    fun deleteGoal(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteGoal(id)
+                val goals = repository.listGoals()
+                val progress = repository.goalProgress()
+                state = state.copy(goals = goals, goalProgress = progress, message = "Goal deleted")
+            } catch (t: Throwable) {
+                state = state.copy(error = t.message ?: "Could not delete goal")
             }
         }
     }

@@ -26,6 +26,7 @@ public struct SettingsView: View {
     let onLoggedOut: () -> Void
 
     @AppStorage("pocketzap.requireUnlock") var requireUnlock = false
+    @AppStorage("pocketzap.autoLockSeconds") var autoLockSeconds = 0
     @AppStorage("pocketzap.priceCurrency") var priceCurrency = "USD"
     @AppStorage("pocketzap.showFiat") var showFiat = true
     @AppStorage("pocketzap.rateSource") var rateSource = "auto"
@@ -180,7 +181,12 @@ public struct SettingsView: View {
                             title: i18n.t("profile.sync"),
                             subtitle: model.syncStatus?.status?.capitalized ?? "Not synced"
                         ) {
-                            detail(i18n.t("profile.sync")) { syncCard }
+                            detail(i18n.t("profile.sync")) {
+                                VStack(spacing: PocketZapSpacing.lg) {
+                                    syncCard
+                                    SettingsNwcCard(model: model, vault: vault)
+                                }
+                            }
                         }
                     }
 
@@ -895,6 +901,12 @@ public struct SettingsView: View {
             }
 
             if requireUnlock {
+                Picker("Auto-lock timeout", selection: $autoLockSeconds) {
+                    Text("Immediately").tag(0)
+                    Text("1 minute").tag(60)
+                    Text("5 minutes").tag(300)
+                    Text("15 minutes").tag(900)
+                }
                 Button {
                     onLock()
                 } label: {

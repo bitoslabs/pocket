@@ -4,6 +4,7 @@
 
 pub mod crypto;
 pub mod nip46;
+pub mod nwc;
 pub mod price;
 pub mod relay;
 
@@ -11,6 +12,7 @@ pub use crypto::{
     now_ms, now_secs, AccountInfo, CryptoError, EncryptionScheme, EventSigner, NostrSigner,
 };
 pub use nip46::{NostrConnectPending, RemoteSigner, RemoteSignerSession};
+pub use nwc::{nwc_tx_to_transaction, NwcConnection, NwcError, NwcInfo, NwcTransaction};
 pub use price::{fetch_btc_rate, fetch_btc_usd, fetch_usd_fx, PriceError, PriceQuote};
 pub use relay::{RelayError, RelayPool, RelayPublishResult, RelayStatus};
 

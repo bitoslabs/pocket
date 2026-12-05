@@ -240,6 +240,7 @@ public struct TransactionDTO: Codable, Sendable, Identifiable, Hashable {
     public var accountId: String?
     public var fromAccountId: String?
     public var toAccountId: String?
+    public var targetAmount: Double?
     public var assetId: String?
     public var assetQuantity: Double?
     public var sender: String?
@@ -268,6 +269,7 @@ public struct TransactionDTO: Codable, Sendable, Identifiable, Hashable {
         accountId: String? = nil,
         fromAccountId: String? = nil,
         toAccountId: String? = nil,
+        targetAmount: Double? = nil,
         assetId: String? = nil,
         assetQuantity: Double? = nil,
         sender: String? = nil,
@@ -295,6 +297,7 @@ public struct TransactionDTO: Codable, Sendable, Identifiable, Hashable {
         self.accountId = accountId
         self.fromAccountId = fromAccountId
         self.toAccountId = toAccountId
+        self.targetAmount = targetAmount
         self.assetId = assetId
         self.assetQuantity = assetQuantity
         self.sender = sender
@@ -508,6 +511,7 @@ public struct BudgetDTO: Codable, Sendable, Identifiable, Hashable {
     public var name: String
     public var categoryId: String
     public var amount: Double
+    public var currency: String?
     public var period: String
     public var startDate: Int64
     public var endDate: Int64?
@@ -523,6 +527,7 @@ public struct BudgetDTO: Codable, Sendable, Identifiable, Hashable {
         name: String,
         categoryId: String,
         amount: Double,
+        currency: String? = nil,
         period: String = BudgetPeriod.monthly.rawValue,
         startDate: Int64 = 0,
         endDate: Int64? = nil,
@@ -537,6 +542,7 @@ public struct BudgetDTO: Codable, Sendable, Identifiable, Hashable {
         self.name = name
         self.categoryId = categoryId
         self.amount = amount
+        self.currency = currency
         self.period = period
         self.startDate = startDate
         self.endDate = endDate
@@ -566,6 +572,8 @@ public struct RecurringRuleDTO: Codable, Sendable, Identifiable, Hashable {
     public var name: String
     public var description: String
     public var amount: Double
+    public var unit: String
+    public var accountId: String?
     public var type: String
     public var categoryId: String?
     public var frequency: String
@@ -589,6 +597,8 @@ public struct RecurringRuleDTO: Codable, Sendable, Identifiable, Hashable {
         name: String,
         description: String = "",
         amount: Double,
+        unit: String = "SATS",
+        accountId: String? = nil,
         type: String = TxType.expense.rawValue,
         categoryId: String? = nil,
         frequency: String = RecurringFrequency.monthly.rawValue,
@@ -611,6 +621,8 @@ public struct RecurringRuleDTO: Codable, Sendable, Identifiable, Hashable {
         self.name = name
         self.description = description
         self.amount = amount
+        self.unit = unit
+        self.accountId = accountId
         self.type = type
         self.categoryId = categoryId
         self.frequency = frequency
@@ -700,6 +712,34 @@ public struct SavingsGoalDTO: Codable, Sendable, Identifiable, Hashable {
     public var isCompleted: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
+
+    public init(
+        id: String = PocketZapID.make("goal"),
+        owner: String = "guest",
+        name: String,
+        targetAmount: Double,
+        currentAmount: Double = 0,
+        currency: String = "SATS",
+        deadline: Int64? = nil,
+        icon: String = "🎯",
+        color: String = "#20C4D8",
+        isCompleted: Bool = false,
+        createdAt: Int64 = 0,
+        updatedAt: Int64 = 0
+    ) {
+        self.id = id
+        self.owner = owner
+        self.name = name
+        self.targetAmount = targetAmount
+        self.currentAmount = currentAmount
+        self.currency = currency
+        self.deadline = deadline
+        self.icon = icon
+        self.color = color
+        self.isCompleted = isCompleted
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
 }
 
 public struct GoalProgressDTO: Codable, Sendable, Identifiable, Hashable {
@@ -720,6 +760,16 @@ public struct NetWorthSnapshotDTO: Codable, Sendable, Hashable {
     public var totalNetWorth: Double
     public var cashByCurrency: [String: Double]
     public var assetPositions: [String: AssetPositionDTO]
+}
+
+public struct NwcInfoDTO: Codable, Sendable, Hashable {
+    public var walletPubkey: String
+    public var relays: [String]
+    public var lud16: String?
+}
+
+public struct NwcBalanceDTO: Codable, Sendable, Hashable {
+    public var balanceSats: Int64
 }
 
 public struct FlushReportDTO: Codable, Sendable, Hashable {

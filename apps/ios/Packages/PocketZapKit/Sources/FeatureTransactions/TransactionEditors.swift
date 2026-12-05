@@ -24,6 +24,7 @@ struct TransactionEditorView: View {
     @State private var accountId = ""
     @State private var fromAccountId = ""
     @State private var toAccountId = ""
+    @State private var targetAmountText = ""
     @State private var assetId = ""
     @State private var quantityText = ""
     @State private var direction: AdjustmentDirection = .in
@@ -54,6 +55,7 @@ struct TransactionEditorView: View {
             _accountId = State(initialValue: source.accountId ?? source.fromAccountId ?? source.toAccountId ?? "")
             _fromAccountId = State(initialValue: source.fromAccountId ?? "")
             _toAccountId = State(initialValue: source.toAccountId ?? "")
+            _targetAmountText = State(initialValue: source.targetAmount.map { String($0) } ?? "")
             _assetId = State(initialValue: source.assetId ?? "")
             _quantityText = State(initialValue: source.assetQuantity.map { String($0) } ?? "")
             _direction = State(initialValue: AdjustmentDirection(rawValue: source.direction ?? "") ?? .in)
@@ -159,6 +161,12 @@ struct TransactionEditorView: View {
                         ForEach(transferTargets) { account in
                             Text("\(account.name) · \(account.currency)").tag(account.id)
                         }
+                    }
+                    if let to = crossCurrencyTargetAccount {
+                        TextField("Amount received (\(to.currency))", text: $targetAmountText)
+                        #if os(iOS)
+                            .keyboardType(.decimalPad)
+                        #endif
                     }
                     if transferValidationMessage != nil {
                         Text(transferValidationMessage ?? "")
@@ -373,10 +381,19 @@ struct TransactionEditorView: View {
     }
 
     private var transferTargets: [LedgerAccountDTO] {
-        guard let from = model.accounts.first(where: { $0.id == fromAccountId }) else {
-            return model.accounts
-        }
-        return model.accounts.filter { $0.currency == from.currency }
+        model.accounts.filter { $0.id != fromAccountId }
+    }
+
+    private var crossCurrencyTargetAccount: LedgerAccountDTO? {
+        guard type == .transfer,
+              let from = model.accounts.first(where: { $0.id == fromAccountId }),
+              let to = model.accounts.first(where: { $0.id == toAccountId }),
+              from.currency != to.currency else { return nil }
+        return to
+    }
+
+    private var parsedTargetAmount: Double? {
+        Double(targetAmountText.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ""))
     }
 
     private var transferValidationMessage: String? {
@@ -384,7 +401,9 @@ struct TransactionEditorView: View {
         guard let from = model.accounts.first(where: { $0.id == fromAccountId }),
               let to = model.accounts.first(where: { $0.id == toAccountId }) else { return nil }
         if from.id == to.id { return "Source and destination must differ." }
-        if from.currency != to.currency { return "Cross-currency transfers are not supported." }
+        if from.currency != to.currency, (parsedTargetAmount ?? 0) <= 0 {
+            return "Enter the amount received in \(to.currency)."
+        }
         return nil
     }
 
@@ -567,6 +586,7 @@ struct TransactionEditorView: View {
         case .transfer:
             transaction.fromAccountId = fromAccountId
             transaction.toAccountId = toAccountId
+            transaction.targetAmount = crossCurrencyTargetAccount != nil ? parsedTargetAmount : nil
         case .investment:
             let resolvedAccountId = accountId.isEmpty ? model.accounts.first?.id : accountId
             transaction.fromAccountId = resolvedAccountId

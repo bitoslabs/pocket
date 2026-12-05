@@ -116,6 +116,9 @@ public struct DashboardView: View {
                     if !(model.dashboard?.assetPositions.isEmpty ?? true) {
                         assetPositionsCard
                     }
+                    if let nw = model.netWorth, nw.totalInvestments > 0 {
+                        netWorthCard(nw)
+                    }
                 }
             }
             .animation(.easeOut(duration: 0.25), value: model.hasLoadedDashboard)
@@ -144,8 +147,12 @@ public struct DashboardView: View {
         .task {
             await model.bootstrap()
             await model.refreshProfileCacheIfNeeded()
+            await model.refreshNetWorth()
         }
-        .refreshable { await model.refreshAll() }
+        .refreshable {
+            await model.refreshAll()
+            await model.refreshNetWorth()
+        }
         .sheet(isPresented: $showAlerts) {
             AlertsSheet(
                 model: model,
@@ -171,6 +178,43 @@ public struct DashboardView: View {
             }
         }
         #endif
+    }
+
+    private func netWorthCard(_ nw: NetWorthSnapshotDTO) -> some View {
+        PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+                Text("Net worth (\(nw.currency))")
+                    .font(.headline)
+                    .foregroundStyle(PocketZapColors.text)
+                HStack {
+                    Text("Total net worth")
+                        .font(.subheadline)
+                        .foregroundStyle(PocketZapColors.muted)
+                    Spacer()
+                    Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalNetWorth, currency: nw.currency))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.text)
+                }
+                HStack {
+                    Text("Cash")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                    Spacer()
+                    Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalCash, currency: nw.currency))
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.text2)
+                }
+                HStack {
+                    Text("Investments")
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.muted)
+                    Spacer()
+                    Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalInvestments, currency: nw.currency))
+                        .font(.caption)
+                        .foregroundStyle(PocketZapColors.income)
+                }
+            }
+        }
     }
 
     // MARK: - Header

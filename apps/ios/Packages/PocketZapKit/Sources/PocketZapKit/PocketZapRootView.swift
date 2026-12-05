@@ -32,6 +32,8 @@ public struct PocketZapRootView: View {
     @StateObject private var theme = PocketZapThemeStore()
     @StateObject private var i18n = PocketZapLocalizationStore()
     @AppStorage("pocketzap.requireUnlock") private var requireUnlock = false
+    @AppStorage("pocketzap.autoLockSeconds") private var autoLockSeconds = 0
+    @State private var backgroundedAt: Date?
     @AppStorage("pocketzap.hideBalances") private var hideBalances = false
     @AppStorage("pocketzap.profileName") private var profileName = ""
     @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
@@ -158,8 +160,28 @@ public struct PocketZapRootView: View {
         .environment(\.pocketZapCompact, theme.compact)
         .dynamicTypeSize(theme.textSize.dynamicTypeSize)
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active && !isLocked {
-                model.syncOnForegroundIfNeeded()
+            if newPhase == .background {
+                backgroundedAt = Date()
+            } else if newPhase == .active {
+                if requireUnlock && model.authenticated,
+                   let bg = backgroundedAt,
+                   Date().timeIntervalSince(bg) >= TimeInterval(autoLockSeconds) {
+                    lockApp()
+                }
+                backgroundedAt = nil
+                if !isLocked {
+                    model.syncOnForegroundIfNeeded()
+                }
+            }
+        }
+        .onChange(of: model.budgetAlerts) { _, _ in
+            Task {
+                await LocalNotificationScheduler.syncNotifications(
+                    budgets: model.budgets,
+                    alerts: model.budgetAlerts,
+                    upcomingRecurring: model.upcomingRecurring,
+                    hideBalances: hideBalances
+                )
             }
         }
         .task { await start() }

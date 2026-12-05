@@ -374,6 +374,25 @@ fun DashboardScreen(
                     },
                 )
             }
+            state.netWorth?.takeIf { it.totalInvestments > 0.0 }?.let { nw ->
+                item(key = "net_worth", contentType = "net_worth") {
+                    PzCard {
+                        PzSectionTitle("Net worth (${nw.currency})")
+                        PzKeyValueRow(
+                            "Total net worth",
+                            if (hideBalances) "••••" else formatAmount(nw.totalNetWorth),
+                        )
+                        PzKeyValueRow(
+                            "Cash",
+                            if (hideBalances) "••••" else formatAmount(nw.totalCash),
+                        )
+                        PzKeyValueRow(
+                            "Investments",
+                            if (hideBalances) "••••" else formatAmount(nw.totalInvestments),
+                        )
+                    }
+                }
+            }
 
             item(key = "quick_actions", contentType = "quick_actions") {
                 QuickActions(onNavigate, onNewTransaction)

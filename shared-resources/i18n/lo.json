@@ -99,7 +99,14 @@
     "viewAll": "ເບິ່ງທັງໝົດ",
     "todaysEntry": "ບັນທຶກຂອງມື້ນີ້",
     "private": "ສ່ວນຕົວ",
-    "readInJournal": "ອ່ານໃນວາລະສານ →"
+    "readInJournal": "ອ່ານໃນວາລະສານ →",
+    "scanBill": "ສະແກນບິນ",
+    "netWorth": "ມູນຄ່າສຸດທິ",
+    "cash": "ເງິນສົດ",
+    "investments": "ການລົງທຶນ",
+    "overviewTrend": "ແນວໂນ້ມ",
+    "overviewSummary": "ສະຫຼຸບ",
+    "loggedToday": "ບັນທຶກວາລະສານມື້ນີ້ແລ້ວ"
   },
   "journal": {
     "title": "ວາລະສານ",

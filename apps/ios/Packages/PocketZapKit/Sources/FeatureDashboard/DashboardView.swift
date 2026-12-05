@@ -13,6 +13,7 @@ public struct DashboardView: View {
     @AppStorage("pocketzap.profilePicture") private var profilePicture = ""
     @AppStorage("pocketzap.profileNip05") private var profileNip05 = ""
     @State private var showAlerts = false
+    @State private var overviewTab = 0
     private let model: AppModel
     private let onOpenLedger: () -> Void
     private let onOpenSettings: () -> Void
@@ -65,25 +66,20 @@ public struct DashboardView: View {
                             }
                             balanceHero
                             quickActions
+                            if !model.budgetAlerts.isEmpty {
+                                budgetAlertsCard
+                            }
                             journalCheckInCard
                         }
                         .frame(maxWidth: .infinity, alignment: .topLeading)
 
                         VStack(alignment: .leading, spacing: compact ? PocketZapSpacing.md : PocketZapSpacing.xl) {
-                            if model.isLoadingSecondary && model.spendingTrend == nil {
-                                DashboardAnalyticsSkeletonCard()
-                            } else {
-                                weeklySpendingCard
-                            }
+                            recentTransactionsCard
+                            spendingOverviewCard
                             budgetGoalCard
-                            totalsCard
-                            if !model.budgetAlerts.isEmpty {
-                                budgetAlertsCard
-                            }
                             if !model.spendingByCategory.isEmpty {
                                 spendingCard
                             }
-                            recentTransactionsCard
                             if !(model.dashboard?.assetPositions.isEmpty ?? true) {
                                 assetPositionsCard
                             }
@@ -97,27 +93,18 @@ public struct DashboardView: View {
 
                     balanceHero
                     quickActions
-                    journalCheckInCard
-                    if model.isLoadingSecondary && model.spendingTrend == nil {
-                        DashboardAnalyticsSkeletonCard()
-                    } else {
-                        weeklySpendingCard
-                    }
-                    budgetGoalCard
-                    totalsCard
-
                     if !model.budgetAlerts.isEmpty {
                         budgetAlertsCard
                     }
+                    recentTransactionsCard
+                    journalCheckInCard
+                    spendingOverviewCard
+                    budgetGoalCard
                     if !model.spendingByCategory.isEmpty {
                         spendingCard
                     }
-                    recentTransactionsCard
                     if !(model.dashboard?.assetPositions.isEmpty ?? true) {
                         assetPositionsCard
-                    }
-                    if let nw = model.netWorth, nw.totalInvestments > 0 {
-                        netWorthCard(nw)
                     }
                 }
             }
@@ -178,43 +165,6 @@ public struct DashboardView: View {
             }
         }
         #endif
-    }
-
-    private func netWorthCard(_ nw: NetWorthSnapshotDTO) -> some View {
-        PocketZapCard {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-                Text("Net worth (\(nw.currency))")
-                    .font(.headline)
-                    .foregroundStyle(PocketZapColors.text)
-                HStack {
-                    Text("Total net worth")
-                        .font(.subheadline)
-                        .foregroundStyle(PocketZapColors.muted)
-                    Spacer()
-                    Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalNetWorth, currency: nw.currency))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(PocketZapColors.text)
-                }
-                HStack {
-                    Text("Cash")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-                    Spacer()
-                    Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalCash, currency: nw.currency))
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.text2)
-                }
-                HStack {
-                    Text("Investments")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-                    Spacer()
-                    Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalInvestments, currency: nw.currency))
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.income)
-                }
-            }
-        }
     }
 
     // MARK: - Header
@@ -400,6 +350,36 @@ public struct DashboardView: View {
                         }
                     }
                 }
+
+                if let nw = model.netWorth, nw.totalInvestments > 0 {
+                    Divider().overlay(.white.opacity(0.18))
+                    HStack(spacing: PocketZapSpacing.sm) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(i18n.t("dashboard.netWorth"))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.72))
+                            Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalNetWorth, currency: nw.currency))
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                        Spacer(minLength: 4)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(i18n.t("dashboard.investments"))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.72))
+                            Text(hideBalances ? "••••" : PocketZapFormat.amount(nw.totalInvestments, currency: nw.currency))
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.92))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                        }
+                    }
+                    .padding(.horizontal, PocketZapSpacing.sm)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
             }
             .background(alignment: .trailing) {
                 Image(systemName: "banknote.fill")
@@ -427,7 +407,13 @@ public struct DashboardView: View {
                 action: onAddIncome
             )
             PocketZapQuickAction(
-                title: "Journal",
+                title: i18n.t("dashboard.scanBill"),
+                systemImage: "doc.text.viewfinder",
+                tint: PocketZapColors.accent,
+                action: onOpenAssistant
+            )
+            PocketZapQuickAction(
+                title: i18n.t("nav.journal"),
                 systemImage: "square.and.pencil",
                 tint: PocketZapColors.zap,
                 action: onWriteJournal
@@ -435,68 +421,159 @@ public struct DashboardView: View {
         }
     }
 
-    private var journalCheckInCard: some View {
-        let moods: [(emoji: String, label: String)] = [
-            ("😊", "Good"),
-            ("🙏", "Grateful"),
-            ("💡", "Focused"),
-            ("😌", "Calm"),
-            ("🔥", "Energized"),
-        ]
-        let latest = model.journal.first
-        return VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Daily check-in")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(PocketZapColors.text)
-                    Text(latest.map { !$0.title.isEmpty ? "Latest: \($0.title)" : "Capture a quick encrypted thought" } ?? "Capture a quick encrypted thought")
-                        .font(.caption2)
-                        .foregroundStyle(PocketZapColors.muted)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Button("Write") {
-                    onWriteJournal()
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(PocketZapColors.accent)
-                .buttonStyle(.plain)
-            }
+    private func isJournalEntryToday(_ entry: JournalEntryDTO) -> Bool {
+        let secs = entry.createdAt > 1_000_000_000_000
+            ? TimeInterval(entry.createdAt) / 1000
+            : TimeInterval(entry.createdAt)
+        return Calendar.current.isDateInToday(Date(timeIntervalSince1970: secs))
+    }
 
-            HStack(spacing: 6) {
-                ForEach(moods, id: \.label) { mood in
-                    Button {
-                        onWriteJournal()
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(mood.emoji)
-                                .font(.title3)
-                            Text(mood.label)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(PocketZapColors.text2)
+    @ViewBuilder
+    private var journalCheckInCard: some View {
+        let latest = model.journal.first
+        if let latest, isJournalEntryToday(latest) {
+            Button(action: onWriteJournal) {
+                HStack(spacing: PocketZapSpacing.sm) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(PocketZapColors.income)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(i18n.t("dashboard.loggedToday"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(PocketZapColors.text)
+                        if !latest.title.isEmpty {
+                            Text(latest.title)
+                                .font(.caption2)
+                                .foregroundStyle(PocketZapColors.muted)
                                 .lineLimit(1)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(PocketZapColors.surface2)
-                        )
                     }
+                    Spacer()
+                    Text(i18n.t("dashboard.readInJournal"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(PocketZapColors.accent)
+                }
+                .padding(.horizontal, PocketZapSpacing.md)
+                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(PocketZapColors.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+        } else {
+            let moods: [(emoji: String, label: String)] = [
+                ("😊", "Good"),
+                ("🙏", "Grateful"),
+                ("💡", "Focused"),
+                ("😌", "Calm"),
+                ("🔥", "Energized"),
+            ]
+            VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(i18n.t("dashboard.howWasToday"))
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(PocketZapColors.text)
+                        Text(latest.map { !$0.title.isEmpty ? "Latest: \($0.title)" : i18n.t("dashboard.journalWaiting") } ?? i18n.t("dashboard.journalWaiting"))
+                            .font(.caption2)
+                            .foregroundStyle(PocketZapColors.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button("Write") {
+                        onWriteJournal()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PocketZapColors.accent)
                     .buttonStyle(.plain)
+                }
+
+                HStack(spacing: 6) {
+                    ForEach(moods, id: \.label) { mood in
+                        Button {
+                            onWriteJournal()
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text(mood.emoji)
+                                    .font(.title3)
+                                Text(mood.label)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(PocketZapColors.text2)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(PocketZapColors.surface2)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(PocketZapSpacing.md)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(PocketZapColors.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
+            )
+        }
+    }
+
+    private var spendingOverviewCard: some View {
+        PocketZapCard {
+            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+                HStack(alignment: .center, spacing: PocketZapSpacing.sm) {
+                    Text(overviewTab == 0 ? "Spending this month" : i18n.t("dashboard.netCashFlow"))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(PocketZapColors.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 4) {
+                        overviewSegmentButton(title: i18n.t("dashboard.overviewTrend"), tag: 0)
+                        overviewSegmentButton(title: i18n.t("dashboard.overviewSummary"), tag: 1)
+                    }
+                    .padding(3)
+                    .background(PocketZapColors.surface2, in: Capsule())
+                }
+
+                if overviewTab == 0 {
+                    if model.isLoadingSecondary && model.spendingTrend == nil {
+                        DashboardAnalyticsSkeletonCard()
+                    } else {
+                        weeklySpendingContent
+                    }
+                } else {
+                    totalsContent
                 }
             }
         }
-        .padding(PocketZapSpacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(PocketZapColors.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
-        )
+    }
+
+    private func overviewSegmentButton(title: String, tag: Int) -> some View {
+        let selected = overviewTab == tag
+        return Button {
+            withAnimation(.easeOut(duration: 0.18)) {
+                overviewTab = tag
+            }
+        } label: {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(selected ? .white : PocketZapColors.text2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(selected ? PocketZapColors.accent : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Weekly analytics
@@ -533,60 +610,56 @@ public struct DashboardView: View {
         }
     }
 
-    private var weeklySpendingCard: some View {
+    private var weeklySpendingContent: some View {
         let bars = monthlyBars
         let maxValue = max(bars.map(\.value).max() ?? 0, 1)
         let total = bars.reduce(0) { $0 + $1.value }
         let trend = model.spendingTrend?.trend ?? "stable"
-        return PocketZapCard {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
-                HStack(alignment: .top) {
-                    PocketZapSectionHeader(
-                        "Spending this month",
-                        subtitle: "Last 4 weeks · \(PocketZapFormat.amount(total, currency: model.primaryCurrency))",
-                        eyebrow: "Analytics"
-                    )
-                    Spacer(minLength: PocketZapSpacing.sm)
-                    PocketZapBadge(trendTitle(trend), tint: trendColor(trend))
-                }
-
-                if total <= 0 {
-                    Text("No spending in the last 4 weeks.")
-                        .font(.caption)
-                        .foregroundStyle(PocketZapColors.muted)
-                } else {
-                    HStack(alignment: .bottom, spacing: PocketZapSpacing.sm) {
-                        ForEach(bars) { bar in
-                            VStack(spacing: 6) {
-                                Spacer(minLength: 0)
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: bar.value >= maxValue
-                                                ? [PocketZapColors.accent, PocketZapColors.accent.opacity(0.55)]
-                                                : [PocketZapColors.accent.opacity(0.55), PocketZapColors.accent.opacity(0.20)],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .frame(height: max(4, 84 * (bar.value / maxValue)))
-                                Text(bar.label)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(PocketZapColors.muted)
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .frame(height: 108, alignment: .bottom)
-
-                    HStack {
-                        Text("Daily avg \(PocketZapFormat.amount(model.spendingTrend?.dailyAverage ?? 0, currency: model.primaryCurrency))")
-                        Spacer()
-                        Text("\(model.spendingTrend?.transactionCount ?? 0) expenses")
-                    }
-                    .font(.caption2.monospacedDigit())
+        return VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
+            HStack(alignment: .center) {
+                Text("Last 4 weeks · \(hideBalances ? "••••" : PocketZapFormat.amount(total, currency: model.primaryCurrency))")
+                    .font(.caption)
                     .foregroundStyle(PocketZapColors.muted)
+                Spacer(minLength: PocketZapSpacing.sm)
+                PocketZapBadge(trendTitle(trend), tint: trendColor(trend))
+            }
+
+            if total <= 0 {
+                Text("No spending in the last 4 weeks.")
+                    .font(.caption)
+                    .foregroundStyle(PocketZapColors.muted)
+            } else {
+                HStack(alignment: .bottom, spacing: PocketZapSpacing.sm) {
+                    ForEach(bars) { bar in
+                        VStack(spacing: 6) {
+                            Spacer(minLength: 0)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: bar.value >= maxValue
+                                            ? [PocketZapColors.accent, PocketZapColors.accent.opacity(0.55)]
+                                            : [PocketZapColors.accent.opacity(0.55), PocketZapColors.accent.opacity(0.20)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                .frame(height: max(4, 84 * (bar.value / maxValue)))
+                            Text(bar.label)
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(PocketZapColors.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
                 }
+                .frame(height: 108, alignment: .bottom)
+
+                HStack {
+                    Text("Daily avg \(hideBalances ? "••••" : PocketZapFormat.amount(model.spendingTrend?.dailyAverage ?? 0, currency: model.primaryCurrency))")
+                    Spacer()
+                    Text("\(model.spendingTrend?.transactionCount ?? 0) expenses")
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(PocketZapColors.muted)
             }
         }
         .accessibilityElement(children: .contain)
@@ -664,43 +737,36 @@ public struct DashboardView: View {
 
     // MARK: - Period totals
 
-    private var totalsCard: some View {
+    private var totalsContent: some View {
         let totals = model.dashboard?.periodTotals
-        return PocketZapCard {
-            VStack(alignment: .leading, spacing: PocketZapSpacing.md) {
-                PocketZapSectionHeader(
-                    i18n.t("dashboard.netCashFlow"),
-                    subtitle: "Operating totals from the Rust ledger",
-                    eyebrow: i18n.t("periods.monthly")
+        return VStack(alignment: .leading, spacing: PocketZapSpacing.sm) {
+            HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
+                PocketZapStatTile(
+                    title: i18n.t("dashboard.incomeMonth"),
+                    value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.income ?? 0, currency: model.primaryCurrency),
+                    tint: PocketZapColors.income,
+                    systemImage: "arrow.down.left"
                 )
-                HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
-                    PocketZapStatTile(
-                        title: i18n.t("dashboard.incomeMonth"),
-                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.income ?? 0, currency: model.primaryCurrency),
-                        tint: PocketZapColors.income,
-                        systemImage: "arrow.down.left"
-                    )
-                    PocketZapStatTile(
-                        title: i18n.t("dashboard.expensesMonth"),
-                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.expenses ?? 0, currency: model.primaryCurrency),
-                        tint: PocketZapColors.expense,
-                        systemImage: "arrow.up.right"
-                    )
-                }
-                HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
-                    PocketZapStatTile(
-                        title: i18n.t("dashboard.invested"),
-                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.invested ?? 0, currency: model.primaryCurrency),
-                        tint: PocketZapColors.zap,
-                        systemImage: "chart.line.uptrend.xyaxis"
-                    )
-                    PocketZapStatTile(
-                        title: "Net flow",
-                        value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.netCashFlow ?? 0, currency: model.primaryCurrency),
-                        tint: (totals?.netCashFlow ?? 0) >= 0 ? PocketZapColors.income : PocketZapColors.expense,
-                        systemImage: "equal.circle"
-                    )
-                }
+                PocketZapStatTile(
+                    title: i18n.t("dashboard.expensesMonth"),
+                    value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.expenses ?? 0, currency: model.primaryCurrency),
+                    tint: PocketZapColors.expense,
+                    systemImage: "arrow.up.right"
+                )
+            }
+            HStack(alignment: .top, spacing: PocketZapSpacing.sm) {
+                PocketZapStatTile(
+                    title: i18n.t("dashboard.invested"),
+                    value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.invested ?? 0, currency: model.primaryCurrency),
+                    tint: PocketZapColors.zap,
+                    systemImage: "chart.line.uptrend.xyaxis"
+                )
+                PocketZapStatTile(
+                    title: "Net flow",
+                    value: hideBalances ? "••••" : PocketZapFormat.amount(totals?.netCashFlow ?? 0, currency: model.primaryCurrency),
+                    tint: (totals?.netCashFlow ?? 0) >= 0 ? PocketZapColors.income : PocketZapColors.expense,
+                    systemImage: "equal.circle"
+                )
             }
         }
     }

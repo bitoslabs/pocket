@@ -99,7 +99,14 @@
     "viewAll": "View all",
     "todaysEntry": "Today's entry",
     "private": "private",
-    "readInJournal": "Read in journal →"
+    "readInJournal": "Read in journal →",
+    "scanBill": "Scan bill",
+    "netWorth": "Net worth",
+    "cash": "Cash",
+    "investments": "Investments",
+    "overviewTrend": "Trend",
+    "overviewSummary": "Summary",
+    "loggedToday": "Today's journal logged"
   },
   "journal": {
     "title": "Journal",

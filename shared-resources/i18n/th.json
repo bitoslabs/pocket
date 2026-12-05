@@ -99,7 +99,14 @@
     "viewAll": "ดูทั้งหมด",
     "todaysEntry": "บันทึกของวันนี้",
     "private": "ส่วนตัว",
-    "readInJournal": "อ่านในไดอารี่ →"
+    "readInJournal": "อ่านในไดอารี่ →",
+    "scanBill": "สแกนบิล",
+    "netWorth": "มูลค่าสุทธิ",
+    "cash": "เงินสด",
+    "investments": "การลงทุน",
+    "overviewTrend": "แนวโน้ม",
+    "overviewSummary": "สรุป",
+    "loggedToday": "บันทึกไดอารี่วันนี้แล้ว"
   },
   "journal": {
     "title": "ไดอารี่",

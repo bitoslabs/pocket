@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.History
@@ -159,6 +161,7 @@ fun DashboardScreen(
         mutableStateOf(uiPrefs.getBoolean("hide_balances", false))
     }
     var showAlerts by remember { mutableStateOf(false) }
+    var overviewTab by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         viewModel.refreshIfStale()
         viewModel.refreshProfile()
@@ -234,6 +237,7 @@ fun DashboardScreen(
                             item(key = "balance_hero", contentType = "hero") {
                                 BalanceHero(
                                     snapshot = snapshot,
+                                    netWorth = state.netWorth,
                                     hideBalances = hideBalances,
                                     onToggleHideBalances = {
                                         hideBalances = !hideBalances
@@ -243,7 +247,16 @@ fun DashboardScreen(
                                 )
                             }
                             item(key = "quick_actions", contentType = "quick_actions") {
-                                QuickActions(onNavigate, onNewTransaction)
+                                QuickActions(
+                                    onNewTransaction = onNewTransaction,
+                                    onNewJournal = onNewJournal,
+                                    onOpenAssistant = onOpenAssistant,
+                                )
+                            }
+                            if (state.budgetAlerts.isNotEmpty()) {
+                                item(key = "budget_alerts", contentType = "alerts") {
+                                    BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName)
+                                }
                             }
                             item(key = "journal_checkin", contentType = "journal_checkin") {
                                 JournalCheckInCard(
@@ -262,12 +275,22 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
                     ) {
                         state.snapshot?.let { snapshot ->
-                            item(key = "weekly_spending", contentType = "analytics") {
-                                if (state.secondaryLoading && state.trend == null) {
-                                    DashboardAnalyticsSkeletonCard()
-                                } else {
-                                    WeeklySpendingCard(state.trend)
-                                }
+                            item(key = "recent_activity", contentType = "recent_activity") {
+                                RecentActivityCard(
+                                    transactions = state.recentTransactions,
+                                    hideBalances = hideBalances,
+                                    onNavigate = onNavigate,
+                                )
+                            }
+                            item(key = "spending_overview", contentType = "analytics") {
+                                SpendingOverviewCard(
+                                    selectedTab = overviewTab,
+                                    onSelectTab = { overviewTab = it },
+                                    trend = state.trend,
+                                    secondaryLoading = state.secondaryLoading,
+                                    totals = snapshot.periodTotals,
+                                    hideBalances = hideBalances,
+                                )
                             }
                             if (state.budgetProgress.isNotEmpty()) {
                                 item(key = "budget_goal", contentType = "budget_goal") {
@@ -279,25 +302,10 @@ fun DashboardScreen(
                                     )
                                 }
                             }
-                            item(key = "period_totals", contentType = "totals") {
-                                PeriodTotalsCard(snapshot.periodTotals, hideBalances = hideBalances)
-                            }
-                            if (state.budgetAlerts.isNotEmpty()) {
-                                item(key = "budget_alerts", contentType = "alerts") {
-                                    BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName)
-                                }
-                            }
                             if (state.spending.isNotEmpty()) {
                                 item(key = "spending_by_category", contentType = "spending") {
                                     SpendingCard(state.spending, hideBalances = hideBalances)
                                 }
-                            }
-                            item(key = "recent_activity", contentType = "recent_activity") {
-                                RecentActivityCard(
-                                    transactions = state.recentTransactions,
-                                    hideBalances = hideBalances,
-                                    onNavigate = onNavigate,
-                                )
                             }
                             item(key = "assets", contentType = "assets") {
                                 AssetsCard(snapshot, viewModel::assetName, hideBalances = hideBalances)
@@ -366,6 +374,7 @@ fun DashboardScreen(
             item(key = "balance_hero", contentType = "hero") {
                 BalanceHero(
                     snapshot = snapshot,
+                    netWorth = state.netWorth,
                     hideBalances = hideBalances,
                     onToggleHideBalances = {
                         hideBalances = !hideBalances
@@ -374,28 +383,27 @@ fun DashboardScreen(
                     },
                 )
             }
-            state.netWorth?.takeIf { it.totalInvestments > 0.0 }?.let { nw ->
-                item(key = "net_worth", contentType = "net_worth") {
-                    PzCard {
-                        PzSectionTitle("Net worth (${nw.currency})")
-                        PzKeyValueRow(
-                            "Total net worth",
-                            if (hideBalances) "••••" else formatAmount(nw.totalNetWorth),
-                        )
-                        PzKeyValueRow(
-                            "Cash",
-                            if (hideBalances) "••••" else formatAmount(nw.totalCash),
-                        )
-                        PzKeyValueRow(
-                            "Investments",
-                            if (hideBalances) "••••" else formatAmount(nw.totalInvestments),
-                        )
-                    }
+
+            item(key = "quick_actions", contentType = "quick_actions") {
+                QuickActions(
+                    onNewTransaction = onNewTransaction,
+                    onNewJournal = onNewJournal,
+                    onOpenAssistant = onOpenAssistant,
+                )
+            }
+
+            if (state.budgetAlerts.isNotEmpty()) {
+                item(key = "budget_alerts", contentType = "alerts") {
+                    BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName)
                 }
             }
 
-            item(key = "quick_actions", contentType = "quick_actions") {
-                QuickActions(onNavigate, onNewTransaction)
+            item(key = "recent_activity", contentType = "recent_activity") {
+                RecentActivityCard(
+                    transactions = state.recentTransactions,
+                    hideBalances = hideBalances,
+                    onNavigate = onNavigate,
+                )
             }
 
             item(key = "journal_checkin", contentType = "journal_checkin") {
@@ -406,12 +414,15 @@ fun DashboardScreen(
                 )
             }
 
-            item(key = "weekly_spending", contentType = "analytics") {
-                if (state.secondaryLoading && state.trend == null) {
-                    DashboardAnalyticsSkeletonCard()
-                } else {
-                    WeeklySpendingCard(state.trend)
-                }
+            item(key = "spending_overview", contentType = "analytics") {
+                SpendingOverviewCard(
+                    selectedTab = overviewTab,
+                    onSelectTab = { overviewTab = it },
+                    trend = state.trend,
+                    secondaryLoading = state.secondaryLoading,
+                    totals = snapshot.periodTotals,
+                    hideBalances = hideBalances,
+                )
             }
 
             if (state.budgetProgress.isNotEmpty()) {
@@ -425,33 +436,15 @@ fun DashboardScreen(
                 }
             }
 
-            item(key = "period_totals", contentType = "totals") {
-                PeriodTotalsCard(snapshot.periodTotals, hideBalances = hideBalances)
-            }
-
-            if (state.budgetAlerts.isNotEmpty()) {
-                item(key = "budget_alerts", contentType = "alerts") {
-                    BudgetAlertsCard(state.budgetAlerts, viewModel::budgetName)
-                }
-            }
-
             if (state.spending.isNotEmpty()) {
                 item(key = "spending_by_category", contentType = "spending") {
                     SpendingCard(state.spending, hideBalances = hideBalances)
                 }
             }
 
-            item(key = "recent_activity", contentType = "recent_activity") {
-                RecentActivityCard(
-                    transactions = state.recentTransactions,
-                    hideBalances = hideBalances,
-                    onNavigate = onNavigate,
-                )
+            item(key = "assets", contentType = "assets") {
+                AssetsCard(snapshot, viewModel::assetName, hideBalances = hideBalances)
             }
-
-                item(key = "assets", contentType = "assets") {
-                    AssetsCard(snapshot, viewModel::assetName, hideBalances = hideBalances)
-                }
             }
         }
         }
@@ -755,6 +748,7 @@ private fun AlertsSheet(
 @Composable
 private fun BalanceHero(
     snapshot: DashboardSnapshot,
+    netWorth: space.bitos.pocketzap.core.rustbridge.NetWorthSnapshot? = null,
     hideBalances: Boolean,
     onToggleHideBalances: () -> Unit,
 ) {
@@ -894,13 +888,66 @@ private fun BalanceHero(
                 }
             }
         }
+
+        if (netWorth != null && netWorth.totalInvestments > 0.0) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.18f)),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(horizontal = PocketZapSpacing.sm.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = pzString("dashboard.netWorth"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                    Text(
+                        text = if (hideBalances) "••••" else "${formatAmount(netWorth.totalNetWorth, netWorth.currency)} ${netWorth.currency}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = pzString("dashboard.investments"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                    Text(
+                        text = if (hideBalances) "••••" else "${formatAmount(netWorth.totalInvestments, netWorth.currency)} ${netWorth.currency}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun QuickActions(
-    onNavigate: (String) -> Unit,
     onNewTransaction: (String) -> Unit,
+    onNewJournal: (String) -> Unit,
+    onOpenAssistant: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -919,12 +966,26 @@ private fun QuickActions(
             modifier = Modifier.weight(1f),
         ) { onNewTransaction("income") }
         PzQuickAction(
-            title = "Journal",
+            title = pzString("dashboard.scanBill"),
+            icon = Icons.Filled.DocumentScanner,
+            tint = PzColors.accent,
+            modifier = Modifier.weight(1f),
+        ) { onOpenAssistant() }
+        PzQuickAction(
+            title = pzString("nav.journal"),
             icon = Icons.Filled.EditNote,
             tint = PzColors.zap,
             modifier = Modifier.weight(1f),
-        ) { onNavigate("journal") }
+        ) { onNewJournal("") }
     }
+}
+
+private fun isJournalEntryToday(entry: JournalEntry): Boolean {
+    val millis = if (entry.createdAt > 1_000_000_000_000L) entry.createdAt else entry.createdAt * 1000L
+    val entryCal = Calendar.getInstance().apply { timeInMillis = millis }
+    val nowCal = Calendar.getInstance()
+    return entryCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
+        entryCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -934,6 +995,49 @@ private fun JournalCheckInCard(
     onMood: (String) -> Unit,
     onOpenJournal: () -> Unit,
 ) {
+    if (recent != null && isJournalEntryToday(recent)) {
+        PzCard(modifier = Modifier.clickable(onClick = onOpenJournal)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = PzColors.income,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = pzString("dashboard.loggedToday"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (recent.title.isNotBlank()) {
+                        Text(
+                            text = recent.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PzColors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(
+                    text = pzString("dashboard.readInJournal"),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = PzColors.accent,
+                )
+            }
+        }
+        return
+    }
+
     PzCard {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1040,56 +1144,124 @@ private fun JournalCheckInCard(
 }
 
 @Composable
-private fun PeriodTotalsCard(totals: PeriodTotals, hideBalances: Boolean = false) {
+private fun SpendingOverviewCard(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    trend: CategoryTrend?,
+    secondaryLoading: Boolean,
+    totals: PeriodTotals,
+    hideBalances: Boolean = false,
+) {
     PzCard {
-        PzSectionTitle(
-            title = pzString("dashboard.netCashFlow"),
-            eyebrow = pzString("periods.monthly"),
-            subtitle = "Income, spending and investing at a glance",
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+        ) {
+            Text(
+                text = if (selectedTab == 0) "Spending this month" else pzString("dashboard.netCashFlow"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = PzColors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(PzColors.surface2)
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OverviewSegmentPill(
+                    label = pzString("dashboard.overviewTrend"),
+                    selected = selectedTab == 0,
+                    onClick = { onSelectTab(0) },
+                )
+                OverviewSegmentPill(
+                    label = pzString("dashboard.overviewSummary"),
+                    selected = selectedTab == 1,
+                    onClick = { onSelectTab(1) },
+                )
+            }
+        }
+
+        if (selectedTab == 0) {
+            if (secondaryLoading && trend == null) {
+                DashboardAnalyticsSkeletonCard()
+            } else {
+                WeeklySpendingContent(trend = trend, hideBalances = hideBalances)
+            }
+        } else {
+            PeriodTotalsContent(totals = totals, hideBalances = hideBalances)
+        }
+    }
+}
+
+@Composable
+private fun OverviewSegmentPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = if (selected) Color.White else PzColors.text2,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) PzColors.accent else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    )
+}
+
+@Composable
+private fun PeriodTotalsContent(totals: PeriodTotals, hideBalances: Boolean = false) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        PzStatTile(
+            title = pzString("dashboard.incomeMonth"),
+            value = if (hideBalances) "••••" else formatAmount(totals.income),
+            tint = PzColors.income,
+            icon = Icons.Filled.ArrowDownward,
+            modifier = Modifier.weight(1f),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-        ) {
-            PzStatTile(
-                title = pzString("dashboard.incomeMonth"),
-                value = if (hideBalances) "••••" else formatAmount(totals.income),
-                tint = PzColors.income,
-                icon = Icons.Filled.ArrowDownward,
-                modifier = Modifier.weight(1f),
-            )
-            PzStatTile(
-                title = pzString("dashboard.expensesMonth"),
-                value = if (hideBalances) "••••" else formatAmount(totals.expenses),
-                tint = PzColors.expense,
-                icon = Icons.Filled.ArrowUpward,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-        ) {
-            PzStatTile(
-                title = pzString("dashboard.invested"),
-                value = if (hideBalances) "••••" else formatAmount(totals.invested),
-                tint = PzColors.zap,
-                icon = Icons.AutoMirrored.Filled.ShowChart,
-                modifier = Modifier.weight(1f),
-            )
-            PzStatTile(
-                title = "Net flow",
-                value = if (hideBalances) "••••" else formatAmount(totals.netCashFlow),
-                tint = if (totals.netCashFlow >= 0) PzColors.income else PzColors.expense,
-                icon = Icons.Filled.AccountBalanceWallet,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        PzDivider()
-        PzKeyValueRow(label = "Returned", value = if (hideBalances) "••••" else formatAmount(totals.returned), valueColor = PzColors.income)
-        if (totals.adjustments != 0.0) {
-            PzKeyValueRow(label = "Adjustments", value = if (hideBalances) "••••" else formatAmount(totals.adjustments))
-        }
+        PzStatTile(
+            title = pzString("dashboard.expensesMonth"),
+            value = if (hideBalances) "••••" else formatAmount(totals.expenses),
+            tint = PzColors.expense,
+            icon = Icons.Filled.ArrowUpward,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        PzStatTile(
+            title = pzString("dashboard.invested"),
+            value = if (hideBalances) "••••" else formatAmount(totals.invested),
+            tint = PzColors.zap,
+            icon = Icons.AutoMirrored.Filled.ShowChart,
+            modifier = Modifier.weight(1f),
+        )
+        PzStatTile(
+            title = "Net flow",
+            value = if (hideBalances) "••••" else formatAmount(totals.netCashFlow),
+            tint = if (totals.netCashFlow >= 0) PzColors.income else PzColors.expense,
+            icon = Icons.Filled.AccountBalanceWallet,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    PzDivider()
+    PzKeyValueRow(label = "Returned", value = if (hideBalances) "••••" else formatAmount(totals.returned), valueColor = PzColors.income)
+    if (totals.adjustments != 0.0) {
+        PzKeyValueRow(label = "Adjustments", value = if (hideBalances) "••••" else formatAmount(totals.adjustments))
     }
 }
 
@@ -1149,7 +1321,7 @@ private fun BudgetAlertsCard(alerts: List<BudgetProgress>, nameFor: (String) -> 
 private data class WeeklyBar(val day: Long, val label: String, val value: Double)
 
 @Composable
-private fun WeeklySpendingCard(trend: CategoryTrend?) {
+private fun WeeklySpendingContent(trend: CategoryTrend?, hideBalances: Boolean = false) {
     val today = System.currentTimeMillis() / 86_400_000L
     val values = trend?.dailySpending ?: emptyMap()
     val bars = (0 until 4).map { week ->
@@ -1177,81 +1349,78 @@ private fun WeeklySpendingCard(trend: CategoryTrend?) {
         else -> "Stable"
     }
 
-    PzCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
-        ) {
-            PzSectionTitle(
-                title = "Spending this month",
-                eyebrow = "Analytics",
-                subtitle = "Last 4 weeks · ${formatAmount(total)}",
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                trendLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = trendTint,
-                modifier = Modifier
-                    .padding(top = PocketZapSpacing.lg.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(trendTint.copy(alpha = 0.14f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
-        }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.sm.dp),
+    ) {
+        Text(
+            text = "Last 4 weeks · ${if (hideBalances) "••••" else formatAmount(total)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = PzColors.muted,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            trendLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = trendTint,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(trendTint.copy(alpha = 0.14f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
 
-        if (total <= 0.0) {
-            Text(
-                "No spending in the last 4 weeks.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PzColors.muted,
-            )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                bars.forEach { bar ->
-                    val fraction = (bar.value / maxValue).toFloat()
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.66f)
-                                .height((84.0 * fraction).coerceAtLeast(6.0).dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(PzGradients.accent),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            bar.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = PzColors.muted,
-                        )
-                    }
+    if (total <= 0.0) {
+        Text(
+            "No spending in the last 4 weeks.",
+            style = MaterialTheme.typography.bodySmall,
+            color = PzColors.muted,
+        )
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(108.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            bars.forEach { bar ->
+                val fraction = (bar.value / maxValue).toFloat()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.66f)
+                            .height((84.0 * fraction).coerceAtLeast(6.0).dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(PzGradients.accent),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        bar.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PzColors.muted,
+                    )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val count = trend?.transactionCount ?: 0
-                Text(
-                    "Daily avg ${formatAmount(trend?.dailyAverage ?: 0.0)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
-                )
-                Text(
-                    "$count ${if (count == 1) "expense" else "expenses"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PzColors.muted,
-                )
-            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            val count = trend?.transactionCount ?: 0
+            Text(
+                "Daily avg ${if (hideBalances) "••••" else formatAmount(trend?.dailyAverage ?: 0.0)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
+            Text(
+                "$count ${if (count == 1) "expense" else "expenses"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = PzColors.muted,
+            )
         }
     }
 }

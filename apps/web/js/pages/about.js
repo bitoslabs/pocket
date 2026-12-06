@@ -251,6 +251,11 @@ export class AboutPage extends Component {
             { class: 'btn btn-outline', href: repository, target: '_blank', rel: 'noopener noreferrer' },
             this._icon('code'),
             t('about.source')
+          ),
+          a(
+            { class: 'btn btn-ghost btn-sm', href: 'privacy.html' },
+            this._icon('lock'),
+            t('about.privacyPolicy')
           )
         )
       ),

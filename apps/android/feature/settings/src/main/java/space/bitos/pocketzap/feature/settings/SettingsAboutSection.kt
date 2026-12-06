@@ -55,6 +55,8 @@ import space.bitos.pocketzap.core.ui.pzString
 internal object PocketZapAboutInfo {
     const val HOMEPAGE_URL = "https://bitos.space"
     const val REPOSITORY_URL = "https://github.com/bitoslabs/pocket"
+    const val PRIVACY_URL = "https://pocket.bitos.space/privacy.html"
+    const val DOWNLOADS_URL = "https://pocket.bitos.space/download.html"
     const val NJUMP_BASE = "https://njump.me/"
     const val OWNER_NPUB = "npub12l8q8wph9ygk0hv00pf8g558pvftr0hav2r8npfq66nm04sswnwsylp57e"
     const val CONTRIBUTOR_NPUB = "npub1ujh9lp7vw38yatm0vsxy7xuwxl3j98qvnyatyyg9xszufpyxn2fskqagph"
@@ -140,6 +142,25 @@ internal fun AboutSection(
                     text = "Source",
                     primary = false,
                     onClick = { openUrl(PocketZapAboutInfo.REPOSITORY_URL) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AboutActionButton(
+                    icon = Icons.Filled.Lock,
+                    text = "Privacy",
+                    primary = false,
+                    onClick = { openUrl(PocketZapAboutInfo.PRIVACY_URL) },
+                    modifier = Modifier.weight(1f),
+                )
+                AboutActionButton(
+                    icon = Icons.Filled.Language,
+                    text = "Downloads",
+                    primary = false,
+                    onClick = { openUrl(PocketZapAboutInfo.DOWNLOADS_URL) },
                     modifier = Modifier.weight(1f),
                 )
             }

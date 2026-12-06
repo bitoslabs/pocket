@@ -345,6 +345,7 @@ function render(root, release, os, state) {
         div(
           { class: 'lp-footer-links' },
           a({ href: './' }, t('downloads.openWebApp')),
+          a({ href: 'privacy.html' }, t('about.privacyPolicy')),
           a({ href: config.app.homepage, target: '_blank', rel: 'noopener noreferrer' }, 'bitos.space'),
           a({ href: config.app.repository, target: '_blank', rel: 'noopener noreferrer' }, 'GitHub')
         )

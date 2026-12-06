@@ -505,6 +505,27 @@ export default {
     downloadsSub: 'Native apps backed by the shared Rust core, synced via Nostr.',
     downloadPage: 'Download page',
     allReleases: 'All releases',
+    privacyPolicy: 'Privacy Policy',
+  },
+
+  privacy: {
+    pageTitle: 'Privacy Policy',
+    badge: 'Local-First · Zero Tracking',
+    title: 'PocketZap Privacy Policy',
+    updated: 'Last updated: December 6, 2026',
+    intro: 'PocketZap is a local-first personal finance ledger and private journal built by BitOS Labs. Your data belongs to you—we do not collect, sell, track, or store your personal information on our servers.',
+    s1Title: '1. Local-First Data Storage',
+    s1Body: 'All transactions, budgets, savings goals, categories, and journal entries are stored locally on your device (SQLite on Android, iOS, macOS, Windows, and Linux; IndexedDB/localStorage in the Web PWA). You can use PocketZap in Guest mode with zero account registration.',
+    s2Title: '2. Nostr Relays & End-to-End Encryption',
+    s2Body: 'If you sign in with a Nostr key (nsec or NIP-46 remote signer), your journal entries and sync records are encrypted on your device using NIP-44 / NIP-04 before being published to the Nostr relays you choose. Private keys are stored in your device Keychain / Android Keystore and never leave your device.',
+    s3Title: '3. Device Permissions (Camera, Microphone, Biometrics)',
+    s3Body: 'Camera access is used only when you scan QR codes or capture receipts. Microphone / speech recognition is used only when you trigger voice input. Biometrics / Face ID / PIN lock runs strictly on-device to protect local access.',
+    s4Title: '4. No Analytics, Ads, or Third-Party Trackers',
+    s4Body: 'PocketZap contains no advertising SDKs, behavioral analytics, or telemetry trackers. Optional BTC/fiat exchange rate lookups and AI assistant requests are initiated only when you use those features.',
+    s5Title: '5. Your Control: Export & Deletion',
+    s5Body: 'You can export your ledger to CSV/JSON or permanently erase all local app data at any time from Settings. Uninstalling the app removes all local storage.',
+    s6Title: '6. Contact & Open Source',
+    s6Body: 'PocketZap is open source at github.com/bitoslabs/pocket. For privacy questions, please open an issue on GitHub or contact BitOS Labs via bitos.space.',
   },
 
   downloads: {

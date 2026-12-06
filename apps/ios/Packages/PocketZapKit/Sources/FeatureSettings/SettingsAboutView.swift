@@ -11,6 +11,8 @@ import AppKit
 internal enum PocketZapAboutInfo {
     static let homepageURL = URL(string: "https://bitos.space")!
     static let repositoryURL = URL(string: "https://github.com/bitoslabs/pocket")!
+    static let privacyURL = URL(string: "https://pocket.bitos.space/privacy.html")!
+    static let downloadsURL = URL(string: "https://pocket.bitos.space/download.html")!
     static let njumpBase = "https://njump.me/"
     static let ownerNpub = "npub12l8q8wph9ygk0hv00pf8g558pvftr0hav2r8npfq66nm04sswnwsylp57e"
     static let contributorNpub = "npub1ujh9lp7vw38yatm0vsxy7xuwxl3j98qvnyatyyg9xszufpyxn2fskqagph"
@@ -114,6 +116,22 @@ internal struct SettingsAboutView: View {
                     primary: false
                 ) {
                     openURL(PocketZapAboutInfo.repositoryURL)
+                }
+            }
+            HStack(spacing: 8) {
+                actionButton(
+                    icon: "lock.shield",
+                    title: "Privacy",
+                    primary: false
+                ) {
+                    openURL(PocketZapAboutInfo.privacyURL)
+                }
+                actionButton(
+                    icon: "arrow.down.circle",
+                    title: "Downloads",
+                    primary: false
+                ) {
+                    openURL(PocketZapAboutInfo.downloadsURL)
                 }
             }
         }

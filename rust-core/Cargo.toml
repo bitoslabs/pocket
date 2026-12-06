@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pocketzap-domain",
+    "crates/pocketzap-storage",
+    "crates/pocketzap-nostr",
+    "crates/pocketzap-sync",
+    "crates/pocketzap-ffi",
+    "crates/pocketzap-cli",
+    "crates/xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+pocketzap-domain = { path = "crates/pocketzap-domain" }
+pocketzap-storage = { path = "crates/pocketzap-storage" }
+pocketzap-nostr = { path = "crates/pocketzap-nostr" }
+pocketzap-sync = { path = "crates/pocketzap-sync" }
+pocketzap-ffi = { path = "crates/pocketzap-ffi" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Real Nostr crypto (Schnorr signing, NIP-04 / NIP-44) shared by every native app.
+nostr = { version = "0.45", default-features = false, features = ["std", "os-rng", "nip04", "nip44"] }
+# Live WebSocket relay pool (blocking, pure-Rust TLS).
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "url", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12", "logging"] }
+# BTC ⇄ fiat price fetcher.
+ureq = { version = "2.12", features = ["json"] }
+url = "2"

@@ -1,0 +1,198 @@
+import Foundation
+
+public enum AIError: Error, LocalizedError, Sendable {
+    case http(status: Int, code: String, message: String)
+    case invalidResponse(String)
+    case signing(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .http(_, _, let message): return message
+        case .invalidResponse(let message): return message
+        case .signing(let message): return message
+        }
+    }
+
+    public var statusCode: Int? {
+        if case .http(let status, _, _) = self { return status }
+        return nil
+    }
+
+    public var isPaymentRequired: Bool {
+        if case .http(let status, let code, _) = self {
+            return status == 402 || code == "payment_required"
+        }
+        return false
+    }
+}
+
+public struct AIToolCall: Codable, Sendable, Hashable {
+    public var id: String
+    public var name: String
+    public var arguments: String
+}
+
+public struct AIChatImageURL: Codable, Sendable, Hashable {
+    public var url: String
+
+    public init(url: String) {
+        self.url = url
+    }
+}
+
+public struct AIChatContentPart: Codable, Sendable, Hashable {
+    public var type: String
+    public var text: String?
+    public var imageURL: AIChatImageURL?
+
+    enum CodingKeys: String, CodingKey {
+        case type, text
+        case imageURL = "image_url"
+    }
+
+    public init(type: String, text: String? = nil, imageURL: AIChatImageURL? = nil) {
+        self.type = type
+        self.text = text
+        self.imageURL = imageURL
+    }
+}
+
+public struct AIChatMessage: Codable, Sendable, Hashable {
+    public var role: String
+    public var content: String
+    public var toolCallId: String?
+    public var name: String?
+    public var toolCalls: [AIToolCall]?
+    public var imageDataURL: String?
+
+    enum CodingKeys: String, CodingKey {
+        case role, content, toolCallId, name, toolCalls
+    }
+
+    public init(
+        role: String,
+        content: String,
+        toolCallId: String? = nil,
+        name: String? = nil,
+        toolCalls: [AIToolCall]? = nil,
+        imageDataURL: String? = nil
+    ) {
+        self.role = role
+        self.content = content
+        self.toolCallId = toolCallId
+        self.name = name
+        self.toolCalls = toolCalls
+        self.imageDataURL = imageDataURL
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        role = try values.decode(String.self, forKey: .role)
+        toolCallId = try values.decodeIfPresent(String.self, forKey: .toolCallId)
+        name = try values.decodeIfPresent(String.self, forKey: .name)
+        toolCalls = try values.decodeIfPresent([AIToolCall].self, forKey: .toolCalls)
+        imageDataURL = nil
+
+        if let text = try? values.decode(String.self, forKey: .content) {
+            content = text
+        } else {
+            let parts = try values.decode([AIChatContentPart].self, forKey: .content)
+            content = parts.compactMap(\.text).joined()
+            imageDataURL = parts.first { $0.type == "image_url" }?.imageURL?.url
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(role, forKey: .role)
+        try values.encodeIfPresent(toolCallId, forKey: .toolCallId)
+        try values.encodeIfPresent(name, forKey: .name)
+        try values.encodeIfPresent(toolCalls, forKey: .toolCalls)
+
+        if let imageDataURL, !imageDataURL.isEmpty {
+            var parts: [AIChatContentPart] = []
+            if !content.isEmpty {
+                parts.append(AIChatContentPart(type: "text", text: content))
+            }
+            parts.append(
+                AIChatContentPart(type: "image_url", imageURL: AIChatImageURL(url: imageDataURL))
+            )
+            try values.encode(parts, forKey: .content)
+        } else {
+            try values.encode(content, forKey: .content)
+        }
+    }
+}
+
+public struct AIChatResult: Sendable {
+    public var text: String
+    public var toolCalls: [AIToolCall]
+    public var usage: [String: String]
+    public var sessionId: String?
+}
+
+public struct AITokens: Codable, Sendable {
+    public var accessToken: String
+    public var refreshToken: String
+    public var accessExpiresIn: Int
+    public var refreshExpiresIn: Int
+}
+
+public struct AIBalance: Codable, Sendable {
+    public var balanceUnits: String
+    public var accountId: String?
+    public var scope: String?
+}
+
+public struct AICreditPack: Codable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var label: String
+    public var credits: String
+    public var prices: [String: String]
+}
+
+public struct AIPacksResponse: Codable, Sendable {
+    public var packs: [AICreditPack]
+}
+
+public struct AIOrder: Codable, Sendable, Hashable {
+    public var id: String
+    public var rail: String
+    public var provider: String
+    public var currency: String
+    public var amountMinor: String
+    public var creditsToGrant: String
+    public var externalRef: String
+    public var qrOrInvoice: String?
+    public var status: String
+    public var paidAt: String?
+    public var expiresAt: String
+    public var createdAt: String
+}
+
+public struct AITopupResponse: Codable, Sendable {
+    public var order: AIOrder
+    public var invoice: String
+    public var provider: String
+}
+
+public struct AITransactionDraft: Sendable, Hashable, Identifiable {
+    public var id = UUID()
+    public var amount: String
+    public var currency: String
+    public var category: String?
+    public var note: String?
+    public var occurredAt: String?
+}
+
+public struct AIToolOutcome: Sendable {
+    public var content: String
+    public var proposal: AITransactionDraft?
+}
+
+public enum AIConfig {
+    public static let baseURL = URL(string: "https://ai.bitdigo.com")!
+    public static let appId = "pocketzap"
+    public static let requestTimeout: TimeInterval = 60
+    public static let refreshSkew: TimeInterval = 30
+}

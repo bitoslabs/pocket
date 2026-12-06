@@ -1,0 +1,11 @@
+[package]
+name = "pocketzap-linux"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+pocketzap-desktop-ui = { path = "../desktop-ui" }
+pocketzap-domain = { path = "../../rust-core/crates/pocketzap-domain" }
+pocketzap-ffi = { path = "../../rust-core/crates/pocketzap-ffi" }
+serde_json = "1"

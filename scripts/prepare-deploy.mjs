@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 
-const root = new URL('../', import.meta.url);
+const root = new URL('../apps/web/', import.meta.url);
 const destination = process.argv[2];
 if (!destination) throw new Error('Usage: node scripts/prepare-deploy.mjs OUTPUT_DIR');
 
-const paths = ['index.html', 'manifest.json', 'service-worker.js', 'assets', 'css', 'js'];
+const paths = ['index.html', 'download.html', 'privacy.html', 'manifest.json', 'service-worker.js', 'assets', 'css', 'js'];
 mkdirSync(destination, { recursive: true });
 for (const path of paths) {
   cpSync(new URL(path, root), join(destination, path), {

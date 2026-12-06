@@ -100,7 +100,7 @@ export function scanTree(root) {
 
 /** Production upload is the validated static site root. */
 export function uploadList(root) {
-  return existsSync(join(root, 'index.html')) ? ['index.html', 'manifest.json', 'service-worker.js', 'assets/', 'css/', 'js/'] : [];
+  return existsSync(join(root, 'index.html')) ? ['index.html', 'download.html', 'privacy.html', 'manifest.json', 'service-worker.js', 'assets/', 'css/', 'js/'] : [];
 }
 
 /** How many bytes those directories weigh, for the deploy notes. */

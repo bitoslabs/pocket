@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Verify (Web, Rust, Clippy, Layers, i18n)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core -> target
+
+      - name: Run full verification suite
+        run: make test-all
+
+  check-android:
+    name: Check Android (Kotlin / Compose)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile Android Kotlin
+        working-directory: apps/android
+        run: ./gradlew :app:compileDebugKotlin --no-daemon
+
+  check-macos:
+    name: Check macOS (SwiftUI)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build macOS SwiftPM package
+        run: make check-macos
+
+  check-linux:
+    name: Check Linux Desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config clang libclang-dev \
+            libasound2-dev libgtk-3-dev libxkbcommon-dev \
+            libwayland-dev libgl1-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/linux -> ../../.desktop-target
+
+      - name: Check Linux desktop crate
+        run: CARGO_TARGET_DIR="$PWD/.desktop-target" cargo check --manifest-path apps/linux/Cargo.toml
+
+  check-windows:
+    name: Check Windows Desktop
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/windows -> ../../.desktop-target
+
+      - name: Check Windows desktop crate
+        shell: pwsh
+        run: |
+          if (Test-Path "C:\Program Files\LLVM\bin") {
+            $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+          }
+          $env:CARGO_TARGET_DIR = "$PWD\.desktop-target"
+          cargo check --manifest-path apps/windows/Cargo.toml

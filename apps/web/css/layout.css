@@ -1,0 +1,906 @@
+/**
+ * Layout System - PocketZap
+ * App shell, sidebar, topbar, dock, rail + utility classes
+ */
+
+/* ==================== App Shell ==================== */
+
+.app {
+  position: relative;
+}
+
+/* Hand-off from the loading screen: rise the shell in once ready */
+body.app-ready .app {
+  animation: appReveal 460ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes appReveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.shell {
+  --shell-gutter: 16px;
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: 0 var(--shell-gutter) calc(var(--dock-h) + var(--safe-area-bottom));
+}
+
+.app-content {
+  display: block;
+  /* Page transition target (View Transitions API where supported) */
+  view-transition-name: app-content;
+}
+
+/* Fallback enter animation (no View Transitions support) */
+@keyframes routeEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.app-content.route-enter {
+  animation: routeEnter 300ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* View Transitions: animate only the content, keep the shell stable */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-old(app-content) {
+  animation: routeOut 180ms ease both;
+}
+
+::view-transition-new(app-content) {
+  animation: routeIn 320ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes routeOut {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes routeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-content.route-enter {
+    animation: none;
+  }
+  ::view-transition-old(app-content),
+  ::view-transition-new(app-content) {
+    animation: none;
+  }
+}
+
+/* ==================== Top Bar ==================== */
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 14px 0 10px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 1 auto;
+}
+
+/* Brand doubles as a link back to Home */
+a.brand,
+a.side-brand {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+a.brand:hover,
+a.side-brand:hover {
+  opacity: 0.88;
+}
+a.brand:active,
+a.side-brand:active {
+  transform: scale(0.98);
+}
+
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border-radius: 9px;
+  background: #fff;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* The sidebar shares the same light logo plate so the mark stays legible. */
+.side-brand .brand-mark {
+  background: #fff;
+  box-shadow: none;
+}
+
+.brand-name {
+  font-family: var(--disp);
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+
+.brand-name em {
+  font-style: normal;
+  color: var(--accent-2);
+}
+
+.top-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.sync-chip.ok {
+  color: var(--in);
+}
+.sync-chip.busy,
+.sync-chip.pending {
+  color: var(--accent-2);
+}
+.sync-chip.err {
+  color: var(--out);
+}
+.sync-chip.off {
+  color: var(--muted);
+}
+.sync-chip.retryable {
+  cursor: pointer;
+}
+
+@media (max-width: 560px) {
+  .sync-chip {
+    display: none;
+  }
+}
+
+.search-wrap {
+  display: none;
+  flex: 1 1 100%;
+  position: relative;
+  margin: 2px 0 0;
+}
+
+.search-wrap.open {
+  display: block;
+}
+
+.search-wrap > .ic {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.search-wrap input {
+  width: 100%;
+  padding: 11px 40px 11px 44px;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.search-wrap input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.search-wrap input::placeholder {
+  color: var(--muted);
+}
+
+.search-wrap input::-webkit-search-cancel-button,
+.search-wrap input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.search-clear:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.search-clear:active {
+  transform: translateY(-50%) scale(0.9);
+}
+
+.search-clear[hidden] {
+  display: none;
+}
+
+.search-clear .ic svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Expandable search (mobile/tablet): the button turns the header row into the
+   search field, so the logo and secondary actions step aside. */
+@media (max-width: 999px) {
+  .topbar.search-open .brand {
+    display: none;
+  }
+
+  .topbar.search-open .search-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-top: 0;
+  }
+
+  .topbar.search-open .search-wrap input {
+    padding-right: 14px;
+  }
+
+  .topbar.search-open .search-clear,
+  .topbar.search-open .top-actions .sync-chip,
+  .topbar.search-open .top-actions [data-action='lock'] {
+    display: none;
+  }
+}
+
+/* ==================== Sidebar (desktop) ==================== */
+
+.sidebar {
+  display: none;
+  flex-direction: column;
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px 22px;
+}
+
+.side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.side-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.side-link:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.side-link:active {
+  transform: scale(0.99);
+}
+
+.side-link .ic svg {
+  width: 20px;
+  height: 20px;
+}
+
+.side-link.on {
+  color: var(--accent-2);
+  background: var(--accent-soft);
+}
+
+.side-link.on:hover {
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+
+.side-compose {
+  margin: 16px 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: none;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14.5px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 18px var(--accent-soft);
+  transition: background var(--transition-fast), transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.side-compose:hover {
+  background: var(--accent-deep);
+  transform: translateY(-1px);
+}
+
+.side-compose:active {
+  transform: scale(0.98);
+}
+
+.side-compose .ic svg {
+  width: 17px;
+  height: 17px;
+}
+
+.side-balance {
+  margin: 18px 8px 0;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  padding: 12px 6px;
+  display: flex;
+}
+
+.sb-stat {
+  flex: 1;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  min-width: 0;
+}
+.sb-stat + .sb-stat {
+  border-left: 1px solid var(--border-soft);
+}
+.sb-stat b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.sb-stat b svg {
+  width: 12px;
+  height: 12px;
+}
+.sb-stat b.vin {
+  color: var(--in);
+}
+.sb-stat b.vout {
+  color: var(--out);
+}
+.sb-stat span {
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: 18px 14px 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 2.1;
+}
+
+.side-foot b {
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+/* ==================== Right Rail (wide desktop) ==================== */
+
+.rail {
+  display: none;
+}
+
+/* ==================== Dock (mobile / tablet) ==================== */
+
+.dock {
+  position: fixed;
+  bottom: calc(14px + var(--safe-area-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(600px, calc(100% - 28px));
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  background: var(--glass-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 8px 10px;
+  z-index: var(--z-overlay);
+  box-shadow: var(--dock-shadow);
+}
+
+.dock-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 0;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 14px;
+  transition: color var(--transition-fast), transform var(--transition-fast);
+}
+
+.dock-btn .ic svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dock-btn:hover {
+  color: var(--text);
+}
+
+.dock-btn.on {
+  color: var(--accent-2);
+}
+
+.dock-btn:active {
+  transform: scale(0.94);
+}
+
+.dock-compose {
+  color: var(--accent-2);
+}
+
+.dock-compose .ic {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+}
+
+.dock-compose .ic svg {
+  width: 20px;
+  height: 20px;
+}
+
+.dock-compose:hover {
+  color: var(--accent-deep);
+}
+
+/* ==================== Responsive ==================== */
+
+@media (max-width: 719px) {
+  #searchInput,
+  #composeText,
+  #tagInput,
+  #txAmt,
+  #txNote,
+  #peName,
+  #peBio,
+  #aiInput,
+  .amt-line input {
+    font-size: 16px;
+  }
+}
+
+/* Dedicated full-viewport chat shell on Assistant route (mobile/tablet):
+   hide the floating dock so it never overlaps the composer or fights the keyboard. */
+@media (max-width: 999px) {
+  body.route-assistant .dock {
+    display: none;
+  }
+
+  body.route-assistant .shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    padding-bottom: calc(12px + var(--safe-area-bottom));
+  }
+
+  body.route-assistant .app-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 374px) {
+  .shell {
+    --shell-gutter: 12px;
+  }
+  .brand-name {
+    font-size: 17px;
+  }
+}
+
+@media (min-width: 720px) {
+  .shell {
+    max-width: 680px;
+  }
+}
+
+@media (min-width: 1000px) {
+  .app {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 660px);
+    gap: 28px;
+    justify-content: center;
+    padding: 0 24px;
+  }
+
+  .sidebar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    height: 100dvh;
+    padding: 16px 6px 22px 0;
+    overflow-y: auto;
+  }
+
+  .dock {
+    display: none;
+  }
+
+  .shell {
+    max-width: none;
+    margin: 0;
+    padding: 0 0 72px;
+  }
+
+  /* The sidebar owns the brand on desktop; drop the duplicate in the topbar. */
+  .topbar .brand {
+    display: none;
+  }
+
+  .search-toggle {
+    display: none;
+  }
+
+  .search-wrap {
+    display: block;
+    flex: 1 1 auto;
+    max-width: 420px;
+    margin-left: 0;
+    margin-right: auto;
+  }
+
+  .topbar {
+    padding: 16px 0 12px;
+  }
+}
+
+@media (min-width: 1360px) {
+  .app {
+    grid-template-columns: var(--sidebar-width) minmax(0, 660px) var(--rail-width);
+  }
+
+  .rail {
+    display: block;
+    position: sticky;
+    top: 86px;
+    align-self: start;
+    max-height: calc(100vh - 110px);
+    max-height: calc(100dvh - 110px);
+    overflow-y: auto;
+    padding-bottom: 24px;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .shell {
+    padding-bottom: calc(96px + var(--safe-area-bottom));
+  }
+  .dock {
+    bottom: calc(8px + var(--safe-area-bottom));
+    padding: 5px 8px;
+    border-radius: 18px;
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .dock-btn {
+    padding: 5px 0;
+    font-size: 10.5px;
+  }
+  .dock-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+  .dock-compose .ic {
+    width: 26px;
+    height: 20px;
+  }
+  .dock-compose .ic svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ==========================================================================
+   Utility classes (kept for components that still use them)
+   ========================================================================== */
+
+.grid {
+  display: grid;
+  gap: var(--space-4);
+}
+.grid-cols-1 {
+  grid-template-columns: 1fr;
+}
+.grid-cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.grid-cols-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.grid-cols-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+.grid-auto-sm {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.grid-auto-md {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.grid-auto-lg {
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.gap-1 { gap: var(--space-1); }
+.gap-2 { gap: var(--space-2); }
+.gap-3 { gap: var(--space-3); }
+.gap-4 { gap: var(--space-4); }
+.gap-5 { gap: var(--space-5); }
+.gap-6 { gap: var(--space-6); }
+
+.flex { display: flex; }
+.flex-col { flex-direction: column; }
+.flex-wrap { flex-wrap: wrap; }
+.flex-1 { flex: 1; }
+.flex-shrink-0 { flex-shrink: 0; }
+
+.justify-start { justify-content: flex-start; }
+.justify-center { justify-content: center; }
+.justify-end { justify-content: flex-end; }
+.justify-between { justify-content: space-between; }
+
+.items-start { align-items: flex-start; }
+.items-center { align-items: center; }
+.items-end { align-items: flex-end; }
+
+.m-0 { margin: 0; }
+.mx-auto { margin-left: auto; margin-right: auto; }
+.ml-auto { margin-left: auto; }
+.mt-1 { margin-top: var(--space-1); }
+.mt-2 { margin-top: var(--space-2); }
+.mt-3 { margin-top: var(--space-3); }
+.mt-4 { margin-top: var(--space-4); }
+.mt-6 { margin-top: var(--space-6); }
+.mt-8 { margin-top: var(--space-8); }
+.mb-1 { margin-bottom: var(--space-1); }
+.mb-2 { margin-bottom: var(--space-2); }
+.mb-3 { margin-bottom: var(--space-3); }
+.mb-4 { margin-bottom: var(--space-4); }
+.mb-6 { margin-bottom: var(--space-6); }
+
+.p-0 { padding: 0; }
+.p-2 { padding: var(--space-2); }
+.p-3 { padding: var(--space-3); }
+.p-4 { padding: var(--space-4); }
+.p-5 { padding: var(--space-5); }
+.p-6 { padding: var(--space-6); }
+.px-4 { padding-left: var(--space-4); padding-right: var(--space-4); }
+.py-4 { padding-top: var(--space-4); padding-bottom: var(--space-4); }
+.py-8 { padding-top: var(--space-8); padding-bottom: var(--space-8); }
+.py-12 { padding-top: var(--space-12); padding-bottom: var(--space-12); }
+.py-16 { padding-top: var(--space-16); padding-bottom: var(--space-16); }
+
+.w-full { width: 100%; }
+.h-full { height: 100%; }
+.min-h-screen { min-height: 100vh; min-height: 100dvh; }
+.min-w-64 { min-width: 16rem; }
+.max-w-md { max-width: 28rem; }
+
+.hidden { display: none !important; }
+.block { display: block; }
+.relative { position: relative; }
+.absolute { position: absolute; }
+.sticky { position: sticky; }
+
+.text-left { text-align: left; }
+.text-center { text-align: center; }
+.text-right { text-align: right; }
+
+.text-xs { font-size: var(--font-size-xs); }
+.text-sm { font-size: var(--font-size-sm); }
+.text-base { font-size: var(--font-size-base); }
+.text-lg { font-size: var(--font-size-lg); }
+.text-xl { font-size: var(--font-size-xl); }
+.text-2xl { font-size: var(--font-size-2xl); }
+.text-3xl { font-size: var(--font-size-3xl); }
+.text-4xl { font-size: var(--font-size-4xl); }
+
+.font-normal { font-weight: var(--font-weight-regular); }
+.font-medium { font-weight: var(--font-weight-medium); }
+.font-semibold { font-weight: var(--font-weight-semibold); }
+.font-bold { font-weight: var(--font-weight-bold); }
+.font-mono { font-family: var(--mono); }
+
+.text-primary { color: var(--text); }
+.text-secondary { color: var(--text-2); }
+.text-tertiary { color: var(--muted); }
+.text-accent { color: var(--accent-2); }
+.text-success { color: var(--in); }
+.text-error { color: var(--out); }
+.text-warning { color: var(--zap); }
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overflow-hidden { overflow: hidden; }
+.overflow-auto { overflow: auto; }
+.overflow-x-auto { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+.border-t { border-top: 1px solid var(--border-soft); }
+.border-b { border-bottom: 1px solid var(--border-soft); }
+.border-color-border { border-color: var(--border-soft); }
+
+.col-span-full { grid-column: 1 / -1; }
+.rounded-xl { border-radius: var(--radius-xl); }
+.rounded-full { border-radius: var(--radius-full); }
+.bg-tertiary { background: var(--surface-2); }
+.bg-primary-alpha-20 { background: var(--color-primary-alpha-20); }
+.bg-success-alpha-20 { background: var(--in-soft); }
+
+.hide-mobile { display: none !important; }
+@media (min-width: 640px) {
+  .hide-mobile { display: initial !important; }
+}
+@media (min-width: 1000px) {
+  .hide-desktop { display: none !important; }
+}
+
+/* Legacy page header (mapped to new headings) */
+.page-header {
+  margin-bottom: var(--space-5);
+}
+.page-header h1 {
+  font-family: var(--disp);
+  font-size: var(--font-size-title1);
+  font-weight: 700;
+}
+
+/* Flip cover screen & ultra-compact narrow viewports */
+@media (max-width: 340px), (max-height: 420px) {
+  .shell {
+    --shell-gutter: 10px;
+    padding-bottom: calc(64px + var(--safe-area-bottom));
+  }
+
+  .dock-item span:not(.dock-ico) {
+    display: none;
+  }
+
+  .dock-item {
+    padding: 6px 8px;
+  }
+}
+
+/* Dual-screen / unfolded book foldables (CSS Viewport Segments Level 1) */
+@media (horizontal-viewport-segments: 2) {
+  .app {
+    display: grid;
+    grid-template-columns: env(viewport-segment-width 0 0) calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0)) env(viewport-segment-width 1 0);
+    gap: 0;
+    padding: 0;
+    max-width: none;
+  }
+
+  .sidebar {
+    grid-column: 1;
+    display: flex;
+    padding: 16px 12px;
+  }
+
+  .shell {
+    grid-column: 3;
+    max-width: none;
+    margin: 0;
+    padding: 0 20px 72px;
+  }
+
+  .dock {
+    display: none;
+  }
+}

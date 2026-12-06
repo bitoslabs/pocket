@@ -10,6 +10,7 @@ dist
 node_modules
 
 # Logs
+log/
 logs
 *.log
 
@@ -23,6 +24,8 @@ logs
 .env.*
 !.env.example
 
+.build/
+
 docs/source
 .kilo/
 deploy/*
@@ -31,3 +34,26 @@ deploy/*
 !deploy/graph.mjs
 !deploy/pocket.bitos.space.conf
 !deploy/site.md
+
+.vscode
+
+
+# Rust / Native builds
+**/target/
+.desktop-target/
+*.xcframework
+apps/ios/DerivedData/
+apps/ios/*.xcodeproj/
+apps/ios/Packages/PocketZapKit/.build/
+apps/macos/.build/
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/local.properties
+apps/android/**/build/
+
+# Cross-compiled Android Rust core (regenerate with `make build-android`)
+apps/android/core/rust-bridge/src/main/jniLibs/
+
+# XcodeGen-generated Info.plist (regenerate with `xcodegen generate`)
+apps/ios/PocketZapApp/Info.plist
+apps/ios/Artifacts/

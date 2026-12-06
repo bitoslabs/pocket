@@ -1,0 +1,4 @@
+module PocketZapCoreFFI {
+    header "pocketzap_ffi.h"
+    export *
+}

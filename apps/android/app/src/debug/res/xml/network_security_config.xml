@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug builds only: allow plain HTTP so the AI service can be reached
+         over a LAN address (docs/integrations/bdgo-ai-service.md). Release
+         builds keep the HTTPS-only config in src/main/res/xml. -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

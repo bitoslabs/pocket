@@ -1,0 +1,59 @@
+{
+  "brand": "PocketZap",
+  "colors": {
+    "bg": "#0b0912",
+    "surface": "#151020",
+    "surface2": "#1d1729",
+    "surface3": "#251f35",
+    "border": "#2a2340",
+    "borderSoft": "#221c33",
+    "text": "#efeaf7",
+    "text2": "#b9b0cc",
+    "muted": "#7d7396",
+    "accent": "#f7931a",
+    "zap": "#ffc24b",
+    "income": "#4ade80",
+    "expense": "#f87171"
+  },
+  "spacing": {
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "xxl": 32,
+    "xxxl": 40
+  },
+  "radius": {
+    "xs": 4,
+    "sm": 8,
+    "md": 10,
+    "button": 12,
+    "input": 12,
+    "xl": 14,
+    "card": 18,
+    "modal": 22
+  },
+  "typography": {
+    "display": "Space Grotesk",
+    "body": "Inter",
+    "mono": "JetBrains Mono",
+    "lao": "Chanthavong",
+    "pixel": "Rainy Hearts"
+  },
+  "colorsLight": {
+    "bg": "#F6F8F7",
+    "surface": "#FFFFFF",
+    "surface2": "#EEF3EF",
+    "surface3": "#E1EAE4",
+    "border": "#D7E2DA",
+    "borderSoft": "#E7EFE9",
+    "text": "#10231A",
+    "text2": "#3D5647",
+    "muted": "#6B7F72",
+    "accent": "#F7931A",
+    "zap": "#F59E0B",
+    "income": "#22C55E",
+    "expense": "#EF4444"
+  }
+}

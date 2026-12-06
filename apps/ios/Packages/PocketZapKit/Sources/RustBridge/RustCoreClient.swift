@@ -327,7 +327,7 @@ public actor UnavailableCoreClient: PocketZapCoreClient {
 
     public nonisolated var isAvailable: Bool { false }
 
-    public func invoke(method: String, params: sending [String: Any]) async throws -> sending Any {
+    public nonisolated func invoke(method: String, params: sending [String: Any]) async throws -> sending Any {
         throw PocketZapCoreError.unavailable(reason)
     }
 }

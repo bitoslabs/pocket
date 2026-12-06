@@ -28,9 +28,12 @@ const normalizeRelays = (relays) => {
     const out = [];
     for (const raw of relays || []) {
         try {
-            const url = new URL(String(raw));
+            const url = new URL(String(raw).trim());
             if (url.protocol !== 'wss:' && url.protocol !== 'ws:') continue;
-            const normalized = url.toString();
+            let normalized = url.toString();
+            if (url.pathname === '/' && !url.search && !url.hash) {
+                normalized = normalized.replace(/\/$/, '');
+            }
             if (!out.includes(normalized)) out.push(normalized);
         } catch {
             // Ignore malformed relay entries.
@@ -88,9 +91,16 @@ class Nip46Service {
         return tools.nip44.encrypt(this._conversationKey(signerPubkey), plaintext);
     }
 
-    _decrypt(signerPubkey, ciphertext) {
+    async _decrypt(signerPubkey, ciphertext) {
         const tools = this._tools();
-        return tools.nip44.decrypt(this._conversationKey(signerPubkey), ciphertext);
+        try {
+            return tools.nip44.decrypt(this._conversationKey(signerPubkey), ciphertext);
+        } catch (nip44Err) {
+            if (tools.nip04?.decrypt) {
+                return await tools.nip04.decrypt(this._clientSecret, signerPubkey, ciphertext);
+            }
+            throw nip44Err;
+        }
     }
 
     _metadata() {
@@ -175,11 +185,11 @@ class Nip46Service {
                 '#p': [this._clientPubkey],
                 limit: 0,
             },
-            (event) => {
+            async (event) => {
                 if (event.pubkey !== this._bunker?.pubkey) return;
                 let payload;
                 try {
-                    payload = JSON.parse(this._decrypt(event.pubkey, event.content));
+                    payload = JSON.parse(await this._decrypt(event.pubkey, event.content));
                 } catch {
                     return;
                 }
@@ -198,7 +208,7 @@ class Nip46Service {
                     return;
                 }
 
-                if (error !== undefined && error !== null) {
+                if (error !== undefined && error !== null && String(error).trim() !== '') {
                     this._settle(id, new Error(String(error)));
                 } else {
                     this._settle(id, null, result);
@@ -311,6 +321,11 @@ class Nip46Service {
     }
 
     async connectBunker(input, { onAuth, signal } = {}) {
+        if (/^nostrconnect:\/\//i.test(String(input || '').trim())) {
+            throw new Error(
+                'nostrconnect:// links are for your signer app to scan or open — paste a bunker:// URL here instead.'
+            );
+        }
         const bunker = await this._parseBunkerInput(input);
         if (!bunker) {
             throw new Error('Enter a valid bunker:// URL or NIP-05 address.');
@@ -346,7 +361,7 @@ class Nip46Service {
                 ),
                 aborted,
             ]);
-            if (result !== 'ack' && (!bunker.secret || result !== bunker.secret)) {
+            if (result !== 'ack' && result !== '' && (!bunker.secret || result !== bunker.secret)) {
                 throw new Error('The remote signer rejected the connection.');
             }
             return await Promise.race([this._finishConnection(), aborted]);
@@ -392,12 +407,62 @@ class Nip46Service {
             let sub = null;
             let timer = null;
 
+            const handleConnectEvent = async (event) => {
+                if (settled) return;
+                let payload;
+                try {
+                    payload = JSON.parse(await this._decrypt(event.pubkey, event.content));
+                } catch {
+                    return;
+                }
+                const hasError =
+                    typeof payload?.error === 'string' && payload.error.trim().length > 0;
+                const accepted =
+                    !hasError && (payload?.result === secret || payload?.result === 'ack');
+                if (!accepted) return;
+
+                settled = true;
+                cleanup();
+                this._bunker = {
+                    pubkey: event.pubkey.toLowerCase(),
+                    relays: urls,
+                    secret,
+                };
+                this._startSubscription(onAuth);
+                this._finishConnection().then(
+                    (connected) => resolve(connected),
+                    (error) => {
+                        this._reset();
+                        reject(error);
+                    }
+                );
+            };
+
+            const openSub = () => {
+                if (settled) return;
+                if (sub) sub.close();
+                sub = this._subscribe(
+                    urls,
+                    { kinds: [KIND], '#p': [this._clientPubkey], limit: 0 },
+                    handleConnectEvent
+                );
+            };
+
+            const onVisibility = () => {
+                if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+                    openSub();
+                }
+            };
+
             const cleanup = () => {
                 if (timer) clearTimeout(timer);
                 timer = null;
                 if (sub) sub.close();
                 sub = null;
                 signal?.removeEventListener('abort', onAbort);
+                if (typeof document !== 'undefined') {
+                    document.removeEventListener('visibilitychange', onVisibility);
+                }
             };
             const fail = (error) => {
                 if (settled) return;
@@ -413,41 +478,15 @@ class Nip46Service {
                 return;
             }
             signal?.addEventListener('abort', onAbort, { once: true });
+            if (typeof document !== 'undefined') {
+                document.addEventListener('visibilitychange', onVisibility);
+            }
 
             timer = setTimeout(() => {
                 fail(new Error('Timed out waiting for the signer app to scan the QR code.'));
             }, QR_TIMEOUT);
 
-            sub = this._subscribe(
-                urls,
-                { kinds: [KIND], '#p': [this._clientPubkey], limit: 0 },
-                (event) => {
-                    if (settled) return;
-                    let payload;
-                    try {
-                        payload = JSON.parse(this._decrypt(event.pubkey, event.content));
-                    } catch {
-                        return;
-                    }
-                    if (payload?.result !== secret) return;
-
-                    settled = true;
-                    cleanup();
-                    this._bunker = {
-                        pubkey: event.pubkey.toLowerCase(),
-                        relays: urls,
-                        secret,
-                    };
-                    this._startSubscription(onAuth);
-                    this._finishConnection().then(
-                        (connected) => resolve(connected),
-                        (error) => {
-                            this._reset();
-                            reject(error);
-                        }
-                    );
-                }
-            );
+            openSub();
         });
     }
 

@@ -173,7 +173,15 @@ export class LoginModal {
                               { class: 'text-xs text-warning login-uri' },
                               t('login.remoteApprovalNeeded'),
                               ' ',
-                              remoteAuthUrl.val
+                              a(
+                                  {
+                                      href: remoteAuthUrl.val,
+                                      target: '_blank',
+                                      rel: 'noopener noreferrer',
+                                      class: 'underline font-medium break-all',
+                                  },
+                                  remoteAuthUrl.val
+                              )
                           )
                         : null,
                 () => {

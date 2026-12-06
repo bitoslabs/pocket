@@ -277,7 +277,7 @@ pub struct PocketZapCore {
     owner: RwLock<OwnerScope>,
     relays: RwLock<Vec<String>>,
     signer: RwLock<Option<SignerBackend>>,
-    pending_nip46: RwLock<Option<(String, NostrConnectPending)>>,
+    pending_nip46: RwLock<Option<(String, Arc<NostrConnectPending>)>>,
     rates: RwLock<BTreeMap<String, PriceQuote>>,
     last_synced_at: RwLock<i64>,
     flush_lock: Mutex<()>,
@@ -587,36 +587,30 @@ impl PocketZapCore {
             .pending_nip46
             .write()
             .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
-        *guard = Some((id.clone(), pending));
+        if let Some((_, previous)) = guard.take() {
+            previous.cancel();
+        }
+        *guard = Some((id.clone(), Arc::new(pending)));
         Ok(json!({ "id": id, "uri": uri }))
     }
 
     pub fn poll_nostr_connect(&self, id: &str, at_ms: i64) -> Result<Value, ContractError> {
-        let (pending_id, pending) = {
-            let mut guard = self
+        let pending = {
+            let guard = self
                 .pending_nip46
-                .write()
-                .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
-            match guard.take() {
-                Some((stored_id, pending)) => (stored_id, pending),
-                None => {
-                    return Ok(json!({ "status": "missing" }));
-                }
+                .read()
+                .map_err(|_| ContractError::Internal("pending NIP-46 read lock".into()))?;
+            match guard.as_ref() {
+                Some((stored_id, pending)) if stored_id == id => pending.clone(),
+                _ => return Ok(json!({ "status": "missing" })),
             }
         };
-        if pending_id != id {
-            let mut guard = self
-                .pending_nip46
-                .write()
-                .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
-            *guard = Some((pending_id, pending));
-            return Ok(json!({ "status": "missing" }));
-        }
         if pending.is_expired() {
+            let _ = self.cancel_nostr_connect(id);
             return Ok(json!({ "status": "expired" }));
         }
-        match pending.poll_once()? {
-            Some(remote) => {
+        match pending.poll_once() {
+            Ok(Some(remote)) => {
                 let info = remote.account_info();
                 let session = remote.session_json()?;
                 let owner = info.pubkey.clone();
@@ -627,6 +621,7 @@ impl PocketZapCore {
                         .map_err(|_| ContractError::Internal("signer write lock".into()))?;
                     *guard = Some(SignerBackend::Remote(remote));
                 }
+                let _ = self.cancel_nostr_connect(id);
                 self.set_active_owner(&owner, true, at_ms)?;
                 Ok(json!({
                     "status": "connected",
@@ -635,13 +630,10 @@ impl PocketZapCore {
                     "session": session,
                 }))
             }
-            None => {
-                let mut guard = self
-                    .pending_nip46
-                    .write()
-                    .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
-                *guard = Some((pending_id, pending));
-                Ok(json!({ "status": "pending" }))
+            Ok(None) => Ok(json!({ "status": "pending" })),
+            Err(err) => {
+                let _ = self.cancel_nostr_connect(id);
+                Err(err.into())
             }
         }
     }
@@ -652,7 +644,9 @@ impl PocketZapCore {
             .write()
             .map_err(|_| ContractError::Internal("pending NIP-46 write lock".into()))?;
         if guard.as_ref().map(|(stored_id, _)| stored_id == id).unwrap_or(false) {
-            *guard = None;
+            if let Some((_, pending)) = guard.take() {
+                pending.cancel();
+            }
         }
         Ok(())
     }

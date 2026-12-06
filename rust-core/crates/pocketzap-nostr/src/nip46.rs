@@ -4,26 +4,42 @@
 //! NIP-44-encrypted JSON-RPC to the signer over kind `24133` events, and only
 //! the client key + signer metadata are persisted by the native secure vault.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use nostr::event::{Event, EventBuilder, FinalizeEvent, Kind, Tag};
-use nostr::key::{Keys, PublicKey};
+use nostr::key::{Keys, PublicKey, SecretKey};
+use nostr::nips::nip04;
 use nostr::nips::nip19::ToBech32;
 use nostr::nips::nip44::{self, Version};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
 
-use crate::crypto::{now_ms, now_secs, AccountInfo, CryptoError, EncryptionScheme, EventSigner};
+use crate::crypto::{now_ms, AccountInfo, CryptoError, EncryptionScheme, EventSigner};
 use crate::relay::RelayPool;
 
 const NIP46_KIND: u16 = 24133;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(120);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const POLL_WAIT_SLICE: Duration = Duration::from_millis(500);
+const APP_URL: &str = "https://pocketzap.bitos.space";
+const APP_IMAGE: &str = "https://pocketzap.bitos.space/assets/icons/icon-192.png";
 
 static REQUEST_SERIAL: AtomicU64 = AtomicU64::new(1);
+
+fn decrypt_nip46_payload(
+    secret_key: &SecretKey,
+    peer_pubkey: &PublicKey,
+    content: &str,
+) -> Result<String, CryptoError> {
+    if let Ok(plaintext) = nip44::decrypt(secret_key, peer_pubkey, content) {
+        return Ok(plaintext);
+    }
+    nip04::decrypt(secret_key, peer_pubkey, content)
+        .map_err(|e| CryptoError::Nostr(format!("failed to decrypt NIP-46 payload: {e}")))
+}
 
 /// Persisted NIP-46 connection state. This contains a disposable client secret,
 /// never the user's nsec. Native apps must store it in Keychain/Keystore.
@@ -104,50 +120,51 @@ impl Nip46Transport {
             "kinds": [NIP46_KIND],
             "authors": [self.remote_pubkey.to_hex()],
             "#p": [self.client_pubkey().to_hex()],
-            "since": now_secs().saturating_sub(60),
-            "limit": 50,
+            "limit": 0,
         });
-        // Subscribe before publishing so an ephemeral NIP-46 reply cannot be
-        // missed between the EVENT and the subscription.
-        for response in pool.publish_and_listen(&event_value, &filter, timeout) {
-            let Some(content) = response.get("content").and_then(Value::as_str) else {
-                continue;
-            };
-            let Ok(plaintext) = nip44::decrypt(
-                self.client_keys.secret_key(),
-                &self.remote_pubkey,
-                content,
-            ) else {
-                continue;
-            };
-            let Ok(payload) = serde_json::from_str::<Value>(&plaintext) else {
-                continue;
-            };
+        // Subscribe before publishing and match by exact JSON-RPC `id` so
+        // unrelated or stale events never terminate the listener early.
+        let secret_key = self.client_keys.secret_key();
+        let remote_pubkey = &self.remote_pubkey;
+        match pool.publish_and_listen_matching(&event_value, &filter, timeout, |response| {
+            let content = response.get("content").and_then(Value::as_str)?;
+            let plaintext = decrypt_nip46_payload(secret_key, remote_pubkey, content).ok()?;
+            let payload = serde_json::from_str::<Value>(&plaintext).ok()?;
             if payload.get("id").and_then(Value::as_str) != Some(id.as_str()) {
-                continue;
+                return None;
             }
-            if let Some(error) = payload.get("error").and_then(Value::as_str) {
-                if !error.trim().is_empty() {
-                    return Err(CryptoError::Nostr(format!(
-                        "remote signer error: {error}"
-                    )));
-                }
-            }
-            if payload.get("result").and_then(Value::as_str) == Some("auth_url") {
-                let url = payload
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                return Err(CryptoError::Nostr(format!(
-                    "approve this connection in your signer app: {url}"
-                )));
-            }
-            return Ok(payload.get("result").cloned().unwrap_or(Value::Null));
+            Some(parse_rpc_response(&payload))
+        }) {
+            Some(result) => result,
+            None => Err(CryptoError::Nostr(
+                "the remote signer did not respond in time".into(),
+            )),
         }
-        Err(CryptoError::Nostr(
-            "the remote signer did not respond in time".into(),
-        ))
     }
+}
+
+fn parse_rpc_response(payload: &Value) -> Result<Value, CryptoError> {
+    if payload.get("result").and_then(Value::as_str) == Some("auth_url") {
+        let url = payload
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        let msg = if url.is_empty() {
+            "approve this connection in your signer app".to_string()
+        } else {
+            format!("approve this connection in your signer app: {url}")
+        };
+        return Err(CryptoError::Nostr(msg));
+    }
+    if let Some(error) = payload.get("error").and_then(Value::as_str) {
+        if !error.trim().is_empty() {
+            return Err(CryptoError::Nostr(format!(
+                "remote signer error: {error}"
+            )));
+        }
+    }
+    Ok(payload.get("result").cloned().unwrap_or(Value::Null))
 }
 
 /// A connected NIP-46 signer. All signing and encryption is delegated.
@@ -166,8 +183,8 @@ impl RemoteSigner {
         let transport = Nip46Transport::new(client_keys, target.pubkey, target.relays);
         let metadata = json!({
             "name": "PocketZap",
-            "url": "",
-            "image": "",
+            "url": APP_URL,
+            "image": APP_IMAGE,
         })
         .to_string();
         let result = transport.request(
@@ -181,7 +198,7 @@ impl RemoteSigner {
             CONNECT_TIMEOUT,
         )?;
         let acknowledged = match result.as_str() {
-            Some("ack") => true,
+            Some("ack") | Some("") => true,
             Some(value) => target.secret.as_deref() == Some(value),
             None => false,
         };
@@ -246,13 +263,23 @@ impl RemoteSigner {
 }
 
 
-/// A pending `nostrconnect://` handshake. The QR carries the client pubkey and
-/// a one-time secret; the signer responds with that secret.
+/// A pending `nostrconnect://` handshake. The QR/URI carries the client pubkey
+/// and a one-time secret; background relay subscriptions stay open continuously
+/// from the moment [`Self::start`] is called so ephemeral kind `24133` replies
+/// are never dropped between UI polls or while switching apps.
 pub struct NostrConnectPending {
     client_keys: Arc<Keys>,
     relays: Vec<String>,
     secret: String,
     started: Instant,
+    stop: Arc<AtomicBool>,
+    matched: Arc<(Mutex<Option<PublicKey>>, Condvar)>,
+}
+
+impl Drop for NostrConnectPending {
+    fn drop(&mut self) {
+        self.cancel();
+    }
 }
 
 impl NostrConnectPending {
@@ -264,7 +291,8 @@ impl NostrConnectPending {
             ));
         }
         let client_keys = Arc::new(Keys::generate());
-        let secret = Keys::generate().secret_key().to_secret_hex();
+        let raw_secret = Keys::generate().secret_key().to_secret_hex();
+        let secret = raw_secret[..32.min(raw_secret.len())].to_string();
         let client_pubkey = client_keys.public_key().to_hex();
         let mut query = url::form_urlencoded::Serializer::new(String::new());
         for relay in &relays {
@@ -272,80 +300,135 @@ impl NostrConnectPending {
         }
         query.append_pair("secret", &secret);
         query.append_pair("name", "PocketZap");
+        query.append_pair("url", APP_URL);
+        query.append_pair("image", APP_IMAGE);
         query.append_pair(
             "perms",
             "get_public_key,sign_event,nip04_encrypt,nip04_decrypt,nip44_encrypt,nip44_decrypt",
         );
         let uri = format!("nostrconnect://{client_pubkey}?{}", query.finish());
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let matched: Arc<(Mutex<Option<PublicKey>>, Condvar)> =
+            Arc::new((Mutex::new(None), Condvar::new()));
+
+        let filter = json!({
+            "kinds": [NIP46_KIND],
+            "#p": [client_pubkey],
+            "limit": 0,
+        });
+        let listener_keys = client_keys.clone();
+        let listener_secret = secret.clone();
+        let listener_matched = matched.clone();
+        let on_event = Arc::new(move |event: Value| -> bool {
+            let Some(content) = event.get("content").and_then(Value::as_str) else {
+                return false;
+            };
+            let Some(signer_hex) = event.get("pubkey").and_then(Value::as_str) else {
+                return false;
+            };
+            let Ok(signer_pubkey) = parse_remote_pubkey(signer_hex) else {
+                return false;
+            };
+            let Ok(plaintext) =
+                decrypt_nip46_payload(listener_keys.secret_key(), &signer_pubkey, content)
+            else {
+                return false;
+            };
+            let Ok(payload) = serde_json::from_str::<Value>(&plaintext) else {
+                return false;
+            };
+            let result = payload.get("result").and_then(Value::as_str);
+            let has_error = payload
+                .get("error")
+                .and_then(Value::as_str)
+                .map(|e| !e.trim().is_empty())
+                .unwrap_or(false);
+            let accepted = !has_error
+                && (result == Some(listener_secret.as_str()) || result == Some("ack"));
+            if !accepted {
+                return false;
+            }
+            let (lock, cvar) = &*listener_matched;
+            if let Ok(mut guard) = lock.lock() {
+                if guard.is_none() {
+                    *guard = Some(signer_pubkey);
+                }
+            }
+            cvar.notify_all();
+            true
+        });
+
+        let pool = RelayPool::new(relays.clone());
+        pool.subscribe_background(filter, stop.clone(), on_event);
+
         Ok((
             Self {
                 client_keys,
                 relays,
                 secret,
                 started: Instant::now(),
+                stop,
+                matched,
             },
             uri,
         ))
+    }
+
+    pub fn cancel(&self) {
+        self.stop.store(true, Ordering::Release);
+        let (_, cvar) = &*self.matched;
+        cvar.notify_all();
     }
 
     pub fn is_expired(&self) -> bool {
         self.started.elapsed() > Duration::from_secs(180)
     }
 
-    /// Check once for the signer's response. Returns `None` while still waiting.
+    /// Check for the signer's response, waiting briefly for the persistent
+    /// background relay listeners to deliver a match. Returns `None` while
+    /// still waiting.
     pub fn poll_once(&self) -> Result<Option<RemoteSigner>, CryptoError> {
         if self.is_expired() {
+            self.cancel();
             return Err(CryptoError::Nostr(
-                "timed out waiting for the signer app to scan the QR code".into(),
+                "timed out waiting for the signer app to approve the connection".into(),
             ));
         }
-        let client_pubkey = self.client_keys.public_key();
-        let pool = RelayPool::new(self.relays.clone());
-        let filter = json!({
-            "kinds": [NIP46_KIND],
-            "#p": [client_pubkey.to_hex()],
-            "since": now_secs().saturating_sub(180),
-            "limit": 50,
-        });
-        for event in pool.listen_for_events(&filter, Duration::from_secs(8)) {
-            let Some(content) = event.get("content").and_then(Value::as_str) else {
-                continue;
-            };
-            let Some(signer_hex) = event.get("pubkey").and_then(Value::as_str) else {
-                continue;
-            };
-            let Ok(signer_pubkey) = parse_remote_pubkey(signer_hex) else {
-                continue;
-            };
-            let Ok(plaintext) =
-                nip44::decrypt(self.client_keys.secret_key(), &signer_pubkey, content)
-            else {
-                continue;
-            };
-            let Ok(payload) = serde_json::from_str::<Value>(&plaintext) else {
-                continue;
-            };
-            if payload.get("result").and_then(Value::as_str) != Some(self.secret.as_str()) {
-                continue;
+        let signer_pubkey = {
+            let (lock, cvar) = &*self.matched;
+            let guard = lock
+                .lock()
+                .map_err(|_| CryptoError::Nostr("pending handshake lock poisoned".into()))?;
+            if let Some(pk) = *guard {
+                Some(pk)
+            } else {
+                let (guard, _) = cvar
+                    .wait_timeout(guard, POLL_WAIT_SLICE)
+                    .map_err(|_| CryptoError::Nostr("pending handshake wait failed".into()))?;
+                *guard
             }
-            let transport = Nip46Transport::new_shared(
-                self.client_keys.clone(),
-                signer_pubkey,
-                self.relays.clone(),
-            );
-            let user_pubkey = parse_remote_pubkey(
-                transport
-                    .request("get_public_key", json!([]), REQUEST_TIMEOUT)?
-                    .as_str()
-                    .unwrap_or_default(),
-            )?;
-            return Ok(Some(RemoteSigner {
-                transport,
-                user_pubkey,
-                secret: Some(self.secret.clone()),
-            }));
-        }
-        Ok(None)
+        };
+        let Some(signer_pubkey) = signer_pubkey else {
+            return Ok(None);
+        };
+        self.cancel();
+        let transport = Nip46Transport::new_shared(
+            self.client_keys.clone(),
+            signer_pubkey,
+            self.relays.clone(),
+        );
+        let user_pubkey = parse_remote_pubkey(
+            transport
+                .request("get_public_key", json!([]), REQUEST_TIMEOUT)?
+                .as_str()
+                .unwrap_or_default(),
+        )?;
+        Ok(Some(RemoteSigner {
+            transport,
+            user_pubkey,
+            secret: Some(self.secret.clone()),
+        }))
     }
 }
 
@@ -444,7 +527,10 @@ fn normalize_relays(relays: &[String]) -> Vec<String> {
         if url.scheme() != "wss" && url.scheme() != "ws" {
             continue;
         }
-        let normalized = url.to_string();
+        let mut normalized = url.to_string();
+        if url.path() == "/" && url.query().is_none() && url.fragment().is_none() {
+            normalized = normalized.trim_end_matches('/').to_string();
+        }
         if !out.contains(&normalized) {
             out.push(normalized);
         }
@@ -456,6 +542,11 @@ fn parse_bunker_input(input: &str) -> Result<BunkerInput, CryptoError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err(CryptoError::Nostr("enter a bunker URL or NIP-05 address".into()));
+    }
+    if trimmed.to_ascii_lowercase().starts_with("nostrconnect://") {
+        return Err(CryptoError::Nostr(
+            "nostrconnect:// links are for your signer app to scan or open — paste a bunker:// URL here instead".into(),
+        ));
     }
     if trimmed.to_ascii_lowercase().starts_with("bunker://") {
         let url = Url::parse(trimmed)
@@ -557,8 +648,52 @@ mod tests {
         );
         let parsed = parse_bunker_input(&input).unwrap();
         assert_eq!(parsed.pubkey, remote);
-        assert_eq!(parsed.relays, vec!["wss://relay.example.com/"]);
+        assert_eq!(parsed.relays, vec!["wss://relay.example.com"]);
         assert_eq!(parsed.secret.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn rejects_nostrconnect_uri_in_bunker_field_with_clear_message() {
+        let err = parse_bunker_input("nostrconnect://abcdef?relay=wss://relay.example.com")
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("bunker://"));
+    }
+
+    #[test]
+    fn parse_rpc_response_checks_auth_url_before_error() {
+        let payload = json!({
+            "id": "pz-1",
+            "result": "auth_url",
+            "error": "https://signer.example/approve"
+        });
+        let err = parse_rpc_response(&payload).unwrap_err().to_string();
+        assert!(err.contains("approve this connection in your signer app"));
+        assert!(err.contains("https://signer.example/approve"));
+    }
+
+    #[test]
+    fn decrypt_nip46_payload_supports_nip44_and_nip04() {
+        let client = Keys::generate();
+        let signer = Keys::generate();
+        let body = r#"{"id":"1","result":"ack"}"#;
+        let enc44 = nip44::encrypt(
+            signer.secret_key(),
+            &client.public_key(),
+            body,
+            Version::V2,
+        )
+        .unwrap();
+        assert_eq!(
+            decrypt_nip46_payload(client.secret_key(), &signer.public_key(), &enc44).unwrap(),
+            body
+        );
+        let enc04 = nip04::encrypt(signer.secret_key(), &client.public_key(), body).unwrap();
+        assert_eq!(
+            decrypt_nip46_payload(client.secret_key(), &signer.public_key(), &enc04).unwrap(),
+            body
+        );
     }
 
     #[test]
@@ -570,7 +705,7 @@ mod tests {
             client_secret: client.secret_key().to_secret_hex(),
             remote_pubkey: remote.to_hex(),
             user_pubkey: user.to_hex(),
-            relays: vec!["wss://relay.example.com/".into()],
+            relays: vec!["wss://relay.example.com".into()],
             secret: Some("abc".into()),
         };
         let signer = RemoteSigner::from_session(&session).unwrap();

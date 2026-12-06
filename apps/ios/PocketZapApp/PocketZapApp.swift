@@ -14,6 +14,12 @@ struct PocketZapApp: App {
                 vault: session.vault,
                 biometricGate: session.biometricGate
             )
+            .onOpenURL { url in
+                NotificationCenter.default.post(
+                    name: .pocketZapExternalCallback,
+                    object: url
+                )
+            }
         }
     }
 }

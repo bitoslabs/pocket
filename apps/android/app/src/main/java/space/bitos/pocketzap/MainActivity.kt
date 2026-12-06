@@ -1,5 +1,6 @@
 package space.bitos.pocketzap
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -33,6 +34,11 @@ import space.bitos.pocketzap.core.ui.rememberPocketZapThemeController
 import space.bitos.pocketzap.feature.auth.AuthScreen
 
 class MainActivity : FragmentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         AutoSyncCoordinator.triggerForegroundSyncIfDue()

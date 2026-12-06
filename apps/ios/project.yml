@@ -46,6 +46,13 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: space.bitos.pocketzap
+            CFBundleURLSchemes:
+              - pocketzap
+        LSApplicationQueriesSchemes:
+          - nostrconnect
+          - nostrsigner
     dependencies:
       - package: PocketZapKit
         product: PocketZapKit

@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "space.bitos.pocketzap.core.rustbridge"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

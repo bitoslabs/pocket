@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "space.bitos.pocketzap"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "space.bitos.pocketzap"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
     }
@@ -33,6 +33,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

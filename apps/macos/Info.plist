@@ -28,5 +28,16 @@
 	<string>PocketZap uses the microphone for voice input in the assistant.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>PocketZap transcribes your voice into the assistant message field.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>space.bitos.pocketzap.macos</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>pocketzap</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

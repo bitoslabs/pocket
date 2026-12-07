@@ -106,6 +106,12 @@ struct PocketZapMacOSApp: App {
             }
             .onPreferenceChange(DetailTopInsetKey.self) { detailTopInset = $0 }
             .onPreferenceChange(SidebarBoundaryKey.self) { sidebarBoundary = $0 }
+            .onOpenURL { url in
+                NotificationCenter.default.post(
+                    name: .pocketZapExternalCallback,
+                    object: url
+                )
+            }
         }
         .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentMinSize)

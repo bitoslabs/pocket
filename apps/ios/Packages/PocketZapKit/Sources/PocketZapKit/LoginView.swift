@@ -12,6 +12,10 @@ import UIKit
 import AppKit
 #endif
 
+public extension Notification.Name {
+    static let pocketZapExternalCallback = Notification.Name("space.bitos.pocketzap.externalCallback")
+}
+
 public struct LoginView: View {
     private let model: AppModel
     private let vault: any SecretKeyVault
@@ -19,6 +23,8 @@ public struct LoginView: View {
     private let onComplete: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
     @State private var secret = ""
@@ -197,6 +203,15 @@ public struct LoginView: View {
                                 .font(.caption2)
                                 .foregroundStyle(PocketZapColors.muted)
                                 .frame(maxWidth: .infinity, alignment: .center)
+                            if let uri = qrStart?.uri {
+                                Button {
+                                    openSignerApp(uri)
+                                } label: {
+                                    Label(i18n.t("login.openWithApp"), systemImage: "arrow.up.right.square")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                             HStack {
                                 Button("Copy connection URI") {
                                     if let uri = qrStart?.uri { copyToClipboard(uri) }
@@ -227,6 +242,16 @@ public struct LoginView: View {
                 }
                 .onDisappear {
                     cancelQr()
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active, let id = qrStart?.id, qrTask == nil {
+                        pollQr(id: id)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .pocketZapExternalCallback)) { _ in
+                    if let id = qrStart?.id, qrTask == nil {
+                        pollQr(id: id)
+                    }
                 }
 
                 Button {
@@ -474,6 +499,25 @@ public struct LoginView: View {
         return Image(uiImage: UIImage(cgImage: cgImage))
         #elseif os(macOS)
         return Image(nsImage: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+        #endif
+    }
+
+    private func openSignerApp(_ uri: String) {
+        remoteError = nil
+        guard let url = URL(string: uri) else {
+            remoteError = "Invalid signer connection URI."
+            return
+        }
+        #if os(iOS)
+        openURL(url) { accepted in
+            if !accepted {
+                remoteError = "No Nostr signer app found on this device. Scan the QR code or copy the URI instead."
+            }
+        }
+        #elseif os(macOS)
+        if !NSWorkspace.shared.open(url) {
+            remoteError = "No Nostr signer app found on this Mac. Scan the QR code or copy the URI instead."
+        }
         #endif
     }
 

@@ -6,9 +6,10 @@
 //! works identically on iOS, macOS, Android, Windows, and Linux without an
 //! OpenSSL dependency.
 
+use std::io::ErrorKind;
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -213,6 +214,84 @@ impl RelayPool {
 
 
     /// Open a live subscription on every relay, publish `event` after the
+    /// subscription is active, and return the first matched value produced by
+    /// `matcher` within `timeout`. Unrelated or stale events are skipped so
+    /// the subscription stays open until the exact matching reply arrives.
+    pub fn publish_and_listen_matching<F, T>(
+        &self,
+        event: &Value,
+        filter: &Value,
+        timeout: Duration,
+        matcher: F,
+    ) -> Option<T>
+    where
+        F: Fn(&Value) -> Option<T> + Sync,
+        T: Send,
+    {
+        if self.relays.is_empty() {
+            return None;
+        }
+        let payload = json!(["EVENT", event]).to_string();
+        let filter = filter.clone();
+        let found = Arc::new(AtomicBool::new(false));
+        let matched: Arc<Mutex<Option<T>>> = Arc::new(Mutex::new(None));
+        let matcher_ref = &matcher;
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = self
+                .relays
+                .iter()
+                .enumerate()
+                .map(|(index, url)| {
+                    let payload = payload.clone();
+                    let filter = filter.clone();
+                    let sub_id = format!("pz46_{}_{}", now_ms(), index);
+                    let found = found.clone();
+                    let matched = matched.clone();
+                    scope.spawn(move || {
+                        publish_and_listen_matching_on_relay(
+                            url,
+                            &payload,
+                            &filter,
+                            &sub_id,
+                            timeout,
+                            &found,
+                            &matched,
+                            matcher_ref,
+                        );
+                    })
+                })
+                .collect();
+            for handle in handles {
+                let _ = handle.join();
+            }
+        });
+        matched.lock().ok().and_then(|mut guard| guard.take())
+    }
+
+    /// Spawn persistent background listener threads (one per relay) that keep
+    /// a live `REQ` subscription open until `stop` becomes `true` or `on_event`
+    /// returns `true`. Automatically reconnects if a relay drops (e.g. when a
+    /// mobile app switches to a signer app and returns).
+    pub fn subscribe_background<F>(
+        &self,
+        filter: Value,
+        stop: Arc<AtomicBool>,
+        on_event: Arc<F>,
+    ) where
+        F: Fn(Value) -> bool + Send + Sync + 'static,
+    {
+        for (index, url) in self.relays.iter().enumerate() {
+            let url = url.clone();
+            let filter = filter.clone();
+            let stop = stop.clone();
+            let on_event = on_event.clone();
+            std::thread::spawn(move || {
+                subscribe_relay_loop(&url, &filter, index, &stop, &*on_event);
+            });
+        }
+    }
+
+    /// Open a live subscription on every relay, publish `event` after the
     /// subscription is active, then collect events arriving within `timeout`.
     /// This is required for NIP-46 kind `24133` replies, which are ephemeral on
     /// many relays and therefore cannot be fetched from storage later.
@@ -349,6 +428,138 @@ fn dedupe_events(batches: Vec<Vec<Value>>) -> Vec<Value> {
     out
 }
 
+fn is_timeout_error(err: &tungstenite::Error) -> bool {
+    matches!(
+        err,
+        tungstenite::Error::Io(io_err)
+            if matches!(io_err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_and_listen_matching_on_relay<F, T>(
+    url: &str,
+    payload: &str,
+    filter: &Value,
+    sub_id: &str,
+    timeout: Duration,
+    found: &AtomicBool,
+    matched: &Mutex<Option<T>>,
+    matcher: &F,
+) where
+    F: Fn(&Value) -> Option<T>,
+{
+    let read_slice = Duration::from_millis(500).min(timeout);
+    let Ok((mut ws, _)) = connect_ws(url, read_slice) else {
+        return;
+    };
+    let request = json!(["REQ", sub_id, filter]).to_string();
+    if ws.send(Message::Text(request)).is_err() {
+        return;
+    }
+    if ws.send(Message::Text(payload.to_string())).is_err() {
+        return;
+    }
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline && !found.load(Ordering::Acquire) {
+        match ws.read() {
+            Ok(Message::Ping(ping)) => {
+                let _ = ws.send(Message::Pong(ping));
+            }
+            Ok(Message::Close(_)) => break,
+            Ok(message) => {
+                let Ok(text) = message.to_text() else { continue };
+                let Ok(arr) = serde_json::from_str::<Vec<Value>>(text) else { continue };
+                match arr.first().and_then(Value::as_str) {
+                    Some("EVENT") => {
+                        if let Some(event) = arr.get(2) {
+                            if let Some(value) = matcher(event) {
+                                if let Ok(mut guard) = matched.lock() {
+                                    if guard.is_none() {
+                                        *guard = Some(value);
+                                    }
+                                }
+                                found.store(true, Ordering::Release);
+                                break;
+                            }
+                        }
+                    }
+                    Some("CLOSED") => break,
+                    _ => {}
+                }
+            }
+            Err(err) if is_timeout_error(&err) => continue,
+            Err(_) => break,
+        }
+    }
+    let _ = ws.send(Message::Text(json!(["CLOSE", sub_id]).to_string()));
+    let _ = ws.close(None);
+}
+
+fn subscribe_relay_loop<F>(
+    url: &str,
+    filter: &Value,
+    index: usize,
+    stop: &AtomicBool,
+    on_event: &F,
+) where
+    F: Fn(Value) -> bool,
+{
+    let read_slice = Duration::from_millis(500);
+    let mut attempt: u64 = 0;
+    while !stop.load(Ordering::Acquire) {
+        attempt = attempt.saturating_add(1);
+        let sub_id = format!("pz46s_{}_{}_{}", now_ms(), index, attempt);
+        let Ok((mut ws, _)) = connect_ws(url, read_slice) else {
+            sleep_interruptible(Duration::from_millis(800), stop);
+            continue;
+        };
+        let request = json!(["REQ", sub_id, filter]).to_string();
+        if ws.send(Message::Text(request)).is_err() {
+            sleep_interruptible(Duration::from_millis(800), stop);
+            continue;
+        }
+        while !stop.load(Ordering::Acquire) {
+            match ws.read() {
+                Ok(Message::Ping(ping)) => {
+                    let _ = ws.send(Message::Pong(ping));
+                }
+                Ok(Message::Close(_)) => break,
+                Ok(message) => {
+                    let Ok(text) = message.to_text() else { continue };
+                    let Ok(arr) = serde_json::from_str::<Vec<Value>>(text) else { continue };
+                    match arr.first().and_then(Value::as_str) {
+                        Some("EVENT") => {
+                            if let Some(event) = arr.get(2) {
+                                if on_event(event.clone()) {
+                                    stop.store(true, Ordering::Release);
+                                    break;
+                                }
+                            }
+                        }
+                        Some("CLOSED") => break,
+                        _ => {}
+                    }
+                }
+                Err(err) if is_timeout_error(&err) => continue,
+                Err(_) => break,
+            }
+        }
+        let _ = ws.send(Message::Text(json!(["CLOSE", sub_id]).to_string()));
+        let _ = ws.close(None);
+        if !stop.load(Ordering::Acquire) {
+            sleep_interruptible(Duration::from_millis(600), stop);
+        }
+    }
+}
+
+fn sleep_interruptible(duration: Duration, stop: &AtomicBool) {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline && !stop.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn publish_and_listen_to_relay(
     url: &str,
     payload: &str,
@@ -360,7 +571,7 @@ fn publish_and_listen_to_relay(
     // Use a short read slice so one slow relay cannot delay a reply already
     // received from another relay. The outer deadline is still the full
     // connect/sign timeout.
-    let read_slice = Duration::from_secs(2).min(timeout);
+    let read_slice = Duration::from_millis(500).min(timeout);
     let Ok((mut ws, _)) = connect_ws(url, read_slice) else {
         return Vec::new();
     };
@@ -373,8 +584,12 @@ fn publish_and_listen_to_relay(
     }
     let deadline = Instant::now() + timeout;
     let mut out = Vec::new();
-    while Instant::now() < deadline && !found.load(Ordering::Relaxed) {
+    while Instant::now() < deadline && !found.load(Ordering::Acquire) {
         match ws.read() {
+            Ok(Message::Ping(ping)) => {
+                let _ = ws.send(Message::Pong(ping));
+            }
+            Ok(Message::Close(_)) => break,
             Ok(message) => {
                 let Ok(text) = message.to_text() else { continue };
                 let Ok(arr) = serde_json::from_str::<Vec<Value>>(text) else { continue };
@@ -382,15 +597,16 @@ fn publish_and_listen_to_relay(
                     Some("EVENT") => {
                         if let Some(event) = arr.get(2) {
                             out.push(event.clone());
-                            found.store(true, Ordering::Relaxed);
+                            found.store(true, Ordering::Release);
                             break;
                         }
                     }
-                    Some("CLOSED") | Some("NOTICE") => break,
+                    Some("CLOSED") => break,
                     _ => {}
                 }
             }
-            Err(_) => continue,
+            Err(err) if is_timeout_error(&err) => continue,
+            Err(_) => break,
         }
     }
     let _ = ws.send(Message::Text(json!(["CLOSE", sub_id]).to_string()));

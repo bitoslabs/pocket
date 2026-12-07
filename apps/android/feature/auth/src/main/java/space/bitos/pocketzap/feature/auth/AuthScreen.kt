@@ -1,6 +1,9 @@
 package space.bitos.pocketzap.feature.auth
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -101,13 +104,13 @@ fun AuthScreen(
     var revealSecret by rememberSaveable { mutableStateOf(false) }
     var confirmGenerate by remember { mutableStateOf(false) }
     var confirmForget by remember { mutableStateOf(false) }
-    var showRemoteSigner by remember { mutableStateOf(false) }
-    var remoteInput by remember { mutableStateOf("") }
+    var showRemoteSigner by rememberSaveable { mutableStateOf(false) }
+    var remoteInput by rememberSaveable { mutableStateOf("") }
     var remoteBusy by remember { mutableStateOf(false) }
-    var qrId by remember { mutableStateOf<String?>(null) }
-    var qrUri by remember { mutableStateOf<String?>(null) }
-    var qrStatus by remember { mutableStateOf<String?>(null) }
     var qrError by remember { mutableStateOf<String?>(null) }
+    val qrId = state.qrId
+    val qrUri = state.qrUri
+    val qrStatus = state.qrStatus
     val generatedNsec = state.generatedNsec
     val locked = state.hasStoredKey && state.requireUnlock && !state.authenticated
 
@@ -119,19 +122,13 @@ fun AuthScreen(
         val id = qrId ?: return@LaunchedEffect
         while (true) {
             val status = viewModel.pollNostrConnect(id)
-            qrStatus = status
             when (status) {
                 "connected" -> {
-                    qrId = null
-                    qrUri = null
                     showRemoteSigner = false
                     onDone()
                     break
                 }
                 "expired", "missing", "error" -> {
-                    qrId = null
-                    qrStatus = null
-                    qrUri = null
                     break
                 }
                 else -> delay(250)
@@ -296,10 +293,7 @@ fun AuthScreen(
         AlertDialog(
             onDismissRequest = {
                 if (!remoteBusy) {
-                    qrId?.let(viewModel::cancelNostrConnect)
-                    qrId = null
-                    qrUri = null
-                    qrStatus = null
+                    viewModel.cancelNostrConnect()
                     showRemoteSigner = false
                 }
             },
@@ -346,11 +340,7 @@ fun AuthScreen(
                         TextButton(
                             onClick = {
                                 qrError = null
-                                viewModel.startNostrConnect { id, uri ->
-                                    qrId = id
-                                    qrUri = uri
-                                    qrStatus = "pending"
-                                }
+                                viewModel.startNostrConnect()
                             },
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !remoteBusy,
@@ -358,7 +348,7 @@ fun AuthScreen(
                             Text("Show QR code", color = PzColors.accent)
                         }
                     } else {
-                        val bitmap = remember(qrUri) { qrUri?.let(::qrBitmap) }
+                        val bitmap = remember(qrUri) { qrBitmap(qrUri) }
                         if (bitmap != null) {
                             Image(
                                 bitmap = bitmap.asImageBitmap(),
@@ -382,11 +372,24 @@ fun AuthScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        PzPrimaryButton(
+                            text = pzString("login.openWithApp"),
+                            onClick = {
+                                qrError = null
+                                try {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(qrUri))
+                                    context.startActivity(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    qrError = "No Nostr signer app found on this device. Scan the QR code or copy the URI instead."
+                                } catch (t: Throwable) {
+                                    qrError = t.message ?: "Could not open signer app."
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         TextButton(
                             onClick = {
-                                qrUri?.let { uri ->
-                                    clipboard.setText(AnnotatedString(uri))
-                                }
+                                clipboard.setText(AnnotatedString(qrUri))
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -413,10 +416,7 @@ fun AuthScreen(
                 TextButton(
                     enabled = remoteInput.isNotBlank() && !remoteBusy,
                     onClick = {
-                        qrId?.let(viewModel::cancelNostrConnect)
-                        qrId = null
-                        qrUri = null
-                        qrStatus = null
+                        viewModel.cancelNostrConnect()
                         remoteBusy = true
                         viewModel.connectRemoteSigner(remoteInput) { connected ->
                             remoteBusy = false
@@ -435,10 +435,7 @@ fun AuthScreen(
                 TextButton(
                     enabled = !remoteBusy,
                     onClick = {
-                        qrId?.let(viewModel::cancelNostrConnect)
-                        qrId = null
-                        qrUri = null
-                        qrStatus = null
+                        viewModel.cancelNostrConnect()
                         showRemoteSigner = false
                     },
                 ) {

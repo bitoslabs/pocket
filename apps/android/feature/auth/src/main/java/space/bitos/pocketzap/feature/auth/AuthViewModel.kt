@@ -24,6 +24,9 @@ data class AuthUiState(
     val encryptedStorageAvailable: Boolean = true,
     val requireUnlock: Boolean = false,
     val hasRemoteSession: Boolean = false,
+    val qrId: String? = null,
+    val qrUri: String? = null,
+    val qrStatus: String? = null,
 )
 
 class AuthViewModel(application: Application) : AndroidViewModel(application) {
@@ -170,7 +173,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startNostrConnect(onStarted: (String, String) -> Unit) {
+    fun startNostrConnect(onStarted: (String, String) -> Unit = { _, _ -> }) {
         viewModelScope.launch {
             state = state.copy(error = null)
             try {
@@ -178,6 +181,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 if (result.id.isBlank() || result.uri.isBlank()) {
                     state = state.copy(error = "Could not create a signer QR code")
                 } else {
+                    state = state.copy(
+                        qrId = result.id,
+                        qrUri = result.uri,
+                        qrStatus = "pending",
+                    )
                     onStarted(result.id, result.uri)
                 }
             } catch (t: Throwable) {
@@ -192,7 +200,12 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             if (result.status == "connected") {
                 val session = result.session.orEmpty()
                 if (session.isBlank()) {
-                    state = state.copy(error = "The remote signer returned no session")
+                    state = state.copy(
+                        qrId = null,
+                        qrUri = null,
+                        qrStatus = null,
+                        error = "The remote signer returned no session",
+                    )
                     return "error"
                 }
                 vault.saveRemoteSession(session)
@@ -206,21 +219,36 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     owner = result.pubkey.orEmpty().ifBlank { "owner" },
                     npub = result.npub?.takeIf { it.isNotBlank() },
                     generatedNsec = null,
+                    qrId = null,
+                    qrUri = null,
+                    qrStatus = "connected",
                     error = null,
                 )
                 "connected"
             } else {
+                if (result.status == "expired" || result.status == "missing") {
+                    state = state.copy(qrId = null, qrUri = null, qrStatus = result.status)
+                } else {
+                    state = state.copy(qrStatus = result.status)
+                }
                 result.status
             }
         } catch (t: Throwable) {
-            state = state.copy(error = t.message ?: "QR login failed")
+            state = state.copy(
+                qrId = null,
+                qrUri = null,
+                qrStatus = null,
+                error = t.message ?: "QR login failed",
+            )
             "error"
         }
     }
 
-    fun cancelNostrConnect(id: String) {
+    fun cancelNostrConnect(id: String? = state.qrId) {
+        state = state.copy(qrId = null, qrUri = null, qrStatus = null)
+        val targetId = id ?: return
         viewModelScope.launch {
-            runCatching { repository.cancelNostrConnect(id) }
+            runCatching { repository.cancelNostrConnect(targetId) }
         }
     }
 

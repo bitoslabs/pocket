@@ -8,6 +8,7 @@
 import { config } from '../config.js';
 import { eventBus, Events } from '../core/event-bus.js';
 import { store } from '../core/state.js';
+import { bytesToHex, hexToBytes } from '../utils/hex.js';
 import { storageService } from './storage-service.js';
 import { nip46Service } from './nip46-service.js';
 
@@ -231,10 +232,13 @@ class AuthService {
             try {
                 if (nsec.startsWith('nsec')) {
                     const { data } = window.NostrTools.nip19.decode(nsec);
-                    privkey = data;
+                    privkey = typeof data === 'string' ? data : bytesToHex(data);
                 } else if (nsec.match(/^[0-9a-fA-F]{64}$/)) {
-                    privkey = nsec; // Allow raw hex for advanced users
+                    privkey = nsec.toLowerCase(); // Allow raw hex for advanced users
                 } else {
+                    throw new Error('Invalid key format');
+                }
+                if (!/^[0-9a-f]{64}$/.test(privkey)) {
                     throw new Error('Invalid key format');
                 }
             } catch (err) {
@@ -242,7 +246,7 @@ class AuthService {
             }
 
             // Derive public key
-            const pubkey = window.NostrTools.getPublicKey(privkey);
+            const pubkey = window.NostrTools.getPublicKey(hexToBytes(privkey));
             this._pubkey = pubkey;
 
             await nip46Service.disconnect({ logout: true });
@@ -337,7 +341,7 @@ class AuthService {
                 throw new Error('Crypto library not loaded');
             }
 
-            const privkey = window.NostrTools.generatePrivateKey();
+            const privkey = window.NostrTools.generateSecretKey();
             const nsec = window.NostrTools.nip19.nsecEncode(privkey);
 
             // Proceed with login using this new key
@@ -391,7 +395,10 @@ class AuthService {
         if (localPrivKey && window.NostrTools) {
             try {
                 // Sign using local key
-                const signedEvent = window.NostrTools.finishEvent(event, localPrivKey);
+                const signedEvent = window.NostrTools.finalizeEvent(
+                    event,
+                    hexToBytes(localPrivKey)
+                );
                 return signedEvent;
             } catch (error) {
                 console.error('[Auth] Local signing error:', error);

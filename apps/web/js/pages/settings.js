@@ -33,6 +33,7 @@ import {
   setTheme,
 } from '../core/theme.js';
 import { Icons } from '../utils/icons.js';
+import { hexToBytes } from '../utils/hex.js';
 import {
   categoryIconHtml,
   categoryMeta,
@@ -1923,7 +1924,7 @@ export class ProfilePage extends Component {
 
     let nsec = '';
     try {
-      nsec = window.NostrTools?.nip19?.nsecEncode(privkey) || '';
+      nsec = window.NostrTools?.nip19?.nsecEncode(hexToBytes(privkey)) || '';
     } catch (err) {
       console.warn('[Profile] Could not encode nsec:', err);
     }

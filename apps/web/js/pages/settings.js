@@ -13,7 +13,7 @@ import { Component } from '../core/component.js';
 import { store } from '../core/state.js';
 import { Events } from '../core/event-bus.js';
 import { config } from '../config.js';
-import { t, getLanguage, setLanguage, LANGUAGES } from '../core/i18n.js';
+import { t, getLanguage, setLanguage, locale, LANGUAGES } from '../core/i18n.js';
 import { authService } from '../services/auth-service.js';
 import { nostrService } from '../services/nostr-service.js';
 import { storageService } from '../services/storage-service.js';
@@ -82,10 +82,14 @@ const CATEGORY_COLORS = [
 export class ProfilePage extends Component {
   constructor(options) {
     super(options);
-    /** Active drill-down sub-page: null | 'categories' | 'accounts' | 'assets'. */
+    /** Active drill-down sub-page: null | 'categories' | 'accounts' | 'assets' | 'api-keys'. */
     this._sub = null;
     this._catFilter = 'all';
     this._catQuery = '';
+    this._apiKeys = [];
+    this._apiKeyApps = [];
+    this._apiKeyLoading = false;
+    this._apiKeyError = '';
   }
 
   afterRender() {
@@ -233,6 +237,7 @@ export class ProfilePage extends Component {
       this._manageCard(),
       this._moneyRateCard(price),
       this._aiCard(),
+      this._developerCard(),
       this._syncCard(sync, relays, authenticated),
       this._relaysCard(savedRelays, relays),
       div(
@@ -514,6 +519,7 @@ export class ProfilePage extends Component {
     if (this._sub === 'categories') return this._subCategories();
     if (this._sub === 'accounts') return this._subAccounts(txs);
     if (this._sub === 'assets') return this._subAssets(txs);
+    if (this._sub === 'api-keys') return this._subApiKeys();
     return '';
   }
 
@@ -729,9 +735,225 @@ export class ProfilePage extends Component {
     return frag;
   }
 
-  /** Edit + delete buttons for a management row. */
-  _rowActions(kind, id) {
+  /** Personal API keys for external CLI tools (ZCode, Pi, …). */
+  _developerCard() {
+    const authenticated = store.get('isAuthenticated');
     return div(
+      { class: 'card', style: 'padding:6px 16px' },
+      authenticated
+        ? button(
+            { class: 'set-row', 'data-action': 'sub-open', 'data-sub': 'api-keys' },
+            span({ class: 'set-ic' }, this._ic('key')),
+            span(b(t('ai.apiKeysTitle')), span(t('ai.apiKeysSub'))),
+            span({ class: 'ic', style: 'margin-left:auto', innerHTML: Icons.chevR })
+          )
+        : p(
+            { class: 'muted-p', style: 'text-align:left;padding:10px 0 4px' },
+            t('ai.apiKeySignIn')
+          )
+    );
+  }
+
+  async _loadApiKeys() {
+    if (this._apiKeyLoading) return;
+    this._apiKeyLoading = true;
+    this._apiKeyError = '';
+    this.render();
+    try {
+      const data = await aiService.listApiKeys();
+      this._apiKeys = Array.isArray(data?.keys) ? data.keys : [];
+      this._apiKeyApps = Array.isArray(data?.availableApps) ? data.availableApps : [];
+    } catch (err) {
+      this._apiKeyError = err?.message || t('ai.apiKeyError');
+    } finally {
+      this._apiKeyLoading = false;
+      this.render();
+    }
+  }
+
+  _subApiKeys() {
+    const header = this._subHeader(t('ai.apiKeysTitle'), 'add-api-key', t('ai.apiKeyCreate'));
+    if (this._apiKeyLoading) {
+      return div(header, p({ class: 'muted-p' }, t('ai.apiKeyLoading')));
+    }
+    if (this._apiKeyError) {
+      return div(
+        header,
+        p({ class: 'muted-p', style: 'text-align:left' }, this._apiKeyError),
+        button(
+          { type: 'button', class: 'btn btn-secondary btn-sm', 'data-action': 'reload-api-keys' },
+          t('ai.apiKeyRetry')
+        )
+      );
+    }
+    if (!this._apiKeys.length) {
+      return div(
+        header,
+        this._subEmpty('key', t('ai.apiKeyNone'), t('ai.apiKeyNoneSub')),
+        p({ class: 'muted-p', style: 'text-align:left' }, t('ai.apiKeyLimit'))
+      );
+    }
+
+    const fmt = (iso) =>
+      new Date(iso).toLocaleDateString(locale(), {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    const rows = this._apiKeys.map((key) =>
+      div(
+        { class: 'set-row', style: 'align-items:flex-start' },
+        span({ class: 'set-ic' }, this._ic('key')),
+        span(
+          { style: 'flex:1' },
+          b(key.name),
+          span(`${key.appName} · ${key.prefix}…`),
+          span(
+            `${t('ai.apiKeyLastUsed')}: ${
+              key.lastUsedAt ? fmt(key.lastUsedAt) : t('ai.apiKeyNeverUsed')
+            } · ${
+              key.expiresAt
+                ? t('ai.apiKeyExpiresOn', { date: fmt(key.expiresAt) })
+                : t('ai.apiKeyNoExpiry')
+            }`
+          )
+        ),
+        button(
+          {
+            type: 'button',
+            class: 'btn-icon btn-ghost',
+            'data-action': 'delete-api-key',
+            'data-id': key.id,
+            'aria-label': t('common.delete'),
+          },
+          this._ic('trash')
+        )
+      )
+    );
+
+    return div(
+      header,
+      div({ class: 'card', style: 'padding:6px 16px' }, rows),
+      p({ class: 'muted-p', style: 'text-align:left' }, t('ai.apiKeyLimit'))
+    );
+  }
+
+  _openApiKeyForm() {
+    const apps = this._apiKeyApps.length
+      ? this._apiKeyApps
+      : [{ id: 'cli', name: 'Bitdigo CLI' }];
+    const nameEl = input({
+      class: 'input',
+      type: 'text',
+      placeholder: t('ai.apiKeyNamePlaceholder'),
+      maxlength: '64',
+      style: 'width:100%',
+    });
+    const appEl = select(
+      { class: 'input', style: 'width:100%' },
+      apps.map((app) => option({ value: app.id }, `${app.name} (${app.id})`))
+    );
+    const expEl = select(
+      { class: 'input', style: 'width:100%' },
+      option({ value: '90' }, t('ai.apiKeyDays90')),
+      option({ value: '30' }, t('ai.apiKeyDays30')),
+      option({ value: '365' }, t('ai.apiKeyDays365')),
+      option({ value: 'never' }, t('ai.apiKeyNeverExpires'))
+    );
+
+    const content = div(
+      { class: 'cat-form' },
+      label({ class: 'fld' }, t('ai.apiKeyName'), nameEl),
+      label({ class: 'fld' }, t('ai.apiKeyApp'), appEl),
+      p({ class: 'muted-p', style: 'text-align:left' }, t('ai.apiKeyAppHint')),
+      label({ class: 'fld' }, t('ai.apiKeyExpires'), expEl)
+    );
+
+    modal.open({
+      title: t('ai.apiKeyCreate'),
+      content,
+      variant: 'form',
+      actions: [
+        { label: t('common.cancel'), variant: 'btn-ghost', handler: () => {} },
+        {
+          label: t('ai.apiKeyCreate'),
+          variant: 'btn-primary',
+          closeOnClick: false,
+          handler: async () => {
+            const name = nameEl.value.trim();
+            if (!name) {
+              toast(t('ai.apiKeyNameRequired'), 'error');
+              nameEl.focus();
+              return false;
+            }
+            try {
+              const result = await aiService.createApiKey({
+                name,
+                appId: appEl.value,
+                ...(expEl.value === 'never'
+                  ? {}
+                  : { expiresInDays: Number(expEl.value) }),
+              });
+              modal.close();
+              toast(t('ai.apiKeyCreated'));
+              this._showApiKeyReveal(result);
+              this._loadApiKeys();
+            } catch (err) {
+              toast(err.message || t('ai.apiKeyError'), 'error');
+            }
+            return false;
+          },
+        },
+      ],
+    });
+
+    requestAnimationFrame(() => nameEl.focus());
+  }
+
+  _showApiKeyReveal(result) {
+    const url = aiService.apiKeyBaseUrl();
+    const copyRow = (value, label) =>
+      button(
+        {
+          type: 'button',
+          class: 'btn btn-secondary btn-sm',
+          onclick: () => copyText(value, t('ai.apiKeyCopied', { label })),
+        },
+        label
+      );
+
+    const content = div(
+      { class: 'cat-form' },
+      p({ class: 'muted-p', style: 'text-align:left' }, t('ai.apiKeyRevealWarning')),
+      code(
+        {
+          style:
+            'display:block;padding:10px 12px;border-radius:10px;background:var(--bg-2);word-break:break-all;font-size:12px',
+        },
+        result.apiKey
+      ),
+      div({ class: 'row-actions' }, copyRow(result.apiKey, t('ai.apiKeyCopy'))),
+      p({ class: 'muted-p', style: 'text-align:left' }, t('ai.apiKeyBaseUrl')),
+      code(
+        {
+          style:
+            'display:block;padding:10px 12px;border-radius:10px;background:var(--bg-2);word-break:break-all;font-size:12px',
+        },
+        url
+      ),
+      div({ class: 'row-actions' }, copyRow(url, t('ai.apiKeyCopyUrl'))),
+      p({ class: 'muted-p', style: 'text-align:left' }, t('ai.apiKeyCliHint', { url }))
+    );
+
+    modal.open({
+      title: t('ai.apiKeyRevealTitle'),
+      content,
+      actions: [{ label: t('ai.apiKeyDone'), variant: 'btn-primary' }],
+    });
+  }
+
+  /** Edit + delete buttons for a management row. */
+  _rowActions(kind, id) {    return div(
       { class: 'row-actions' },
       button(
         {
@@ -1582,9 +1804,31 @@ export class ProfilePage extends Component {
       } else if (action === 'sub-open') {
         this._sub = el.dataset.sub;
         this.render();
+        if (this._sub === 'api-keys') this._loadApiKeys();
       } else if (action === 'sub-back') {
         this._sub = null;
         this.render();
+      } else if (action === 'add-api-key') {
+        this._openApiKeyForm();
+      } else if (action === 'reload-api-keys') {
+        this._loadApiKeys();
+      } else if (action === 'delete-api-key') {
+        const key = this._apiKeys.find((entry) => entry.id === el.dataset.id);
+        if (!key) return;
+        const ok = await modal.confirm({
+          title: t('ai.apiKeyRevokeTitle'),
+          message: t('ai.apiKeyRevokeBody', { name: key.name }),
+          confirmText: t('common.delete'),
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await aiService.revokeApiKey(key.id);
+          toast(t('ai.apiKeyRevoked'));
+          await this._loadApiKeys();
+        } catch (err) {
+          toast(err.message || t('ai.apiKeyError'), 'error');
+        }
       } else if (action === 'cat-filter') {
         this._catFilter = el.dataset.filter || 'all';
         this.$$('.cat-filter [data-filter]').forEach((chip) => {

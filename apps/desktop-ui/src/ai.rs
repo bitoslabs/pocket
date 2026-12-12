@@ -47,6 +47,65 @@ pub struct ChatReply {
     pub usage: Value,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct ApiKeyInfo {
+    pub id: String,
+    pub name: String,
+    pub app_id: String,
+    pub app_name: String,
+    pub prefix: String,
+    pub created_at: String,
+    pub last_used_at: Option<String>,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ApiKeyApp {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ApiKeyList {
+    pub keys: Vec<ApiKeyInfo>,
+    pub available_apps: Vec<ApiKeyApp>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CreatedApiKey {
+    pub api_key: String,
+    pub name: String,
+    pub app_name: String,
+}
+
+impl ApiKeyInfo {
+    fn from_json(value: &Value) -> Self {
+        let text = |key: &str| {
+            value
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        Self {
+            id: text("id"),
+            name: text("name"),
+            app_id: text("appId"),
+            app_name: text("appName"),
+            prefix: text("prefix"),
+            created_at: text("createdAt"),
+            last_used_at: value
+                .get("lastUsedAt")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            expires_at: value
+                .get("expiresAt")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct AiClient {
     tokens: Arc<Mutex<Tokens>>,
@@ -129,6 +188,108 @@ impl AiClient {
             return Ok(tokens);
         }
         self.login(core)
+    }
+
+    // -- Personal API keys (CLI tools) -------------------------------------
+
+    /// OpenAI-compatible base URL for external CLI configuration.
+    pub fn api_key_base_url(&self) -> String {
+        let base = BASE_URL.trim_end_matches('/');
+        if base.ends_with("/v1") {
+            base.to_string()
+        } else {
+            format!("{base}/v1")
+        }
+    }
+
+    pub fn list_api_keys(&self, core: &PocketZapCore) -> Result<ApiKeyList, String> {
+        let access = self.ensure_access(core)?;
+        let (status, body) = call("GET", "/v1/api-keys", None, Some(&access))?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&body, status));
+        }
+        let value = serde_json::from_str::<Value>(&body).map_err(|e| e.to_string())?;
+        let keys = value
+            .get("keys")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().map(ApiKeyInfo::from_json).collect())
+            .unwrap_or_default();
+        let available_apps = value
+            .get("availableApps")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| ApiKeyApp {
+                        id: item
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        name: item
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ApiKeyList {
+            keys,
+            available_apps,
+        })
+    }
+
+    pub fn create_api_key(
+        &self,
+        core: &PocketZapCore,
+        name: &str,
+        app_id: &str,
+        expires_in_days: Option<u32>,
+    ) -> Result<CreatedApiKey, String> {
+        let access = self.ensure_access(core)?;
+        let mut payload = json!({ "name": name, "appId": app_id });
+        if let Some(days) = expires_in_days {
+            payload["expiresInDays"] = json!(days);
+        }
+        let (status, body) = call("POST", "/v1/api-keys", Some(payload), Some(&access))?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&body, status));
+        }
+        let value = serde_json::from_str::<Value>(&body).map_err(|e| e.to_string())?;
+        let key = value.get("key").cloned().unwrap_or(Value::Null);
+        Ok(CreatedApiKey {
+            api_key: value
+                .get("apiKey")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            name: key
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or(name)
+                .to_string(),
+            app_name: key
+                .get("appName")
+                .and_then(Value::as_str)
+                .unwrap_or(app_id)
+                .to_string(),
+        })
+    }
+
+    pub fn revoke_api_key(&self, core: &PocketZapCore, id: &str) -> Result<(), String> {
+        let access = self.ensure_access(core)?;
+        let (status, body) = call(
+            "DELETE",
+            &format!("/v1/api-keys/{id}"),
+            None,
+            Some(&access),
+        )?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&body, status));
+        }
+        Ok(())
     }
 
     fn login(&self, core: &PocketZapCore) -> Result<String, String> {

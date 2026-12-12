@@ -159,6 +159,18 @@ public struct SettingsView: View {
                         }
                     }
 
+                    settingsGroup("Developer") {
+                        settingsRow(
+                            icon: "key.horizontal.fill",
+                            title: "API keys",
+                            subtitle: "ZCode, Pi and other OpenAI-compatible CLIs"
+                        ) {
+                            detail("API keys") {
+                                ApiKeysCard(model: model, vault: vault)
+                            }
+                        }
+                    }
+
                     settingsGroup("Network") {
                         settingsRow(
                             icon: "wifi",

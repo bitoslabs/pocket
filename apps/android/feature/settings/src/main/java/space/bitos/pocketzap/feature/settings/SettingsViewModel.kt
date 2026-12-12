@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import space.bitos.pocketzap.core.ai.AiApiKey
+import space.bitos.pocketzap.core.ai.AiApiKeyApp
 import space.bitos.pocketzap.core.ai.AiClient
 import space.bitos.pocketzap.core.rustbridge.AuthInfo
 import space.bitos.pocketzap.core.rustbridge.AutoSyncCoordinator
@@ -72,6 +74,11 @@ data class SettingsUiState(
     val newCategoryColor: String = "#8C8C8C",
     val newCategoryType: String = "expense",
     val aiBalance: String? = null,
+    val apiKeys: List<AiApiKey> = emptyList(),
+    val apiKeyApps: List<AiApiKeyApp> = emptyList(),
+    val apiKeysLoading: Boolean = false,
+    val apiKeyError: String? = null,
+    val createdApiKey: String? = null,
     val nwcConnected: Boolean = false,
     val nwcLabel: String = "",
     val nwcBalanceSats: Long? = null,
@@ -296,6 +303,64 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun storedSecret(): String? = vault.readNsec()
+
+    /** OpenAI-compatible base URL for the CLI setup card. */
+    val apiKeyBaseUrl: String
+        get() = aiClient.apiKeyBaseUrl
+
+    fun loadApiKeys() {
+        state = state.copy(apiKeysLoading = true, apiKeyError = null)
+        viewModelScope.launch {
+            try {
+                val result = aiClient.listApiKeys()
+                state = state.copy(
+                    apiKeys = result.keys,
+                    apiKeyApps = result.availableApps,
+                    apiKeysLoading = false,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                state = state.copy(
+                    apiKeysLoading = false,
+                    apiKeyError = e.message ?: "Could not load API keys",
+                )
+            }
+        }
+    }
+
+    fun createApiKey(name: String, appId: String, expiresInDays: Int?) {
+        viewModelScope.launch {
+            try {
+                val result = aiClient.createApiKey(name, appId, expiresInDays)
+                state = state.copy(createdApiKey = result.apiKey, apiKeyError = null)
+                showMessage("API key created")
+                loadApiKeys()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                setError(e.message ?: "Could not create API key")
+            }
+        }
+    }
+
+    fun revokeApiKey(id: String) {
+        viewModelScope.launch {
+            try {
+                aiClient.revokeApiKey(id)
+                showMessage("API key revoked")
+                loadApiKeys()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                setError(e.message ?: "Could not revoke API key")
+            }
+        }
+    }
+
+    fun clearCreatedApiKey() {
+        state = state.copy(createdApiKey = null)
+    }
 
     fun showMessage(message: String) {
         state = state.copy(message = message, error = null)

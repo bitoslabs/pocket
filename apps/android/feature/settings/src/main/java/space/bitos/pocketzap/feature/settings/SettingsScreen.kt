@@ -210,6 +210,10 @@ private enum class SettingsPage(
         "assets", "Assets", "Investment holdings and cost basis",
         Icons.AutoMirrored.Filled.TrendingUp, 0xFF5856D6L, 0xFF5E5CE6L,
     ),
+    Developer(
+        "developer", "Developer", "API keys for ZCode, Pi and other CLI tools",
+        Icons.Filled.Key, 0xFF30B0C7L, 0xFF40C8E0L,
+    ),
     Backup(
         "backup", "Encrypted backup", "Export and restore your data",
         Icons.Filled.Backup, 0xFF5856D6L, 0xFF5E5CE6L,
@@ -409,6 +413,7 @@ fun SettingsScreen(
             },
             accounts = { AccountsSection(state = state, viewModel = viewModel) },
             assets = { AssetsSection(state = state, viewModel = viewModel) },
+            developer = { ApiKeysSection(state = state, viewModel = viewModel, clipboard = clipboard) },
             backup = { BackupSection(state = state, viewModel = viewModel) },
             about = {
                 AboutSection(
@@ -867,6 +872,20 @@ private fun SettingsHome(
             }
         }
 
+        if (state.authInfo.authenticated) {
+            item {
+                SettingsGroup("Developer") {
+                    SettingsRow(
+                        icon = SettingsPage.Developer.icon,
+                        iconTint = SettingsPage.Developer.iconTint(),
+                        title = "API keys",
+                        subtitle = "Create personal keys for ZCode, Pi and other OpenAI-compatible CLIs",
+                        onClick = { onOpen(SettingsPage.Developer) },
+                    )
+                }
+            }
+        }
+
         item {
             SettingsGroup("Network") {
                 SettingsRow(
@@ -963,6 +982,7 @@ private fun SettingsDetail(
     categories: @Composable () -> Unit,
     accounts: @Composable () -> Unit,
     assets: @Composable () -> Unit,
+    developer: @Composable () -> Unit,
     backup: @Composable () -> Unit,
     about: @Composable () -> Unit,
 ) {
@@ -992,6 +1012,7 @@ private fun SettingsDetail(
                         SettingsPage.Categories -> pzString("profile.categories")
                         SettingsPage.Accounts -> pzString("profile.accounts")
                         SettingsPage.Assets -> pzString("profile.assets")
+                        SettingsPage.Developer -> "API keys"
                         SettingsPage.Backup -> pzString("profile.export")
                         SettingsPage.About -> pzString("profile.aboutApp")
                     },
@@ -1029,6 +1050,7 @@ private fun SettingsDetail(
                     SettingsPage.Categories -> categories()
                     SettingsPage.Accounts -> accounts()
                     SettingsPage.Assets -> assets()
+                    SettingsPage.Developer -> developer()
                     SettingsPage.Backup -> backup()
                     SettingsPage.About -> about()
                 }

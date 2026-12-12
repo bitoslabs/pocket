@@ -167,9 +167,9 @@ class AiService {
         return String(config.ai.baseUrl || '').replace(/\/+$/, '');
     }
 
-    async _headers(extra = {}) {
+    async _headers(extra = {}, includeWorkspace = true) {
         const authorization = await aiAuthService.authorizationHeader();
-        const workspaceId = storageWorkspaceId();
+        const workspaceId = includeWorkspace ? storageWorkspaceId() : null;
         return {
             Authorization: authorization,
             'X-App-Id': config.ai.appId,
@@ -192,13 +192,13 @@ class AiService {
      * @param {Object} [options]
      * @returns {Promise<Object>}
      */
-    async request(path, { method = 'GET', body = null, signal = null, timeout = config.ai.requestTimeoutMs } = {}) {
+    async request(path, { method = 'GET', body = null, signal = null, timeout = config.ai.requestTimeoutMs, workspace = true } = {}) {
         const run = async (retry) => {
             const { signal: requestSignal, cleanup } = timeoutSignal(timeout, signal);
             try {
                 const response = await fetch(`${this.baseUrl}${path}`, {
                     method,
-                    headers: await this._headers(body ? { 'Content-Type': 'application/json' } : {}),
+                    headers: await this._headers(body ? { 'Content-Type': 'application/json' } : {}, workspace),
                     body: body ? JSON.stringify(body) : undefined,
                     signal: requestSignal,
                 });
@@ -459,6 +459,29 @@ class AiService {
             reader.releaseLock();
         }
         return status;
+    }
+
+    /**
+     * Personal API keys (`bdgo_sk_...`) for external CLI tools. Key management
+     * is personal-scope: never send X-Workspace-Id here.
+     */
+    apiKeyBaseUrl() {
+        return this.baseUrl.endsWith('/v1') ? this.baseUrl : `${this.baseUrl}/v1`;
+    }
+
+    listApiKeys() {
+        return this.request('/v1/api-keys', { workspace: false });
+    }
+
+    createApiKey(input) {
+        return this.request('/v1/api-keys', { method: 'POST', body: input, workspace: false });
+    }
+
+    revokeApiKey(id) {
+        return this.request(`/v1/api-keys/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+            workspace: false,
+        });
     }
 }
 

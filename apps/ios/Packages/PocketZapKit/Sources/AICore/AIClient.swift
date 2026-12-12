@@ -195,15 +195,70 @@ public final class AIClient {
         return tokens.accessToken
     }
 
+    // MARK: - Personal API keys (CLI tools)
+
+    /// OpenAI-compatible base URL for external CLI configuration.
+    public var apiKeyBaseURL: String {
+        var base = AIConfig.baseURL.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        return base.hasSuffix("/v1") ? base : "\(base)/v1"
+    }
+
+    public func listApiKeys() async throws -> AIApiKeyList {
+        try await request(
+            path: "v1/api-keys",
+            body: nil,
+            includeWorkspace: false
+        )
+    }
+
+    public func createApiKey(
+        name: String,
+        appId: String,
+        expiresInDays: Int? = nil
+    ) async throws -> AICreatedApiKey {
+        struct Body: Encodable {
+            let name: String
+            let appId: String
+            let expiresInDays: Int?
+        }
+        let data = try JSONEncoder().encode(
+            Body(name: name, appId: appId, expiresInDays: expiresInDays)
+        )
+        return try await request(
+            path: "v1/api-keys",
+            method: "POST",
+            body: data,
+            includeWorkspace: false
+        )
+    }
+
+    public func revokeApiKey(id: String) async throws {
+        _ = try await send(
+            path: "v1/api-keys/\(id)",
+            method: "DELETE",
+            body: nil,
+            authenticated: true,
+            includeWorkspace: false
+        )
+    }
+
     // MARK: - HTTP
 
     private func request<Response: Decodable>(
         path: String,
         method: String = "GET",
         body: Data?,
-        authenticated: Bool = true
+        authenticated: Bool = true,
+        includeWorkspace: Bool = true
     ) async throws -> Response {
-        let response = try await send(path: path, method: method, body: body, authenticated: authenticated)
+        let response = try await send(
+            path: path,
+            method: method,
+            body: body,
+            authenticated: authenticated,
+            includeWorkspace: includeWorkspace
+        )
         guard !response.data.isEmpty else {
             throw AIError.invalidResponse("Empty response from AI service")
         }
@@ -215,6 +270,7 @@ public final class AIClient {
         method: String,
         body: Data?,
         authenticated: Bool,
+        includeWorkspace: Bool = true,
         retry: Bool = false
     ) async throws -> (data: Data, response: HTTPURLResponse) {
         var request = URLRequest(url: AIConfig.baseURL.appendingPathComponent(path))
@@ -229,7 +285,8 @@ public final class AIClient {
         if authenticated {
             let token = try await ensureAccessToken()
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            if let workspace = UserDefaults.standard.string(forKey: "pocketzap.aiWorkspaceId"),
+            if includeWorkspace,
+               let workspace = UserDefaults.standard.string(forKey: "pocketzap.aiWorkspaceId"),
                !workspace.isEmpty {
                 request.setValue(workspace, forHTTPHeaderField: "X-Workspace-Id")
             }
@@ -241,7 +298,14 @@ public final class AIClient {
         }
         if http.statusCode == 401, authenticated, !retry {
             _ = try await ensureAccessToken(force: true)
-            return try await send(path: path, method: method, body: body, authenticated: authenticated, retry: true)
+            return try await send(
+                path: path,
+                method: method,
+                body: body,
+                authenticated: authenticated,
+                includeWorkspace: includeWorkspace,
+                retry: true
+            )
         }
         guard (200..<300).contains(http.statusCode) else {
             throw mapError(data: data, status: http.statusCode)

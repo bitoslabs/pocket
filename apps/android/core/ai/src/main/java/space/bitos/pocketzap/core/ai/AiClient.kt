@@ -96,6 +96,33 @@ class AiClient(
         clear()
     }
 
+    // ---- Personal API keys (CLI tools) --------------------------------------
+
+    /** OpenAI-compatible base URL for external CLI configuration. */
+    val apiKeyBaseUrl: String
+        get() = if (BASE_URL.endsWith("/v1")) BASE_URL else "$BASE_URL/v1"
+
+    suspend fun listApiKeys(): AiApiKeyList = withContext(Dispatchers.IO) {
+        json.decodeFromString(authorized("GET", "/v1/api-keys"))
+    }
+
+    suspend fun createApiKey(
+        name: String,
+        appId: String,
+        expiresInDays: Int? = null,
+    ): AiCreatedApiKey = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("name", name)
+            put("appId", appId)
+            if (expiresInDays != null) put("expiresInDays", expiresInDays)
+        }
+        json.decodeFromString(authorized("POST", "/v1/api-keys", body.toString()))
+    }
+
+    suspend fun revokeApiKey(id: String): Unit = withContext(Dispatchers.IO) {
+        authorized("DELETE", "/v1/api-keys/$id")
+    }
+
     // ---- Auth ---------------------------------------------------------------
 
     private suspend fun ensureAccessToken(force: Boolean = false): String = authMutex.withLock {

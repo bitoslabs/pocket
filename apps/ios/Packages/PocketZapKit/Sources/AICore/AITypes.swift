@@ -228,6 +228,37 @@ public struct AIToolOutcome: Sendable {
     public var proposal: AITransactionDraft?
 }
 
+public struct AIApiKey: Decodable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var name: String
+    public var appId: String
+    public var appName: String
+    public var prefix: String
+    public var createdAt: String
+    public var lastUsedAt: String?
+    public var expiresAt: String?
+}
+
+public struct AIApiKeyApp: Decodable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct AIApiKeyList: Decodable, Sendable {
+    public var keys: [AIApiKey]
+    public var availableApps: [AIApiKeyApp]
+}
+
+public struct AICreatedApiKey: Decodable, Sendable {
+    public var key: AIApiKey
+    public var apiKey: String
+}
+
 public enum AIConfig {
     public static let baseURL = URL(string: "https://ai.bitdigo.com")!
     public static let appId = "pocketzap"

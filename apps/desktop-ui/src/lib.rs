@@ -775,6 +775,11 @@ fn format_date(ms: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// ISO-8601 timestamps from the AI service render as their date part.
+fn api_date_label(iso: &str) -> String {
+    iso.get(0..10).unwrap_or(iso).to_string()
+}
+
 fn format_secs(secs: i64) -> String {
     if secs <= 0 {
         "—".to_string()
@@ -1443,6 +1448,16 @@ struct DesktopApp {
     auto_sync_due: Option<Instant>,
     auto_sync_in_flight: bool,
     auto_sync_rx: Option<mpsc::Receiver<AutoSyncOutcome>>,
+    api_keys: Vec<ai::ApiKeyInfo>,
+    api_key_apps: Vec<ai::ApiKeyApp>,
+    api_keys_loaded: bool,
+    api_key_error: Option<String>,
+    new_api_key_name: String,
+    new_api_key_app: String,
+    new_api_key_expiry_days: u32,
+    created_api_key: Option<ai::CreatedApiKey>,
+    created_api_key_revealed: bool,
+    pending_revoke_api_key: Option<String>,
 }
 
 impl DesktopApp {
@@ -1548,6 +1563,16 @@ impl DesktopApp {
             ai_recording: false,
             ai_transcribing: false,
             ai_dictation_status: None,
+            api_keys: Vec::new(),
+            api_key_apps: Vec::new(),
+            api_keys_loaded: false,
+            api_key_error: None,
+            new_api_key_name: String::new(),
+            new_api_key_app: "cli".to_string(),
+            new_api_key_expiry_days: 90,
+            created_api_key: None,
+            created_api_key_revealed: false,
+            pending_revoke_api_key: None,
             auto_sync_due: None,
             auto_sync_in_flight: false,
             auto_sync_rx: None,
@@ -5931,6 +5956,76 @@ impl DesktopApp {
         }
     }
 
+    fn load_api_keys(&mut self) {
+        if !self.ai_authenticated() {
+            return;
+        }
+        match self.ai_client.list_api_keys(&self.core) {
+            Ok(list) => {
+                self.api_keys = list.keys;
+                self.api_key_apps = list.available_apps;
+                if self.new_api_key_app.is_empty()
+                    || !self
+                        .api_key_apps
+                        .iter()
+                        .any(|app| app.id == self.new_api_key_app)
+                {
+                    self.new_api_key_app = self
+                        .api_key_apps
+                        .first()
+                        .map(|app| app.id.clone())
+                        .unwrap_or_else(|| "cli".to_string());
+                }
+                self.api_key_error = None;
+                self.api_keys_loaded = true;
+            }
+            Err(error) => {
+                self.api_key_error = Some(error);
+                self.api_keys_loaded = true;
+            }
+        }
+    }
+
+    fn create_api_key(&mut self) {
+        let name = self.new_api_key_name.trim().to_string();
+        if name.is_empty() {
+            self.api_key_error = Some("Give the key a name.".to_string());
+            return;
+        }
+        let expires = if self.new_api_key_expiry_days == 0 {
+            None
+        } else {
+            Some(self.new_api_key_expiry_days)
+        };
+        let app_id = self.new_api_key_app.clone();
+        match self
+            .ai_client
+            .create_api_key(&self.core, &name, &app_id, expires)
+        {
+            Ok(created) => {
+                self.created_api_key = Some(created);
+                self.created_api_key_revealed = false;
+                self.new_api_key_name.clear();
+                self.api_key_error = None;
+                self.set_ok("API key created");
+                self.load_api_keys();
+            }
+            Err(error) => self.api_key_error = Some(error),
+        }
+    }
+
+    fn revoke_api_key(&mut self, id: String) {
+        match self.ai_client.revoke_api_key(&self.core, &id) {
+            Ok(()) => {
+                self.pending_revoke_api_key = None;
+                self.api_key_error = None;
+                self.set_ok("API key revoked");
+                self.load_api_keys();
+            }
+            Err(error) => self.api_key_error = Some(error),
+        }
+    }
+
     fn refresh_ai_balance(&mut self) {
         let Some(access) = self.ai_access() else {
             return;
@@ -5938,8 +6033,7 @@ impl DesktopApp {
         match self.ai_client.balance(&access) {
             Ok(balance) => {
                 self.ai_balance = Some(balance);
-                self.ai_error = None;
-            }
+                self.ai_error = None;            }
             Err(error) => self.ai_error = Some(error),
         }
     }
@@ -6478,6 +6572,214 @@ impl DesktopApp {
                 }
             });
         });
+        ui.add_space(8.0);
+
+        let mut refresh_api_keys = false;
+        let mut create_api_key = false;
+        let mut revoke_api_key: Option<String> = None;
+        let mut cancel_revoke = false;
+        let api_keys = self.api_keys.clone();
+        let api_key_apps = self.api_key_apps.clone();
+        let created_api_key = self.created_api_key.clone();
+        let pending_revoke = self.pending_revoke_api_key.clone();
+        pz_card_frame().show(ui, |ui| {
+            pz_section(
+                ui,
+                "Developer",
+                "API keys",
+                Some("Personal keys for ZCode, Pi and other OpenAI-compatible CLIs"),
+            );
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Base URL").size(11.0).color(pz().muted));
+                ui.monospace(self.ai_client.api_key_base_url());
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(self.ai_client.api_key_base_url());
+                    self.set_ok("Base URL copied");
+                }
+            });
+            ui.label(
+                RichText::new("Keys only work with AI endpoints and cannot manage apps, keys, or billing.")
+                    .size(10.0)
+                    .color(pz().muted),
+            );
+
+            if !self.ai_authenticated() {
+                ui.label(
+                    RichText::new("Connect a Nostr identity to manage API keys.")
+                        .size(11.0)
+                        .color(pz().muted),
+                );
+            } else {
+                if !self.api_keys_loaded {
+                    refresh_api_keys = true;
+                }
+                if let Some(error) = &self.api_key_error {
+                    ui.label(RichText::new(error).size(11.0).color(pz().expense));
+                }
+                if ui.button("Refresh keys").clicked() {
+                    refresh_api_keys = true;
+                }
+
+                ui.add_space(4.0);
+                if api_keys.is_empty() {
+                    ui.label(
+                        RichText::new("No API keys yet. Create one for your CLI below.")
+                            .size(12.0)
+                            .color(pz().text2),
+                    );
+                } else {
+                    for key in &api_keys {
+                        let last_used = key
+                            .last_used_at
+                            .as_deref()
+                            .map(api_date_label)
+                            .unwrap_or_else(|| "never used".to_string());
+                        let expiry = key
+                            .expires_at
+                            .as_deref()
+                            .map(|value| format!("expires {}", api_date_label(value)))
+                            .unwrap_or_else(|| "no expiry".to_string());
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(&key.name)
+                                        .size(13.0)
+                                        .strong()
+                                        .color(pz().text),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} ({}) · {}…",
+                                        key.app_name, key.app_id, key.prefix
+                                    ))
+                                    .size(11.0)
+                                    .color(pz().muted),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Created {} · {} · {}",
+                                        api_date_label(&key.created_at),
+                                        last_used,
+                                        expiry
+                                    ))
+                                    .size(10.0)
+                                    .color(pz().muted),
+                                );
+                            });
+                            if ui.small_button("Revoke").clicked() {
+                                self.pending_revoke_api_key = Some(key.id.clone());
+                            }
+                        });
+                        ui.separator();
+                    }
+                }
+
+                if let Some(pending_id) = &pending_revoke {
+                    if api_keys.iter().any(|key| &key.id == pending_id) {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Revoke this key? It stops working immediately.")
+                                    .size(11.0)
+                                    .color(pz().expense),
+                            );
+                            if ui.small_button("Confirm revoke").clicked() {
+                                revoke_api_key = Some(pending_id.clone());
+                            }
+                            if ui.small_button("Cancel").clicked() {
+                                cancel_revoke = true;
+                            }
+                        });
+                    }
+                }
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Name").size(11.0).color(pz().muted));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_api_key_name)
+                            .hint_text("zcode-laptop")
+                            .desired_width(200.0),
+                    );
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("App").size(11.0).color(pz().muted));
+                    for app in &api_key_apps {
+                        if ui
+                            .selectable_label(self.new_api_key_app == app.id, &app.name)
+                            .clicked()
+                        {
+                            self.new_api_key_app = app.id.clone();
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Expires").size(11.0).color(pz().muted));
+                    for (days, label) in [(90u32, "90 days"), (30, "30 days"), (365, "1 year"), (0, "Never")] {
+                        if ui
+                            .selectable_label(self.new_api_key_expiry_days == days, label)
+                            .clicked()
+                        {
+                            self.new_api_key_expiry_days = days;
+                        }
+                    }
+                });
+                if ui.button("Create key").clicked() {
+                    create_api_key = true;
+                }
+            }
+
+            if let Some(created) = &created_api_key {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!("{} · {}", created.name, created.app_name))
+                        .size(11.0)
+                        .color(pz().text2),
+                );
+                ui.label(
+                    RichText::new("Copy this key now; it is shown only once.")
+                        .size(11.0)
+                        .color(pz().zap),
+                );
+                ui.horizontal(|ui| {
+                    let shown = if self.created_api_key_revealed {
+                        created.api_key.clone()
+                    } else {
+                        "••••••••••••••••".to_string()
+                    };
+                    ui.monospace(shown);
+                    if ui
+                        .small_button(if self.created_api_key_revealed {
+                            "Hide"
+                        } else {
+                            "Reveal"
+                        })
+                        .clicked()
+                    {
+                        self.created_api_key_revealed = !self.created_api_key_revealed;
+                    }
+                    if ui.small_button("Copy").clicked() {
+                        ui.ctx().copy_text(created.api_key.clone());
+                        self.set_ok("API key copied");
+                    }
+                    if ui.small_button("Dismiss").clicked() {
+                        self.created_api_key = None;
+                        self.created_api_key_revealed = false;
+                    }
+                });
+            }
+        });
+        if refresh_api_keys {
+            self.load_api_keys();
+        }
+        if create_api_key {
+            self.create_api_key();
+        }
+        if cancel_revoke {
+            self.pending_revoke_api_key = None;
+        }
+        if let Some(id) = revoke_api_key {
+            self.revoke_api_key(id);
+        }
         ui.add_space(8.0);
 
         let mut appearance_changed = false;

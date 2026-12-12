@@ -160,3 +160,33 @@ internal data class StoredAiSession(
     val refreshToken: String,
     val refreshExpiresAt: Long,
 )
+
+@Serializable
+data class AiApiKey(
+    val id: String,
+    val name: String,
+    val appId: String,
+    val appName: String,
+    val prefix: String,
+    val createdAt: String,
+    val lastUsedAt: String? = null,
+    val expiresAt: String? = null,
+)
+
+@Serializable
+data class AiApiKeyApp(
+    val id: String,
+    val name: String,
+)
+
+@Serializable
+data class AiApiKeyList(
+    val keys: List<AiApiKey>,
+    val availableApps: List<AiApiKeyApp>,
+)
+
+@Serializable
+data class AiCreatedApiKey(
+    val key: AiApiKey,
+    val apiKey: String,
+)

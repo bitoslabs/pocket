@@ -39,6 +39,7 @@ const SECTIONS = [
   ['privacy.s4Title', 'privacy.s4Body'],
   ['privacy.s5Title', 'privacy.s5Body'],
   ['privacy.s6Title', 'privacy.s6Body'],
+  ['privacy.s7Title', 'privacy.s7Body'],
 ];
 
 function icon(name) {

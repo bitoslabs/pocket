@@ -22,13 +22,29 @@ Follow `docs/design-system.md`, `docs/clean-code.md`, and `docs/i18n-contract.md
 
 ## Verification Commands
 ```sh
-make test-all       # Web tests + deploy check + Rust tests + Rust clippy + i18n/version check
+make test-all       # Web tests + deploy check + Rust tests + clippy + i18n/version + store preflight
 make sync-version   # Update app versions after editing the root VERSION file
 make check-version  # Verify app versions match the root VERSION file
-make check-macos    # Verify macOS/iOS SwiftUI package compiles
+make check-ios      # Compile the iOS app for the simulator (run make build-apple first)
+make check-macos    # Verify the macOS SwiftUI package compiles
 make check-desktop  # Verify Windows & Linux desktop shells compile
+make store-check    # Validate store permissions, privacy manifest, icons, metadata, versioning
 cd apps/android && ./gradlew :app:compileDebugKotlin --no-daemon  # Verify Android Kotlin build (JDK 21)
 ```
+
+## Store Rules
+- `VERSION` is the single source of truth and must never decrease. Android
+  `versionCode` and iOS `CFBundleVersion` share `100000 + MAJOR*10000 + MINOR*100 + PATCH`.
+- Store builds (`make package-android`, `make package-ios`) must hide the
+  Lightning AI-credit top-up and the About → Donate tip card: Play Billing and
+  StoreKit are required for in-app digital goods and external payment calls to
+  action. Keep the `BuildConfig.STORE_BUILD` / `PZ_STORE_BUILD` guards.
+- Keep `apps/ios/PocketZapApp/PrivacyInfo.xcprivacy` and the permission strings
+  in `apps/ios/project.yml` in sync with any new API usage.
+- Update `store/play/data-safety.md` and `store/appstore/app-privacy.md` whenever
+  data handling changes, and keep the privacy policy accurate.
+- Read `docs/store-release.md` before changing signing, versioning, or store
+  configuration.
 
 Desktop voice uses bundled whisper.cpp: install `cmake` before building. Linux
 builds also need ALSA development headers (`libasound2-dev`).

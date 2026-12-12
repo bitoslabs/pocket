@@ -513,8 +513,8 @@ export default {
     pageTitle: 'Privacy Policy',
     badge: 'Local-First · Zero Tracking',
     title: 'PocketZap Privacy Policy',
-    updated: 'Last updated: December 6, 2026',
-    intro: 'PocketZap is a local-first personal finance ledger and private journal built by BitOS Labs. Your data belongs to you—we do not collect, sell, track, or store your personal information on our servers.',
+    updated: 'Last updated: December 12, 2026',
+    intro: 'PocketZap is a local-first personal finance ledger and private journal built by BitOS Labs. Your ledger and journal stay on your device. The optional AI assistant is the only feature that sends data to our servers, as described in section 7. We do not sell your data or use advertising trackers.',
     s1Title: '1. Local-First Data Storage',
     s1Body: 'All transactions, budgets, savings goals, categories, and journal entries are stored locally on your device (SQLite on Android, iOS, macOS, Windows, and Linux; IndexedDB/localStorage in the Web PWA). You can use PocketZap in Guest mode with zero account registration.',
     s2Title: '2. Nostr Relays & End-to-End Encryption',
@@ -527,6 +527,8 @@ export default {
     s5Body: 'You can export your ledger to CSV/JSON or permanently erase all local app data at any time from Settings. Uninstalling the app removes all local storage.',
     s6Title: '6. Contact & Open Source',
     s6Body: 'PocketZap is open source at github.com/bitoslabs/pocket. For privacy questions, please open an issue on GitHub or contact BitOS Labs via bitos.space.',
+    s7Title: '7. Optional AI Assistant',
+    s7Body: 'When you use the AI assistant, your message, any image you attach, and the minimum tool results needed to answer (for example a budget total or a short journal snippet) are sent over HTTPS to ai.bitdigo.com and authenticated with your Nostr public key. Requests are zero-retention by default: they are not stored, not used to train models, and not shared with advertisers. We store your public key and prepaid credit balance to meter usage. Voice input is transcribed on your device; raw audio is never uploaded. To delete your AI account data, contact us using the details in section 6.',
   },
 
   downloads: {

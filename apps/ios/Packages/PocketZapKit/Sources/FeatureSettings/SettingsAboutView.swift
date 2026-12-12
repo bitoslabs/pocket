@@ -1,6 +1,7 @@
 import SwiftUI
 import DesignSystem
 import CoreUI
+import AICore
 
 #if os(iOS)
 import UIKit
@@ -56,7 +57,11 @@ internal struct SettingsAboutView: View {
             heroCard
             whatsInsideCard
             contributorCard
-            donateCard
+            // Direct Lightning tips are hidden in App Store builds; external
+            // payment calls to action violate Guideline 3.1.1.
+            if !AIConfig.isStoreBuild {
+                donateCard
+            }
 
             Text("By BitOS · v\(appVersion) · Powered by the open social economy.")
                 .font(.caption2)

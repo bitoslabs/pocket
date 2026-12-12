@@ -12,6 +12,7 @@
     "build:check": "node scripts/check-build.mjs",
     "deploy:check": "node deploy/check.mjs",
     "deploy:list": "node deploy/check.mjs --list",
+    "store:check": "node scripts/release/store-preflight.mjs",
     "dev:web": "npx serve apps/web"
   }
 }

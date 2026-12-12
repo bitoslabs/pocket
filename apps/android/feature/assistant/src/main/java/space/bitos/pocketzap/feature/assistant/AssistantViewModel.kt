@@ -20,6 +20,7 @@ import space.bitos.pocketzap.core.ai.AiException
 import space.bitos.pocketzap.core.ai.AiToolCall
 import space.bitos.pocketzap.core.ai.AiTools
 import space.bitos.pocketzap.core.ai.AiTransactionDraft
+import space.bitos.pocketzap.core.ai.BuildConfig
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.TxTypes
@@ -274,6 +275,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun openTopup() {
+        // Play and the App Store require their own billing for in-app digital
+        // goods; store builds keep the free tier and hide the Lightning flow.
+        if (BuildConfig.STORE_BUILD) {
+            state = state.copy(error = "Your AI credits are empty. Try again later.")
+            return
+        }
         paymentJob?.cancel()
         state = state.copy(
             showTopup = true,
@@ -458,8 +465,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             throw e
         } catch (e: AiException) {
             if (e.isPaymentRequired) {
-                append(AssistantMessage(id = nextId++, role = AssistantMessage.Role.ASSISTANT, text = "Your AI credits are empty. Top up to keep chatting."))
-                openTopup()
+                val message = if (BuildConfig.STORE_BUILD) {
+                    "Your AI credits are empty. Try again later."
+                } else {
+                    "Your AI credits are empty. Top up to keep chatting."
+                }
+                append(AssistantMessage(id = nextId++, role = AssistantMessage.Role.ASSISTANT, text = message))
+                if (!BuildConfig.STORE_BUILD) openTopup()
             } else {
                 state = state.copy(error = e.message)
             }

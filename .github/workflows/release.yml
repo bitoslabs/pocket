@@ -1,4 +1,4 @@
-name: Release (APK, macOS, Windows, Linux)
+name: Release (AAB, APK, macOS, iOS, Windows, Linux)
 
 on:
   push:
@@ -117,33 +117,29 @@ jobs:
             echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
           fi
 
-      - name: Assemble Android Release APK
-        working-directory: apps/android
+      - name: Package Android AAB + APK
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease \
-            -PversionName="${{ needs.prepare.outputs.version }}" \
-            -PversionCode="${{ needs.prepare.outputs.version_code }}" \
-            --no-daemon
-
-      - name: Stage APK artifact
-        run: |
-          mkdir -p dist/android
-          APK_SRC="$(find apps/android/app/build/outputs/apk/release -name '*.apk' | head -n 1)"
-          if [ -z "$APK_SRC" ]; then
-            echo "Error: Release APK not found" >&2
-            exit 1
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            ./scripts/release/package-android.sh --skip-rust \
+              --version "${{ needs.prepare.outputs.version }}" \
+              --version-code "${{ needs.prepare.outputs.version_code }}"
+          else
+            echo "No Android upload keystore configured; building a direct-distribution artifact."
+            ./scripts/release/package-android.sh --skip-rust --direct \
+              --version "${{ needs.prepare.outputs.version }}" \
+              --version-code "${{ needs.prepare.outputs.version_code }}"
           fi
-          cp "$APK_SRC" "dist/android/PocketZap-${{ needs.prepare.outputs.version }}-android.apk"
-          ls -lh dist/android/
 
       - uses: actions/upload-artifact@v4
         with:
           name: artifact-android
-          path: dist/android/*.apk
+          path: |
+            dist/android/*.aab
+            dist/android/*.apk
           if-no-files-found: error
 
   build-macos:
@@ -195,6 +191,41 @@ jobs:
           path: |
             dist/macos/*.dmg
             dist/macos/*.zip
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS (validation archive)
+    needs: prepare
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core -> target
+          key: ios-ffi
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # Signing needs an Apple team, certificate, and provisioning profile.
+      # This job always produces an unsigned .xcarchive so compile regressions
+      # are caught; create the signed IPA locally with:
+      #   IOS_TEAM_ID=... make package-ios
+      - name: Build unsigned iOS archive
+        run: |
+          ./scripts/release/package-ios.sh --unsigned \
+            --version "${{ needs.prepare.outputs.version }}" \
+            --build-number "${{ needs.prepare.outputs.version_code }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifact-ios-archive
+          path: dist/ios/*.xcarchive.zip
           if-no-files-found: error
 
   build-windows:
@@ -262,7 +293,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: [prepare, build-android, build-macos, build-windows, build-linux]
+    needs: [prepare, build-android, build-macos, build-ios, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

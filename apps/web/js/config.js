@@ -9,7 +9,7 @@ export const config = {
     // App metadata
     app: {
         name: 'PocketZap',
-        version: '0.1.4',
+        version: '0.1.5',
         description: 'Sovereign ledger & private journal by bitOS',
         homepage: 'https://bitos.space',
         repository: 'https://github.com/bitoslabs/pocket'

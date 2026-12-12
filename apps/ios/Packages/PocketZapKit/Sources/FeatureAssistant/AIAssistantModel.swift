@@ -436,10 +436,16 @@ public final class AIAssistantModel {
                     break
                 }
                 if let aiError = error as? AIError, aiError.isPaymentRequired {
-                    messages.append(
-                        ChatItem(role: .assistant, text: "Your AI credits are empty. Top up to keep chatting.")
-                    )
-                    await loadTopup()
+                    if AIConfig.isStoreBuild {
+                        messages.append(
+                            ChatItem(role: .assistant, text: "Your AI credits are empty. Try again later.")
+                        )
+                    } else {
+                        messages.append(
+                            ChatItem(role: .assistant, text: "Your AI credits are empty. Top up to keep chatting.")
+                        )
+                        await loadTopup()
+                    }
                 } else {
                     messages.append(ChatItem(role: .assistant, text: error.localizedDescription))
                 }

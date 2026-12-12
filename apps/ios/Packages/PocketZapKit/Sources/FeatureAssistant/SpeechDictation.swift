@@ -110,7 +110,7 @@ final class SpeechDictation: ObservableObject {
 
 private func requestMicrophoneAccess(_ completion: @escaping @Sendable (Bool) -> Void) {
     #if os(iOS)
-    AVAudioSession.sharedInstance().requestRecordPermission(completion)
+    AVAudioApplication.requestRecordPermission(completionHandler: completion)
     #elseif os(macOS)
     AVCaptureDevice.requestAccess(for: .audio, completionHandler: completion)
     #endif

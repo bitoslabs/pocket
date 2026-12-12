@@ -128,6 +128,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.Locale
+import space.bitos.pocketzap.core.ai.BuildConfig
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.rustbridge.AssetPosition
 import space.bitos.pocketzap.core.rustbridge.AssetSubtypes
@@ -219,7 +220,12 @@ private enum class SettingsPage(
         Icons.Filled.Backup, 0xFF5856D6L, 0xFF5E5CE6L,
     ),
     About(
-        "about", "About PocketZap", "Version, source code, contributor & donate",
+        "about", "About PocketZap",
+        if (BuildConfig.STORE_BUILD) {
+            "Version, source code & contributor"
+        } else {
+            "Version, source code, contributor & donate"
+        },
         Icons.Filled.Info, 0xFFFF9500L, 0xFFFF9F0AL,
     ),
 }
@@ -851,8 +857,10 @@ private fun SettingsHome(
                     Column(Modifier.weight(1f)) {
                         Text("AI assistant", fontWeight = FontWeight.SemiBold, color = PzColors.text)
                         Text(
-                            state.aiBalance?.let { "${formatAmount(it.toDoubleOrNull() ?: 0.0)} credits · tap to open & top up" }
-                                ?: "Tap to open Assistant & check credits",
+                            state.aiBalance?.let {
+                                "${formatAmount(it.toDoubleOrNull() ?: 0.0)} credits" +
+                                    if (BuildConfig.STORE_BUILD) "" else " · tap to open & top up"
+                            } ?: "Tap to open Assistant & check credits",
                             fontSize = 11.sp,
                             color = PzColors.muted,
                         )

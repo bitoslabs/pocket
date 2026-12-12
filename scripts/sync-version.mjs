@@ -24,7 +24,11 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
 }
 
 const [major, minor, patch] = version.split('.').map(Number);
-const buildNumber = Math.max(1, major * 10000 + minor * 100 + patch);
+// Android versionCode and iOS CFBundleVersion share one monotonic number.
+// The 100000 base keeps new builds above the legacy 1.0.x store builds
+// (1.0.1 -> 10101) and leaves room for future major versions. VERSION must
+// never move backwards; see docs/store-release.md.
+const buildNumber = 100000 + major * 10000 + minor * 100 + patch;
 
 const targets = [
   {

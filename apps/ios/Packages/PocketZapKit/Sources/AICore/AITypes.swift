@@ -266,4 +266,16 @@ public enum AIConfig {
     public static let appKey = ""
     public static let requestTimeout: TimeInterval = 60
     public static let refreshSkew: TimeInterval = 30
+
+    /// Store builds hide the Lightning credit top-up flow: the App Store and
+    /// Google Play require their own billing for in-app digital goods.
+    /// `package-ios.sh` sets `PZ_STORE_BUILD=YES` for App Store archives.
+    public static var isStoreBuild: Bool {
+        let value = Bundle.main.object(forInfoDictionaryKey: "PZStoreBuild")
+        if let flag = value as? Bool { return flag }
+        if let text = value as? String {
+            return ["YES", "TRUE", "1"].contains(text.uppercased())
+        }
+        return false
+    }
 }

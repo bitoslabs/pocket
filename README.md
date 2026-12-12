@@ -178,10 +178,11 @@ cargo run --manifest-path apps/linux/Cargo.toml
 
 | Command | What it does |
 | :--- | :--- |
-| `make test-all` | Web tests, build/deploy checks, Rust tests, clippy, layer and i18n checks |
+| `make test-all` | Web tests, build/deploy checks, Rust tests, clippy, layer/i18n/version checks, store preflight |
 | `make test-web` | Precache check + Node test suite |
 | `make check-web` | Web build and deploy integrity checks |
 | `make test-rust` / `make clippy-rust` | Rust tests / strict lints |
+| `make check-ios` | Compile the iOS app for the simulator |
 | `make check-macos` | Compile the macOS SwiftUI package |
 | `make check-desktop` | Compile-check Windows and Linux shells |
 | `make sync-i18n` | Validate `en`/`th`/`lo` key parity |
@@ -189,8 +190,23 @@ cargo run --manifest-path apps/linux/Cargo.toml
 | `make build-apple` | Build the Apple `xcframework` |
 | `make build-android` | Cross-compile the Android native core |
 | `make build-desktop` | Build the host desktop native library |
+| `make store-check` | Validate store metadata, permissions, icons, and versioning |
+| `make package-android` | Build the signed Play AAB + APK into `dist/android/` |
+| `make package-ios` | Archive + export the App Store IPA into `dist/ios/` |
 
 Run `make help` for the full list.
+
+## Store releases
+
+- **Google Play:** `make package-android` → upload the AAB from `dist/android/`.
+- **Apple App Store:** `IOS_TEAM_ID=… make package-ios` → upload the IPA from
+  `dist/ios/` with Transporter, or run `make package-ios-upload`.
+- **Full runbook:** [`docs/store-release.md`](docs/store-release.md) covers
+  one-time store setup, signing, versioning, Data safety / App Privacy answers,
+  and troubleshooting.
+- Store builds hide the Lightning AI-credit top-up and Donate tip card; Play
+  Billing and StoreKit are required before selling credits inside the mobile
+  apps.
 
 ## Data and privacy
 
@@ -198,9 +214,12 @@ Run `make help` for the full list.
 - Signing and encryption use a locally stored key, or the NIP-07 extension on web.
 - Journal entries are encrypted before they leave the device.
 - Guest-mode data is stored unencrypted until an account is connected; the app surfaces this with a dismissible notice.
+- The optional AI assistant sends only the minimum tool aggregates and attachments to `ai.bitdigo.com`, with zero retention by default. See the [privacy policy](https://pocket.bitos.space/privacy.html).
 - Sync merge is last-write-wins; see [known limitations](docs/architecture.md#known-limitations).
 
 ## Documentation
+
+All docs are indexed in [`docs/README.md`](docs/README.md).
 
 | Document | Contents |
 | :--- | :--- |
@@ -208,7 +227,10 @@ Run `make help` for the full list.
 | [`docs/rust-contract.md`](docs/rust-contract.md) | Rust workspace crate graph and engine internals |
 | [`docs/native-ffi-contract.md`](docs/native-ffi-contract.md) | Every C ABI method and record shape (ABI v2) |
 | [`docs/clean-code.md`](docs/clean-code.md) | Code quality conventions for the monorepo |
+| [`docs/ops-release.md`](docs/ops-release.md) | CI, GitHub releases, and desktop packaging |
+| [`docs/store-release.md`](docs/store-release.md) | Play Store and App Store submission runbook |
 | [`docs/integrations/bdgo-ai-service.md`](docs/integrations/bdgo-ai-service.md) | AI assistant implementation guide: NIP-98/JWT auth, SSE chat, local tools, top-ups |
+| [`store/README.md`](store/README.md) | Store listing copy, data safety, and graphics checklist |
 | [`deploy/site.md`](deploy/site.md) | Production deployment and caching notes |
 
 ## License

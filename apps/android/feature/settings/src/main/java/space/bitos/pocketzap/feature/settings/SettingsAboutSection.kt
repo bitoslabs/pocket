@@ -45,7 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import space.bitos.pocketzap.core.ui.PzBrandMark
+import space.bitos.pocketzap.core.ai.BuildConfig
 import space.bitos.pocketzap.core.ui.PzBrandMark
 import space.bitos.pocketzap.core.ui.PzCard
 import space.bitos.pocketzap.core.ui.PzColors
@@ -241,57 +241,60 @@ internal fun AboutSection(
             }
         }
 
-        // Donate
-        PzCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+        // Direct Lightning tips are hidden in Play builds; external payment
+        // calls to action conflict with the store billing policies.
+        if (!BuildConfig.STORE_BUILD) {
+            PzCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Donate",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = PzColors.text,
+                    )
+                    AboutPillBadge(text = "⚡ sats", highlighted = true)
+                }
+
                 Text(
-                    text = "Donate",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = PzColors.text,
+                    text = "Support the maintainer with a Lightning zap. No middlemen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PzColors.text2,
                 )
-                AboutPillBadge(text = "⚡ sats", highlighted = true)
-            }
 
-            Text(
-                text = "Support the maintainer with a Lightning zap. No middlemen.",
-                style = MaterialTheme.typography.bodySmall,
-                color = PzColors.text2,
-            )
-
-            AboutNostrKeyBox(
-                icon = Icons.Filled.Bolt,
-                label = "Maintainer",
-                npub = PocketZapAboutInfo.OWNER_NPUB,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AboutActionButton(
+                AboutNostrKeyBox(
                     icon = Icons.Filled.Bolt,
-                    text = "Zap on Nostr",
-                    primary = true,
-                    onClick = {
-                        openUrl("${PocketZapAboutInfo.NJUMP_BASE}${PocketZapAboutInfo.OWNER_NPUB}")
-                    },
-                    modifier = Modifier.weight(1f),
+                    label = "Maintainer",
+                    npub = PocketZapAboutInfo.OWNER_NPUB,
                 )
-                AboutActionButton(
-                    icon = Icons.Filled.ContentCopy,
-                    text = "Copy npub",
-                    primary = false,
-                    onClick = {
-                        clipboard.setText(AnnotatedString(PocketZapAboutInfo.OWNER_NPUB))
-                        onMessage("Owner npub copied")
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AboutActionButton(
+                        icon = Icons.Filled.Bolt,
+                        text = "Zap on Nostr",
+                        primary = true,
+                        onClick = {
+                            openUrl("${PocketZapAboutInfo.NJUMP_BASE}${PocketZapAboutInfo.OWNER_NPUB}")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    AboutActionButton(
+                        icon = Icons.Filled.ContentCopy,
+                        text = "Copy npub",
+                        primary = false,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(PocketZapAboutInfo.OWNER_NPUB))
+                            onMessage("Owner npub copied")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 

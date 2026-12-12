@@ -1,4 +1,4 @@
-.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n sync-version check-version icons build-apple build-android build-desktop check-macos check-desktop devices install-android release-version package-macos package-linux
+.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n sync-version check-version icons build-apple build-android build-desktop check-macos check-desktop check-ios devices install-android release-version package-macos package-linux package-android package-android-direct package-ios package-ios-upload store-check
 
 # Homebrew installs rustup keg-only; put its cargo/rustc proxies on PATH when no
 # system Rust is present so the CARGO_BIN fallback can resolve rustc.
@@ -55,8 +55,14 @@ help:
 	@echo "  make release-version Print the next auto-resolved release version & tag"
 	@echo "  make package-macos  Build & package macOS .dmg and .zip into dist/macos/"
 	@echo "  make package-linux  Build & package Linux .tar.gz and .deb into dist/linux/"
+	@echo "  make package-android Build signed Play AAB + APK into dist/android/ (needs a keystore)"
+	@echo "  make package-android-direct Build an APK/AAB for direct distribution (keeps AI top-up)"
+	@echo "  make package-ios    Archive + export the App Store IPA into dist/ios/ (needs IOS_TEAM_ID)"
+	@echo "  make package-ios-upload Archive, export, validate, and upload the IPA"
+	@echo "  make store-check    Validate store metadata, permissions, icons, and versioning"
+	@echo "  make check-ios      Compile the iOS app for the simulator (needs make build-apple)"
 
-test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n check-version
+test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n check-version store-check
 
 check-layers:
 	cd rust-core && $(CARGO_BIN) run --quiet -p xtask -- layers
@@ -171,3 +177,25 @@ package-macos:
 
 package-linux:
 	@./scripts/release/package-linux.sh
+
+package-android:
+	@./scripts/release/package-android.sh
+
+package-android-direct:
+	@./scripts/release/package-android.sh --direct
+
+package-ios:
+	@./scripts/release/package-ios.sh
+
+package-ios-upload:
+	@./scripts/release/package-ios.sh --upload
+
+store-check:
+	@node scripts/release/store-preflight.mjs
+
+check-ios:
+	@test -d apps/ios/Artifacts/PocketZapCoreFFI.xcframework || (echo "Run 'make build-apple' first."; exit 1)
+	cd $(IOS_DIR) && xcodegen generate
+	xcodebuild -project $(IOS_PROJECT) -scheme $(IOS_SCHEME) -configuration Debug \
+		-destination 'generic/platform=iOS Simulator' \
+		CODE_SIGNING_ALLOWED=NO build

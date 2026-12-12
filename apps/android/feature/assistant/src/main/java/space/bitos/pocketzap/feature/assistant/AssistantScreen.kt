@@ -92,6 +92,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import space.bitos.pocketzap.core.ai.AiTransactionDraft
+import space.bitos.pocketzap.core.ai.BuildConfig
 import space.bitos.pocketzap.core.designsystem.PocketZapSpacing
 import space.bitos.pocketzap.core.ui.LocalPzLocalization
 import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
@@ -281,12 +282,14 @@ fun AssistantScreen(
                     attachment = null
                 },
             )
-            PzHeaderIconButton(
-                icon = Icons.Filled.Bolt,
-                contentDescription = "Top up AI credits",
-                accentStyle = true,
-                onClick = viewModel::openTopup,
-            )
+            if (!BuildConfig.STORE_BUILD) {
+                PzHeaderIconButton(
+                    icon = Icons.Filled.Bolt,
+                    contentDescription = "Top up AI credits",
+                    accentStyle = true,
+                    onClick = viewModel::openTopup,
+                )
+            }
         }
 
         state.error?.let {

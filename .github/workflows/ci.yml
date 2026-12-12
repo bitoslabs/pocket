@@ -62,6 +62,30 @@ jobs:
       - name: Build macOS SwiftPM package
         run: make check-macos
 
+  check-ios:
+    name: Check iOS (SwiftUI)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core -> target
+          key: ios-ffi
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build the iOS core xcframework
+        run: make build-apple
+
+      - name: Compile the iOS app for the simulator
+        run: make check-ios
+
   check-linux:
     name: Check Linux Desktop
     runs-on: ubuntu-latest

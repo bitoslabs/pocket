@@ -240,7 +240,9 @@ public struct SettingsView: View {
                         settingsRow(
                             icon: "info.circle.fill",
                             title: i18n.t("profile.aboutApp"),
-                            subtitle: "v\(appVersion) · bitOS · Source & Donate"
+                            subtitle: AIConfig.isStoreBuild
+                                ? "v\(appVersion) · bitOS · Source"
+                                : "v\(appVersion) · bitOS · Source & Donate"
                         ) {
                             detail(i18n.t("nav.about")) {
                                 SettingsAboutView(appVersion: appVersion)
@@ -278,9 +280,13 @@ public struct SettingsView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            Text("Pay-as-you-go credits are spent only when you chat. Top up from the Assistant tab with Lightning.")
-                .font(.caption)
-                .foregroundStyle(PocketZapColors.text2)
+            Text(
+                AIConfig.isStoreBuild
+                    ? "Credits are spent only when you chat."
+                    : "Pay-as-you-go credits are spent only when you chat. Top up from the Assistant tab with Lightning."
+            )
+            .font(.caption)
+            .foregroundStyle(PocketZapColors.text2)
             Text("Zero-retention by default: only tool aggregates and short journal snippets leave the device. Raw journal text and private keys are never sent.")
                 .font(.caption2)
                 .foregroundStyle(PocketZapColors.muted)

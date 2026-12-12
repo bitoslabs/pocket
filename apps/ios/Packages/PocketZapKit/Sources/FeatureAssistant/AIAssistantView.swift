@@ -80,12 +80,14 @@ public struct AIAssistantView: View {
                 photoItem = nil
                 assistant.newChat()
             }
-            PocketZapHeaderIconButton(
-                systemImage: "bolt.badge.plus",
-                label: "Top up AI credits",
-                accentStyle: true
-            ) {
-                Task { await assistant.loadTopup() }
+            if !AIConfig.isStoreBuild {
+                PocketZapHeaderIconButton(
+                    systemImage: "bolt.badge.plus",
+                    label: "Top up AI credits",
+                    accentStyle: true
+                ) {
+                    Task { await assistant.loadTopup() }
+                }
             }
         }
         .padding(.horizontal, PocketZapSpacing.lg)

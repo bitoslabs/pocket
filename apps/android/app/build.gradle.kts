@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -12,8 +14,12 @@ val pocketZapVersionName = rootProject.file("../../VERSION")
     ?: "1.0.0"
 
 val pocketZapVersionParts = pocketZapVersionName.split('.').map(String::toInt)
+// 100000 base = above the legacy 1.0.x builds (1.0.1 -> 10101) and keeps room
+// for future majors. Keep in sync with scripts/sync-version.mjs and
+// scripts/release/resolve-version.sh.
 val pocketZapVersionCode = (
-    pocketZapVersionParts[0] * 10000 +
+    100000 +
+        pocketZapVersionParts[0] * 10000 +
         pocketZapVersionParts[1] * 100 +
         pocketZapVersionParts[2]
     ).coerceAtLeast(1)
@@ -30,16 +36,35 @@ android {
         versionName = (project.findProperty("versionName") as String?) ?: pocketZapVersionName
     }
 
-    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    // Release signing can come from CI environment variables or a local
+    // apps/android/keystore.properties file (gitignored). Never commit either.
+    val keystoreProperties = Properties().apply {
+        val file = rootProject.file("keystore.properties")
+        if (file.isFile) file.inputStream().use { load(it) }
+    }
+    fun signingValue(env: String, key: String): String? =
+        System.getenv(env)?.takeIf { it.isNotBlank() }
+            ?: keystoreProperties.getProperty(key)?.takeIf { it.isNotBlank() }
+
+    val keystorePath = signingValue("ANDROID_KEYSTORE_PATH", "storeFile")
     val hasReleaseKeystore = !keystorePath.isNullOrBlank() && file(keystorePath).exists()
+    val requireReleaseSigning =
+        (project.findProperty("requireSigning") as String?)?.toBoolean() == true
+
+    if (requireReleaseSigning && !hasReleaseKeystore) {
+        throw GradleException(
+            "A release keystore is required for store builds. Set ANDROID_KEYSTORE_PATH " +
+                "or apps/android/keystore.properties (see docs/store-release.md).",
+        )
+    }
 
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {
                 storeFile = file(keystorePath!!)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+                storePassword = signingValue("ANDROID_KEYSTORE_PASSWORD", "storePassword") ?: ""
+                keyAlias = signingValue("ANDROID_KEY_ALIAS", "keyAlias") ?: ""
+                keyPassword = signingValue("ANDROID_KEY_PASSWORD", "keyPassword") ?: ""
             }
         }
     }
@@ -55,6 +80,14 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+    }
+
+    bundle {
+        language {
+            // The app switches between en/th/lo in-app; Play must not strip
+            // resource languages that the current device locale does not use.
+            enableSplit = false
         }
     }
 

@@ -64,8 +64,10 @@ else
 fi
 
 IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<< "$VERSION"
-# Monotonic Android versionCode: e.g. 1.0.0 -> 10000, 1.2.3 -> 10203
-VERSION_CODE=$(( V_MAJOR * 10000 + V_MINOR * 100 + V_PATCH ))
+# Monotonic Android versionCode / iOS CFBundleVersion. The 100000 base keeps
+# new builds above the legacy 1.0.x store builds (1.0.1 -> 10101); VERSION must
+# never move backwards. Keep in sync with scripts/sync-version.mjs.
+VERSION_CODE=$(( 100000 + V_MAJOR * 10000 + V_MINOR * 100 + V_PATCH ))
 if (( VERSION_CODE < 1 )); then
   VERSION_CODE=1
 fi

@@ -7,7 +7,17 @@ plugins {
 android {
     namespace = "space.bitos.pocketzap.core.ai"
     compileSdk = 36
-    defaultConfig { minSdk = 26 }
+    defaultConfig {
+        minSdk = 26
+        // Store builds hide the Lightning credit top-up flow: Google Play and
+        // the App Store require their own billing for in-app digital goods.
+        buildConfigField(
+            "boolean",
+            "STORE_BUILD",
+            (project.findProperty("storeBuild") as String? ?: "false"),
+        )
+    }
+    buildFeatures { buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

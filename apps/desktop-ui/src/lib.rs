@@ -1784,7 +1784,7 @@ impl DesktopApp {
         self.cancel_auto_sync();
         match self.core.erase_all_data(now_ms()) {
             Ok(()) => {
-                self.ai_client.clear();
+                self.ai_client.logout();
                 self.ai_messages.clear();
                 self.ai_history.clear();
                 self.ai_balance = None;
@@ -6524,7 +6524,7 @@ impl DesktopApp {
                     let result = self.core.logout(now_ms());
                     match result {
                         Ok(()) => {
-                            self.ai_client.clear();
+                            self.ai_client.logout();
                             self.ai_messages.clear();
                             self.ai_history.clear();
                             self.ai_balance = None;

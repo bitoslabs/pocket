@@ -9,7 +9,7 @@ const ROOT_DIR = process.cwd();
 const IOS_DIR = process.env.IOS_DIR || 'apps/ios';
 const IOS_PROJECT = process.env.IOS_PROJECT || `${IOS_DIR}/PocketZapApp.xcodeproj`;
 const IOS_SCHEME = process.env.IOS_SCHEME || 'PocketZapApp';
-const IOS_APP_ID = process.env.IOS_APP_ID || 'space.bitos.pocketzap';
+const IOS_APP_ID = process.env.IOS_APP_ID || 'com.bitdigo.pocketzap';
 const IOS_DERIVED_DATA = process.env.IOS_DERIVED_DATA || resolve(ROOT_DIR, IOS_DIR, 'DerivedData');
 const IOS_APP_PATH =
   process.env.IOS_APP_PATH ||

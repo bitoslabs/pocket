@@ -130,6 +130,8 @@ export const config = {
     ai: {
         baseUrl: 'https://ai.bitdigo.com',
         appId: 'pocketzap',
+        // Required at sign-in only when the service sets REQUIRE_APP_KEYS=true.
+        appKey: '',
         tokenRefreshSkewMs: 30000,
         requestTimeoutMs: 60000
     }

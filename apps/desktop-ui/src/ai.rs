@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 
 pub const BASE_URL: &str = "https://ai.bitdigo.com";
 pub const APP_ID: &str = "pocketzap";
+/// Set when the service enables `REQUIRE_APP_KEYS`; inject at build time.
+pub const APP_KEY: &str = "";
 pub const TOOL_NAMES: [&str; 5] = [
     "get_monthly_budget_status",
     "get_spending_by_category",
@@ -92,6 +94,24 @@ impl AiClient {
         if let Some(path) = self.session_path.as_ref() {
             let _ = fs::remove_file(path);
         }
+    }
+
+    /// Revoke the refresh session server-side (best effort, off-thread), then
+    /// clear local credentials.
+    pub fn logout(&self) {
+        let refresh = self
+            .tokens
+            .lock()
+            .ok()
+            .map(|tokens| tokens.refresh.clone())
+            .unwrap_or_default();
+        if !refresh.is_empty() {
+            std::thread::spawn(move || {
+                let body = json!({ "refreshToken": refresh });
+                let _ = call("POST", "/v1/auth/logout", Some(body), None);
+            });
+        }
+        self.clear();
     }
 
     /// Return a valid access token, refreshing or signing in when needed.
@@ -332,12 +352,15 @@ impl AiClient {
             "saveSession": false,
         });
         let url = format!("{BASE_URL}/v1/ai/chat");
-        let result = ureq::post(&url)
+        let mut request = ureq::post(&url)
             .set("X-App-Id", APP_ID)
             .set("Content-Type", "application/json")
             .set("Accept", "text/event-stream")
-            .set("Authorization", &format!("Bearer {access}"))
-            .send_string(&payload.to_string());
+            .set("Authorization", &format!("Bearer {access}"));
+        if !APP_KEY.is_empty() {
+            request = request.set("X-App-Key", APP_KEY);
+        }
+        let result = request.send_string(&payload.to_string());
 
         let response = match result {
             Ok(response) => response,
@@ -427,6 +450,9 @@ fn call(
 ) -> Result<(u16, String), String> {
     let url = format!("{BASE_URL}{path}");
     let mut request = ureq::request(method, &url).set("X-App-Id", APP_ID);
+    if !APP_KEY.is_empty() {
+        request = request.set("X-App-Key", APP_KEY);
+    }
     if let Some(token) = access {
         request = request.set("Authorization", &format!("Bearer {token}"));
     }

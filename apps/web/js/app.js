@@ -139,7 +139,8 @@ class App {
         });
 
         eventBus.on(Events.AUTH_LOGOUT, async () => {
-            aiAuthService.clear();
+            // Best effort server-side revoke; clears local state either way.
+            void aiAuthService.logout();
             zapService.unsubscribe();
             journalService.unsubscribe();
             store.set('transactions', []);

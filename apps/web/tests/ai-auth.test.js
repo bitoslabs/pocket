@@ -2,11 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  aiAuthHeaders,
   buildNip98Event,
   bytesToHex,
   nip98Authorization,
   sha256Hex,
 } from '../js/services/ai-auth-service.js';
+
+test('aiAuthHeaders includes the app key only when configured', () => {
+  assert.deepEqual(aiAuthHeaders({ appId: 'pocketzap', appKey: '', hasBody: true }), {
+    Accept: 'application/json',
+    'X-App-Id': 'pocketzap',
+    'Content-Type': 'application/json',
+  });
+  assert.equal(
+    aiAuthHeaders({ appId: 'pocketzap', appKey: 'secret' })['X-App-Key'],
+    'secret'
+  );
+});
 
 test('sha256Hex hashes UTF-8 text as lowercase hex', async () => {
   assert.equal(

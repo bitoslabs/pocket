@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import space.bitos.pocketzap.core.ai.AiSessionRevoker
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.security.SecretVault
 import space.bitos.pocketzap.core.security.UnlockPreferences
@@ -45,6 +46,17 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         bootstrap()
+    }
+
+    /**
+     * Revoke the previous identity's AI session without blocking the switch.
+     * The payload is captured before clearing so the fire-and-forget call has it.
+     */
+    private fun revokeStoredAiSession() {
+        val raw = runCatching { vault.readAiSession() }.getOrNull()
+        vault.clearAiSession()
+        if (raw == null || raw.isBlank()) return
+        viewModelScope.launch { AiSessionRevoker.revokeRaw(raw) }
     }
 
     fun bootstrap() {
@@ -209,7 +221,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                     return "error"
                 }
                 vault.saveRemoteSession(session)
-                vault.clearAiSession()
+                revokeStoredAiSession()
                 vault.clearNsec()
                 state = state.copy(
                     restored = false,
@@ -263,7 +275,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = repository.connectRemoteSigner(input.trim(), claimGuest = true)
                 vault.saveRemoteSession(result.session)
-                vault.clearAiSession()
+                revokeStoredAiSession()
                 vault.clearNsec()
                 state = state.copy(
                     restored = false,
@@ -294,7 +306,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val credentials = repository.importAccount(secret.trim(), claimGuest = true)
                 vault.clearRemoteSession()
                 vault.saveNsec(secret.trim())
-                vault.clearAiSession()
+                revokeStoredAiSession()
                 state = state.copy(
                     restored = false,
                     authenticated = true,
@@ -323,7 +335,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 vault.clearRemoteSession()
                 vault.saveNsec(nsec)
-                vault.clearAiSession()
+                revokeStoredAiSession()
                 state = state.copy(
                     restored = false,
                     authenticated = true,

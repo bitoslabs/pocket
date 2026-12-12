@@ -193,6 +193,8 @@ public struct AIToolOutcome: Sendable {
 public enum AIConfig {
     public static let baseURL = URL(string: "https://ai.bitdigo.com")!
     public static let appId = "pocketzap"
+    /// Set when the service enables `REQUIRE_APP_KEYS`; inject at build time.
+    public static let appKey = ""
     public static let requestTimeout: TimeInterval = 60
     public static let refreshSkew: TimeInterval = 30
 }

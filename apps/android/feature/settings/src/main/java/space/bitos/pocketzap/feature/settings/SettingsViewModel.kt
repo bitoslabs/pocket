@@ -394,7 +394,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 repository.importAccount(secret.trim(), claimGuest = true)
                 vault.clearRemoteSession()
                 vault.saveNsec(secret.trim())
-                vault.clearAiSession()
+                runCatching { aiClient.logout() }.onFailure { vault.clearAiSession() }
                 val authInfo = repository.authInfo()
                 val coreStatus = repository.coreStatus()
                 state = state.copy(
@@ -422,7 +422,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 }
                 vault.clearRemoteSession()
                 vault.saveNsec(nsec)
-                vault.clearAiSession()
+                runCatching { aiClient.logout() }.onFailure { vault.clearAiSession() }
                 val authInfo = repository.authInfo()
                 val coreStatus = repository.coreStatus()
                 state = state.copy(

@@ -16,7 +16,7 @@ ANDROID_DEV_ENV := ADB_BIN="$(ADB_BIN)" ANDROID_SDK="$(ANDROID_SDK)" ANDROID_APP
 IOS_DIR := apps/ios
 IOS_PROJECT := $(IOS_DIR)/PocketZapApp.xcodeproj
 IOS_SCHEME := PocketZapApp
-IOS_APP_ID := space.bitos.pocketzap
+IOS_APP_ID := com.bitdigo.pocketzap
 IOS_SIMULATOR ?=
 IOS_DERIVED_DATA := $(CURDIR)/$(IOS_DIR)/DerivedData
 IOS_APP_PATH := $(IOS_DERIVED_DATA)/Build/Products/Debug-iphonesimulator/$(IOS_SCHEME).app

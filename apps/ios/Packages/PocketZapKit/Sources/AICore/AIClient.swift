@@ -92,6 +92,28 @@ public final class AIClient {
         try? vault.wipeAISession()
     }
 
+    /// Revoke the refresh session server-side, then clear local credentials.
+    /// Best effort: local state is always cleared, even when offline.
+    public func logout() async {
+        if let refreshToken {
+            var request = URLRequest(
+                url: AIConfig.baseURL.appendingPathComponent("/v1/auth/logout")
+            )
+            request.httpMethod = "POST"
+            request.timeoutInterval = AIConfig.requestTimeout
+            request.setValue(AIConfig.appId, forHTTPHeaderField: "X-App-Id")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if !AIConfig.appKey.isEmpty {
+                request.setValue(AIConfig.appKey, forHTTPHeaderField: "X-App-Key")
+            }
+            request.httpBody = try? JSONEncoder().encode(
+                AIRefreshRequest(refreshToken: refreshToken)
+            )
+            _ = try? await URLSession.shared.data(for: request)
+        }
+        clear()
+    }
+
     // MARK: - Auth
 
     private func ensureAccessToken(force: Bool = false) async throws -> String {
@@ -199,6 +221,9 @@ public final class AIClient {
         request.httpMethod = method
         request.timeoutInterval = AIConfig.requestTimeout
         request.setValue(AIConfig.appId, forHTTPHeaderField: "X-App-Id")
+        if !AIConfig.appKey.isEmpty {
+            request.setValue(AIConfig.appKey, forHTTPHeaderField: "X-App-Key")
+        }
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         request.httpBody = body
         if authenticated {
@@ -243,6 +268,9 @@ public final class AIClient {
         request.httpMethod = "POST"
         request.timeoutInterval = 120
         request.setValue(AIConfig.appId, forHTTPHeaderField: "X-App-Id")
+        if !AIConfig.appKey.isEmpty {
+            request.setValue(AIConfig.appKey, forHTTPHeaderField: "X-App-Key")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         let token = try await ensureAccessToken()

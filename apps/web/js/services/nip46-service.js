@@ -26,10 +26,6 @@ const CONNECT_TIMEOUT = 120000;
 const REQUEST_TIMEOUT = 30000;
 const QR_TIMEOUT = 180000;
 
-// Dedicated NIP-46 relay used by the reference web clients (nostr-login,
-// window.nostr.js). General-purpose relays may drop ephemeral kind 24133 events.
-const DEDICATED_NIP46_RELAYS = ['wss://relay.nsec.app'];
-
 const randomHex = (bytes = 16) => {
     const data = new Uint8Array(bytes);
     crypto.getRandomValues(data);
@@ -161,7 +157,9 @@ class Nip46Service {
      */
     async connectNostrConnect({ relays, onUri, signal, onAuth } = {}) {
         const tools = this._tools();
-        const urls = normalizeRelays([...(relays || []), ...DEDICATED_NIP46_RELAYS]);
+        // Keep the first configured relay as the primary subscription relay; the
+        // signer and client then stay on the same relay set instead of switching.
+        const urls = normalizeRelays(relays);
         if (!urls.length) {
             throw new Error('No relay is available for the signer connection.');
         }
@@ -180,7 +178,7 @@ class Nip46Service {
         });
 
         onUri?.(uri);
-        console.info('[NIP-46] QR ready; listening on', urls);
+        console.info('[NIP-46] QR ready; primary relay:', urls[0], urls);
 
         let signer = null;
         let kept = false;
@@ -188,7 +186,7 @@ class Nip46Service {
         const connectPromise = BunkerSigner.fromURI(
             clientSecret,
             uri,
-            { onauth: onAuth },
+            { onauth: onAuth, skipSwitchRelays: true },
             connection.signal
         );
         try {

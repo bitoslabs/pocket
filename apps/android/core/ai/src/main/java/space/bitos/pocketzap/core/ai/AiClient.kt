@@ -27,9 +27,10 @@ import kotlinx.serialization.json.putJsonObject
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.security.SecretVault
 
-private const val BASE_URL = "https://ai.bitdigo.com"
-private const val APP_ID = "pocketzap"
-private const val REFRESH_SKEW_MS = 30_000L
+private const val BASE_URL = AiServiceConfig.BASE_URL
+private const val APP_ID = AiServiceConfig.APP_ID
+private const val APP_KEY = AiServiceConfig.APP_KEY
+private const val REFRESH_SKEW_MS = AiServiceConfig.REFRESH_SKEW_MS
 
 class AiClient(
     private val repository: PocketZapRepository,
@@ -76,6 +77,23 @@ class AiClient(
         refreshToken = null
         refreshExpiresAt = 0
         vault.clearAiSession()
+    }
+
+    /**
+     * Revoke the refresh session server-side, then clear local credentials.
+     * Best effort: local state is always cleared, even when offline.
+     */
+    suspend fun logout() {
+        val token = refreshToken
+        if (token != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val body = buildJsonObject { put("refreshToken", token) }.toString()
+                    http("POST", "/v1/auth/logout", body, authenticated = false)
+                }
+            }
+        }
+        clear()
     }
 
     // ---- Auth ---------------------------------------------------------------
@@ -186,6 +204,7 @@ class AiClient(
             readTimeout = 120_000
             useCaches = false
             setRequestProperty("X-App-Id", APP_ID)
+            if (APP_KEY.isNotBlank()) setRequestProperty("X-App-Key", APP_KEY)
             if (body != null) setRequestProperty("Content-Type", "application/json")
             if (authenticated && bearer != null) setRequestProperty("Authorization", "Bearer $bearer")
         }

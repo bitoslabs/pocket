@@ -86,7 +86,8 @@ public final class AIAssistantModel {
     public func clearSession() {
         chatTask?.cancel()
         paymentTask?.cancel()
-        client.clear()
+        // Best effort server-side revoke; local state clears when it completes.
+        Task { await client.logout() }
         history.removeAll()
         messages.removeAll()
         balanceUnits = nil

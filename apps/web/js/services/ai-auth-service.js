@@ -63,6 +63,26 @@ export function nip98Authorization(signedEvent) {
     return `Nostr ${btoa(JSON.stringify(signedEvent))}`;
 }
 
+/**
+ * Headers for auth calls. `X-App-Key` is only included when configured; the
+ * service requires it for an explicit app id once REQUIRE_APP_KEYS is on.
+ * @param {Object} [options]
+ * @param {string} [options.appId]
+ * @param {string} [options.appKey]
+ * @param {boolean} [options.hasBody]
+ * @returns {Object}
+ */
+export function aiAuthHeaders({
+    appId = config.ai.appId,
+    appKey = config.ai.appKey,
+    hasBody = false,
+} = {}) {
+    const headers = { Accept: 'application/json', 'X-App-Id': appId };
+    if (hasBody) headers['Content-Type'] = 'application/json';
+    if (appKey) headers['X-App-Key'] = appKey;
+    return headers;
+}
+
 class AiAuthService {
     constructor() {
         this._accessToken = null;
@@ -136,6 +156,28 @@ class AiAuthService {
         this._pending = null;
     }
 
+    /**
+     * Revoke the refresh session server-side, then clear local credentials.
+     * Best effort: local clear always runs, even when offline.
+     */
+    async logout() {
+        this._loadStoredRefresh();
+        const refreshToken = this._refreshToken;
+        if (refreshToken) {
+            try {
+                await fetch(`${config.ai.baseUrl}/v1/auth/logout`, {
+                    method: 'POST',
+                    headers: aiAuthHeaders({ hasBody: true }),
+                    body: JSON.stringify({ refreshToken }),
+                    keepalive: true,
+                });
+            } catch {
+                /* local sign-out still completes if the network call fails */
+            }
+        }
+        this.clear();
+    }
+
     /** Forget all in-memory and persisted AI credentials. */
     clear() {
         this._accessToken = null;
@@ -175,7 +217,7 @@ class AiAuthService {
     async _refresh() {
         const response = await fetch(`${config.ai.baseUrl}/v1/auth/refresh`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-App-Id': config.ai.appId },
+            headers: aiAuthHeaders({ hasBody: true }),
             body: JSON.stringify({ refreshToken: this._refreshToken }),
         });
         const data = await response.json().catch(() => ({}));
@@ -188,7 +230,7 @@ class AiAuthService {
     async _login() {
         const challengeRes = await fetch(`${config.ai.baseUrl}/v1/auth/challenge`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-App-Id': config.ai.appId },
+            headers: aiAuthHeaders({ hasBody: true }),
         });
         const challenge = await challengeRes.json().catch(() => ({}));
         if (!challengeRes.ok || !challenge?.challenge) {
@@ -207,7 +249,7 @@ class AiAuthService {
 
         const verifyRes = await fetch(`${config.ai.baseUrl}/v1/auth/verify`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-App-Id': config.ai.appId },
+            headers: aiAuthHeaders({ hasBody: true }),
             body: JSON.stringify({
                 event,
                 challenge: challenge.challenge,

@@ -68,6 +68,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
+import space.bitos.pocketzap.core.ai.AiCreditGift
 import space.bitos.pocketzap.core.ai.AiCreditPack
 import space.bitos.pocketzap.core.ui.PzColors
 import space.bitos.pocketzap.core.ui.PzPrimaryButton
@@ -130,11 +131,16 @@ internal fun AssistantTopupSheet(viewModel: AssistantViewModel) {
             } else {
                 TopupPackSelectionStep(
                     packs = state.packs,
+                    gifts = state.gifts,
+                    giftsLoading = state.giftsLoading,
+                    claimingGiftId = state.claimingGiftId,
+                    giftNotice = state.giftNotice,
                     loading = state.packsLoading,
                     packsError = state.packsError,
                     creatingPackId = if (state.topupPhase == TopupPhase.CREATING) state.selectedPack?.id else null,
                     error = state.error,
                     onSelectPack = viewModel::createTopup,
+                    onClaimGift = viewModel::claimGift,
                     onRetry = viewModel::retryLoadPacks,
                 )
             }
@@ -224,13 +230,71 @@ private fun TopupSheetHeader(
 @Composable
 private fun TopupPackSelectionStep(
     packs: List<AiCreditPack>,
+    gifts: List<AiCreditGift>,
+    giftsLoading: Boolean,
+    claimingGiftId: String?,
+    giftNotice: String?,
     loading: Boolean,
     packsError: String?,
     creatingPackId: String?,
     error: String?,
     onSelectPack: (AiCreditPack) -> Unit,
+    onClaimGift: (AiCreditGift) -> Unit,
     onRetry: () -> Unit,
 ) {
+    if (giftsLoading && gifts.isEmpty()) {
+        Text(
+            text = "Checking for gifts…",
+            fontSize = 12.sp,
+            color = PzColors.muted,
+        )
+    }
+
+    gifts.forEach { gift ->
+        val claiming = claimingGiftId == gift.id
+        val shape = RoundedCornerShape(16.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(PzColors.zap.copy(alpha = 0.08f))
+                .border(1.dp, PzColors.zap.copy(alpha = 0.35f), shape)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = gift.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.text,
+                )
+                gift.message?.let { message ->
+                    Text(text = message, fontSize = 12.sp, color = PzColors.muted)
+                }
+                Text(
+                    text = "+${formatCreditNumber(gift.amountUnits)} credits",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PzColors.zap,
+                )
+            }
+            PzPrimaryButton(
+                text = if (claiming) "Claiming…" else "Claim",
+                enabled = claimingGiftId == null,
+                onClick = { onClaimGift(gift) },
+            )
+        }
+    }
+
+    giftNotice?.let { notice ->
+        Text(text = notice, fontSize = 12.sp, color = PzColors.zap, fontWeight = FontWeight.Medium)
+    }
+
     Text(
         text = "Choose a pack. Credits are added automatically after the Lightning invoice is paid.",
         fontSize = 13.sp,

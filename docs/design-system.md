@@ -18,6 +18,8 @@ This guide defines the canonical UX/UI rules for PocketZap's native apps (`apps/
 **Rules:**
 - **Single Primary Create Action:** Do **not** add floating action buttons (FABs) or duplicate `+` / `"New …"` buttons in page headers when the bottom bar's center `+ Add` already creates items for that tab.
 - **Tab ↔ Title Parity:** The page header title must match the bottom tab label (`Home` greeting, `Ledger`, `Goals`, `Journal`).
+- **Phones — Floating Icon-Only Bar:** Phone-class layouts (iPhone; Android phones incl. Flip cover and narrow displays) render a **floating, fully-rounded capsule bar** (surface fill, hairline `borderSoft` stroke, no shadow, ~14dp side and 8dp bottom margins, 64dp tall) with **icon-only** slots. The active slot gets a rounded `accent @ 14%` background behind a `24dp` icon (`52×40`, `18dp` radius) plus the accent tint, so the selection does not rely on color alone. The center `+ Add` keeps its solid accent capsule.
+- **Tablets — Labeled Rail:** iPad and Android tablet/foldable two-pane layouts (width ≥ `600dp`) use the side navigation rail, where every slot shows icon + one-word label and the active slot keeps the soft `accent @ 14%` indicator behind a `20dp` icon.
 
 ### Top-Right Profile & Settings
 - **Icon:** Circular profile avatar showing the user's photo when set, or a clean person icon (`person.fill` on iOS / `Icons.Filled.Person` on Android) — never a raw `'G'`/`'P'` letter fallback.

@@ -15,7 +15,7 @@
 
   --text: #efeaf7;
   --text-2: #b9b0cc;
-  --muted: #7d7396;
+  --muted: #8f86a9;
 
   /* Base accent is overridden by JS (one property only).
      Variants are derived here so they follow `--accent` automatically and
@@ -25,15 +25,28 @@
   --accent-deep: color-mix(in srgb, var(--accent) 70%, #000);
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
 
+  /* Filled accent surfaces. JS re-derives these per accent so the foreground
+     always clears WCAG AA (4.5:1) for text, including user-picked colours. */
+  --accent-surface: var(--accent);
+  --accent-surface-hover: color-mix(in srgb, var(--accent) 72%, #fff);
+  --on-accent: #1b1630;
+  /* Full-strength foreground: alpha would drop small text below AA on accents
+     whose text has to be white (e.g. violet). Hierarchy comes from size/weight. */
+  --on-accent-muted: var(--on-accent);
+  --on-accent-line: color-mix(in srgb, var(--on-accent) 16%, transparent);
+  --on-accent-wash: color-mix(in srgb, var(--on-accent) 12%, transparent);
+
   --zap: #ffc24b;
   --zap-soft: rgba(255, 194, 75, 0.13);
   --wash: color-mix(in srgb, var(--accent) 16%, transparent);
 
   --in: #4ade80;
   --in-soft: rgba(74, 222, 128, 0.12);
+  --on-in: #06240f;
 
   --out: #f87171;
   --out-soft: rgba(248, 113, 113, 0.12);
+  --on-out: #2a0b0b;
 
   /* ==================== Typography ==================== */
   --font-family:
@@ -273,7 +286,7 @@ html[data-font="rainy-hearts"] {
 
   --text: #1b1630;
   --text-2: #4b4265;
-  --muted: #857c9e;
+  --muted: #665e7f;
 
   /* Deepen the light accent variant: on pale surfaces the dark-theme
      `--accent-2` (a tint of the accent) fails contrast for links/badges. */

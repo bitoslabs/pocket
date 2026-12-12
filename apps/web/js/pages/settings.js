@@ -285,7 +285,7 @@ export class ProfilePage extends Component {
         div(
           {
             class: 'avatar',
-            style: 'background:var(--accent)',
+            style: 'background:var(--accent-surface)',
           },
           span({ class: 'avatar-initial' }, (name[0] || '?').toUpperCase()),
           picture
@@ -346,13 +346,6 @@ export class ProfilePage extends Component {
           )
         : null,
       p({ class: 'bio' }, bio),
-      authenticated
-        ? null
-        : button(
-            { type: 'button', class: 'btn btn-primary btn-block identity-connect', 'data-action': 'connect' },
-            span({ class: 'ic', innerHTML: Icons.plug }),
-            t('profile.connect')
-          ),
       div(
         { class: 'prof-stats' },
         div({ class: 'pstat' }, b(`${entries.length}`), span(t('profile.entries'))),
@@ -974,11 +967,6 @@ export class ProfilePage extends Component {
       div(
         { class: 'card-head', style: 'padding-top:10px;margin-bottom:4px' },
         h3(t('profile.account'))
-      ),
-      button(
-        { class: 'set-row', 'data-action': 'edit-profile' },
-        span({ class: 'set-ic' }, this._ic('edit')),
-        span(b(t('profile.editProfile')), span(t('profile.nameBio')))
       ),
       authenticated
         ? button(

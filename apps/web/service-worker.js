@@ -73,6 +73,7 @@ const STATIC_ASSETS = [
     'js/components/rail.js',
     'js/components/lock.js',
     'js/components/quick-add.js',
+    'js/components/local-banner.js',
     'js/components/tx-modal.js',
     'js/components/journal-composer.js',
     'js/components/budgets-modal.js',

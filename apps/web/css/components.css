@@ -20,6 +20,9 @@
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.01em;
+  /* Match the .view-title top offset so Home starts on the same baseline as
+     Journal / Money / Profile. */
+  margin-top: 16px;
 }
 .hi-sub {
   font-size: 13px;
@@ -79,108 +82,197 @@
   height: 11px;
 }
 
+/* One compact onboarding prompt replaces the old notice + connect cards. */
+.local-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.local-banner .lb-ic {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+.local-banner .lb-ic svg {
+  width: 17px;
+  height: 17px;
+}
+.local-banner .lb-copy {
+  flex: 1;
+  min-width: 0;
+}
+.local-banner .lb-copy b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.local-banner .lb-copy span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.local-banner .lb-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.local-banner .lb-dismiss {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.local-banner .lb-dismiss:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.local-banner .lb-dismiss svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (max-width: 520px) {
+  .local-banner {
+    flex-wrap: wrap;
+  }
+  .local-banner .lb-actions {
+    width: 100%;
+  }
+  .local-banner .lb-actions .btn {
+    flex: 1;
+  }
+}
+
 /* ==================== Balance Card ==================== */
 
 .balance {
   position: relative;
   overflow: hidden;
   border-radius: 20px;
-  padding: 20px 20px 18px;
-  margin-bottom: 14px;
-  background: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 82%, #fff);
+  padding: 18px 20px 16px;
+  margin-bottom: 12px;
+  background: var(--accent-surface);
+  border: 1px solid color-mix(in srgb, var(--accent-surface) 82%, var(--on-accent));
   box-shadow: var(--shadow-md);
+  color: var(--on-accent);
 }
 .bal-label {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.8px;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--on-accent-muted);
 }
 .bal-num {
   font-family: var(--mono);
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 700;
-  color: #fff;
-  margin: 6px 0 2px;
+  line-height: 1.1;
+  color: var(--on-accent);
+  margin: 4px 0 0;
   letter-spacing: -0.01em;
 }
 .bal-num small {
   font-size: 14px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--on-accent-muted);
   margin-left: 6px;
 }
-.bal-conv {
+.bal-meta {
   font-family: var(--mono);
   font-size: 12.5px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-  margin-top: 3px;
-}
-.bal-btc {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--on-accent-muted);
+  margin-top: 6px;
 }
 .bal-note {
   font-family: var(--mono);
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.78);
-  margin-top: 3px;
+  color: var(--on-accent-muted);
+  margin-top: 4px;
 }
-.bal-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 16px;
-  position: relative;
-  z-index: 1;
+
+/* Monthly totals sit outside the hero so the balance stays the one number
+   that owns the screen. */
+.kpi-strip {
+  display: grid;
+  /* Two up on phones, net cash flow gets a full row so labels never truncate. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
 }
-.bal-cell {
-  flex: 1;
+.kpi.net {
+  grid-column: 1 / -1;
+}
+.kpi {
   display: flex;
   align-items: center;
-  gap: 9px;
-  background: var(--hero-overlay);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 13px;
+  gap: 8px;
+  min-width: 0;
   padding: 10px 12px;
-  min-width: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
 }
-.bal-cell > div {
-  min-width: 0;
-}
-.bal-cell .ic {
-  color: var(--zap);
+.kpi .ic {
   flex: none;
+  color: var(--muted);
 }
-.bal-cell.in .ic {
+.kpi.in .ic {
   color: var(--in);
 }
-.bal-cell .bc-t {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.68);
+.kpi.out .ic {
+  color: var(--out);
+}
+.kpi > div {
+  min-width: 0;
+}
+.kpi .kpi-t {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
   text-transform: uppercase;
-  letter-spacing: 0.3px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.bal-cell .bc-v {
+.kpi .kpi-v {
   font-family: var(--mono);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
-  color: #fff;
+  color: var(--text);
+  white-space: nowrap;
 }
-.bal-cell .bc-f {
+.kpi .kpi-f {
   font-family: var(--mono);
   font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.68);
+  color: var(--muted);
   margin-top: 1px;
 }
-.bal-fiat {
-  color: rgba(255, 255, 255, 0.72);
+@media (min-width: 720px) {
+  .kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .kpi.net {
+    grid-column: auto;
+  }
 }
 
 /* ==================== Mood Prompt ==================== */
@@ -664,14 +756,14 @@
   color: var(--text);
 }
 .chip.on {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  border-color: var(--accent-surface);
+  color: var(--on-accent);
 }
 .chip.on:hover {
-  background: var(--accent-deep);
-  border-color: var(--accent-deep);
-  color: #fff;
+  background: var(--accent-surface-hover);
+  border-color: var(--accent-surface-hover);
+  color: var(--on-accent);
 }
 
 /* ==================== Transaction Ledger ==================== */
@@ -779,7 +871,7 @@
   height: 80px;
   border-radius: 17px 17px 0 0;
   margin: -16px -16px 0;
-  background: var(--accent);
+  background: var(--accent-surface);
 }
 .prof-row {
   display: flex;
@@ -820,7 +912,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 700;
   font-size: 30px;
   border: 3px solid var(--surface);
@@ -912,17 +1004,6 @@
 }
 .identity-status.on .dot {
   background: var(--in);
-}
-.identity-connect {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 4px 0 14px;
-}
-.identity-connect .ic svg {
-  width: 16px;
-  height: 16px;
 }
 .npub-full {
   display: inline-flex;
@@ -1529,14 +1610,14 @@
   transform: scale(0.96);
 }
 .btn-primary {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
   border: none;
   box-shadow: 0 4px 14px var(--accent-soft);
 }
 .btn-primary:hover {
-  background: var(--accent-deep);
-  color: #fff;
+  background: var(--accent-surface-hover);
+  color: var(--on-accent);
 }
 .btn-ghost {
   background: transparent;
@@ -1696,14 +1777,14 @@
   gap: 6px;
 }
 .segment-btn.active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
 }
 
 /* Neutral "on" state for the money seg reused as a mode switch */
 .seg button.on {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
 }
 
 /* Accent colour picker */
@@ -1812,6 +1893,10 @@
 .modal-overlay {
   position: fixed;
   inset: 0;
+  /* JS pins these to the visual viewport while the dialog is open so the
+     on-screen keyboard cannot hide the sheet/footer. */
+  top: var(--modal-vvo, 0px);
+  height: var(--modal-vvh, 100dvh);
   z-index: var(--z-modal);
   display: flex;
   align-items: flex-end;
@@ -1837,8 +1922,7 @@
   position: relative;
   width: 100%;
   max-width: 600px;
-  max-height: 88vh;
-  max-height: 88dvh;
+  max-height: 88%;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--surface);
@@ -2107,26 +2191,40 @@
 }
 .seg button.on-out {
   background: var(--out);
-  color: #fff;
+  color: var(--on-out);
 }
 .seg button.on-in {
   background: var(--in);
-  color: #06240f;
+  color: var(--on-in);
 }
 
-/* Multi-mode switch (expense/income/invest/return/transfer) */
+/* Multi-mode switch (expense/income/invest/return/transfer): one equal row,
+   so no mode is visually demoted to a second line. */
 .seg.seg-wrap {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
 }
 .seg.seg-wrap button {
-  flex: 1 1 30%;
-  padding: 8px 6px;
-  font-size: 11.5px;
+  min-width: 0;
+  padding: 8px 2px;
+  font-size: 11px;
+  gap: 4px;
+  white-space: nowrap;
 }
 .seg.seg-wrap button svg {
   width: 13px;
   height: 13px;
+  flex: none;
+}
+/* On phones the labels need the full slot width (especially Lao/Thai). */
+@media (max-width: 480px) {
+  .seg.seg-wrap button {
+    padding: 9px 2px;
+  }
+  .seg.seg-wrap button svg {
+    display: none;
+  }
 }
 
 .tx-context {
@@ -2155,6 +2253,18 @@
   min-width: 0;
 }
 
+.amt-field {
+  margin: 12px 0 10px;
+}
+.amt-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .amt-line {
   display: flex;
   align-items: center;
@@ -2163,7 +2273,7 @@
   border: 1px solid var(--border-soft);
   border-radius: 12px;
   padding: 0 14px;
-  margin: 12px 0 10px;
+  margin: 0;
 }
 .amt-line input {
   flex: 1;
@@ -2959,8 +3069,8 @@
   border-color: var(--border);
 }
 .key:active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
   transform: scale(0.92);
 }
 .key.ghost {
@@ -3641,8 +3751,8 @@
 }
 
 .ai-msg.user .ai-bubble {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
   border-bottom-right-radius: 6px;
 }
 
@@ -3989,15 +4099,15 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
   cursor: pointer;
   transition: background var(--transition-fast), color var(--transition-fast),
     transform var(--transition-fast);
 }
 
 .ai-send:hover:not(:disabled) {
-  background: var(--accent-deep);
+  background: var(--accent-surface-hover);
 }
 
 .ai-send:active:not(:disabled) {
@@ -4121,6 +4231,40 @@
 .ai-pack-main span {
   color: var(--muted);
   font-size: 12px;
+}
+
+.ai-gift {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--zap) 35%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--zap) 8%, var(--surface-2));
+}
+
+.ai-gift-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-gift-main h3 {
+  font-family: var(--disp);
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.ai-gift-main span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ai-gift-main .ai-gift-credits {
+  color: var(--zap);
+  font-weight: 700;
 }
 
 .ai-pack-price {

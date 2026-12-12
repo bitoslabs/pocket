@@ -208,6 +208,7 @@ export function openTxModal({ tx = null, dir = 'out', prefill = null, onSaved = 
               ? 'on-in'
               : 'on-out'
             : '',
+        'aria-pressed': () => String(modeState.val === mode),
         onclick: () => {
           modeState.val = mode;
           if (isOperating(mode)) catState.val = entryPrefs.lastCategory(mode);
@@ -438,7 +439,11 @@ export function openTxModal({ tx = null, dir = 'out', prefill = null, onSaved = 
       segBtn('transfer', 'txSegTransfer', 'swap', 'tx.transfer')
     ),
     contextEl,
-    div({ class: 'amt-line' }, amtInput, unitEl),
+    div(
+      { class: 'amt-field' },
+      label({ class: 'amt-label', for: 'txAmt' }, t('tx.amount')),
+      div({ class: 'amt-line' }, amtInput, unitEl)
+    ),
     div({ class: 'fiat-preview', id: 'txFiatPreview' }, () => previewState.val),
     noteInput
   );
@@ -557,6 +562,7 @@ export function openTxModal({ tx = null, dir = 'out', prefill = null, onSaved = 
     title: tx ? t('tx.editTitle') : t('tx.logTitle'),
     content,
     actions,
+    variant: 'form',
   });
 
   renderPreview();

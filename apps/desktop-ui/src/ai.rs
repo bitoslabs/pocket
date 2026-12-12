@@ -278,6 +278,40 @@ impl AiClient {
             .unwrap_or_default())
     }
 
+    /// Claimable gifts for this user/app.
+    pub fn gifts(&self, access: &str) -> Result<Vec<Value>, String> {
+        let (status, text) = call("GET", "/v1/billing/gifts", None, Some(access))?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&text, status));
+        }
+        let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
+        Ok(value
+            .get("gifts")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// Claim one gift. Returns the new personal balance and whether credits
+    /// were actually granted (`false` means this was an idempotent retry).
+    pub fn claim_gift(&self, access: &str, gift_id: &str) -> Result<(String, bool), String> {
+        let path = format!("/v1/billing/gifts/{gift_id}/claim");
+        let (status, text) = call("POST", &path, None, Some(access))?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&text, status));
+        }
+        let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
+        let balance = value
+            .get("balanceUnits")
+            .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+            .unwrap_or_else(|| "0".to_string());
+        let applied = value
+            .get("applied")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Ok((balance, applied))
+    }
+
     pub fn create_topup(&self, access: &str, pack_id: &str) -> Result<(String, String), String> {
         let (status, text) = call(
             "POST",

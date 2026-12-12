@@ -151,6 +151,44 @@ public struct AICreditPack: Codable, Sendable, Identifiable, Hashable {
     public var prices: [String: String]
 }
 
+/// Admin-authored gift; claiming credits the user's personal account.
+public struct AICreditGift: Codable, Sendable, Identifiable, Hashable {
+    public var id: String
+    public var audience: String
+    public var appId: String?
+    public var title: String
+    public var message: String?
+    public var amountUnits: String
+    public var maxClaims: Int?
+    public var claimedCount: Int
+    public var remainingClaims: Int?
+    public var startsAt: String?
+    public var expiresAt: String?
+    public var status: String
+    public var claimable: Bool?
+}
+
+public struct AIGiftClaim: Codable, Sendable, Hashable {
+    public var id: String
+    public var giftId: String
+    public var amountUnits: String
+    public var ledgerId: String?
+    public var claimedAt: String?
+}
+
+public struct AIGiftsResponse: Codable, Sendable {
+    public var gifts: [AICreditGift]
+    public var claimed: [AIGiftClaim]
+}
+
+public struct AIGiftClaimResult: Codable, Sendable {
+    public var gift: AICreditGift
+    public var claim: AIGiftClaim
+    public var applied: Bool
+    public var balanceUnits: String
+    public var scope: String?
+}
+
 public struct AIPacksResponse: Codable, Sendable {
     public var packs: [AICreditPack]
 }

@@ -70,6 +70,47 @@ data class AiCreditPack(
 data class AiPacksResponse(val packs: List<AiCreditPack> = emptyList())
 
 @Serializable
+data class AiCreditGift(
+    val id: String,
+    val audience: String = "all",
+    val appId: String? = null,
+    val title: String = "",
+    val message: String? = null,
+    val amountUnits: String = "0",
+    val maxClaims: Int? = null,
+    val claimedCount: Int = 0,
+    val remainingClaims: Int? = null,
+    val startsAt: String? = null,
+    val expiresAt: String? = null,
+    val status: String = "active",
+    val claimable: Boolean = false,
+)
+
+@Serializable
+data class AiGiftClaim(
+    val id: String,
+    val giftId: String,
+    val amountUnits: String = "0",
+    val ledgerId: String? = null,
+    val claimedAt: String? = null,
+)
+
+@Serializable
+data class AiGiftsResponse(
+    val gifts: List<AiCreditGift> = emptyList(),
+    val claimed: List<AiGiftClaim> = emptyList(),
+)
+
+@Serializable
+data class AiGiftClaimResult(
+    val gift: AiCreditGift,
+    val claim: AiGiftClaim,
+    val applied: Boolean = false,
+    val balanceUnits: String = "0",
+    val scope: String? = null,
+)
+
+@Serializable
 data class AiOrder(
     val id: String,
     val rail: String = "",

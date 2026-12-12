@@ -25,6 +25,7 @@ import {
   txMeta,
 } from '../utils/ui.js';
 import { openComposer } from '../components/journal-composer.js';
+import { localBanner } from '../components/local-banner.js';
 import { openTxModal } from '../components/tx-modal.js';
 import van from '../vendor/van.js';
 
@@ -56,7 +57,7 @@ export class JournalPage extends Component {
     van.add(
       frag,
       this._title(authenticated),
-      authenticated ? null : this._guestBanner()
+      authenticated ? null : localBanner()
     );
 
     if (!entries.length) {
@@ -82,21 +83,6 @@ export class JournalPage extends Component {
         { class: 'priv-pill' },
         span({ innerHTML: Icons.eyeOff }),
         ` ${authenticated ? t('journal.private') : t('journal.local')}`
-      )
-    );
-  }
-
-  _guestBanner() {
-    return div(
-      { class: 'card' },
-      div({ class: 'card-head' }, h3(t('journal.localModeTitle'))),
-      p(
-        { class: 'muted-p', style: 'text-align:left;padding:0 0 12px' },
-        t('journal.localModeBody')
-      ),
-      button(
-        { class: 'btn btn-primary btn-block', 'data-action': 'connect' },
-        t('journal.connectButton')
       )
     );
   }

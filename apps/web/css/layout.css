@@ -174,8 +174,10 @@ a.side-brand:active {
 .sync-chip {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   padding: 4px 9px;
   border-radius: 999px;
+  font-family: inherit;
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -183,6 +185,13 @@ a.side-brand:active {
   border: 1px solid var(--border-soft);
   background: var(--surface-2);
   color: var(--muted);
+}
+.sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
 }
 .sync-chip.ok {
   color: var(--in);
@@ -201,8 +210,24 @@ a.side-brand:active {
   cursor: pointer;
 }
 
+/* Phones keep the sync state visible as a compact status dot (the full label
+   is still exposed through aria-label/title). */
 @media (max-width: 560px) {
   .sync-chip {
+    width: 24px;
+    height: 28px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    background: transparent;
+    border-color: transparent;
+  }
+  .sync-chip.retryable {
+    width: 28px;
+    background: var(--surface-2);
+    border-color: var(--border-soft);
+  }
+  .sync-chip .sync-label {
     display: none;
   }
 }
@@ -387,15 +412,16 @@ a.side-brand:active {
   cursor: pointer;
   font-weight: 700;
   font-size: 14.5px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-surface);
+  color: var(--on-accent);
   box-shadow: 0 6px 18px var(--accent-soft);
   transition: background var(--transition-fast), transform var(--transition-fast),
     box-shadow var(--transition-fast);
 }
 
 .side-compose:hover {
-  background: var(--accent-deep);
+  background: var(--accent-surface-hover);
+  color: var(--on-accent);
   transform: translateY(-1px);
 }
 
@@ -642,7 +668,9 @@ a.side-brand:active {
     display: none;
   }
 
-  .search-toggle {
+  /* Both selectors must out-rank .icon-btn's display:grid from components.css. */
+  .topbar .search-toggle,
+  .topbar .ai-nav-btn {
     display: none;
   }
 
@@ -673,6 +701,13 @@ a.side-brand:active {
     max-height: calc(100dvh - 110px);
     overflow-y: auto;
     padding-bottom: 24px;
+  }
+
+  /* The three-column shell is fixed on every route, so the sidebar and content
+     column never jump when a page has fewer cards. Only the focused chat hides
+     the rail; its column space stays reserved. */
+  body[data-route="assistant"] .rail {
+    display: none;
   }
 }
 

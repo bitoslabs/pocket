@@ -90,18 +90,37 @@ export class Header extends Component {
 
   _chipNode() {
     const d = this._chip();
+    const content = [
+      span({ class: 'sync-dot', 'aria-hidden': 'true' }),
+      span({ class: 'sync-label' }, d.label),
+    ];
+
+    if (d.retryable) {
+      return button(
+        {
+          type: 'button',
+          class: `sync-chip ${d.cls} retryable`,
+          title: d.title,
+          'aria-label': `${d.title}: ${d.label}`,
+          onclick: async () => {
+            const sync = store.get('sync') || {};
+            if (!sync.online || (sync.status !== 'error' && !(sync.pending > 0))) return;
+            const { syncService } = await import('../services/sync-service.js');
+            await syncService.retryNow();
+          },
+        },
+        content
+      );
+    }
+
     return span(
       {
-        class: `sync-chip ${d.cls}${d.retryable ? ' retryable' : ''}`,
+        class: `sync-chip ${d.cls}`,
         title: d.title,
-        onclick: async () => {
-          const sync = store.get('sync') || {};
-          if (!sync.online || (sync.status !== 'error' && !(sync.pending > 0))) return;
-          const { syncService } = await import('../services/sync-service.js');
-          await syncService.retryNow();
-        },
+        role: 'status',
+        'aria-label': d.label,
       },
-      d.label
+      content
     );
   }
 

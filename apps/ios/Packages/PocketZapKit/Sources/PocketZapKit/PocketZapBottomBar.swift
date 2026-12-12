@@ -51,29 +51,24 @@ internal enum PocketZapIOSMotion {
 }
 
 private struct PocketZapBarItemStyle: ButtonStyle {
-    let selected: Bool
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(
-                        selected
-                            ? Color.clear
-                            : (configuration.isPressed ? PocketZapColors.surface2 : Color.clear)
-                    )
+                    .fill(configuration.isPressed ? PocketZapColors.surface2 : Color.clear)
             }
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
             .animation(.spring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
     }
 }
 
+/// Phone bottom bar: icon-only slots with no active indicator pill. iPad and
+/// other regular-width layouts use the labeled side rail instead.
 internal struct PocketZapBottomBar: View {
     let selection: AppTab
     let onSelect: (AppTab) -> Void
     let onAdd: () -> Void
 
-    @Namespace private var pillNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var i18n: PocketZapLocalizationStore
 
@@ -87,22 +82,18 @@ internal struct PocketZapBottomBar: View {
             item(order[2])
             item(order[3])
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
+        .frame(height: 64)
         .background {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 24,
-                topTrailingRadius: 24,
-                style: .continuous
-            )
-            .fill(PocketZapColors.surface)
-            .ignoresSafeArea(edges: .bottom)
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .fill(PocketZapColors.surface)
         }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(PocketZapColors.borderSoft)
-                .frame(height: 1)
+        .overlay {
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
         }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 8)
     }
 
     private func item(_ tab: AppTab) -> some View {
@@ -113,32 +104,18 @@ internal struct PocketZapBottomBar: View {
                 onSelect(tab)
             }
         } label: {
-            VStack(spacing: 3) {
-                ZStack {
-                    if selected {
-                        Capsule(style: .continuous)
-                            .fill(PocketZapColors.accent.opacity(0.14))
-                            .frame(width: 44, height: 28)
-                            .matchedGeometryEffect(id: "activeTabPill", in: pillNamespace)
-                    } else {
-                        Color.clear
-                            .frame(width: 44, height: 28)
-                    }
-                    Image(systemName: icon(for: tab))
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
-                }
-                Text(label(for: tab))
-                    .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.muted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            Image(systemName: icon(for: tab))
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(selected ? PocketZapColors.accent : PocketZapColors.text2)
+                .frame(width: 52, height: 40)
+                .background(
+                    selected ? PocketZapColors.accent.opacity(0.14) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(PocketZapBarItemStyle(selected: selected))
+        .buttonStyle(PocketZapBarItemStyle())
         .animation(PocketZapIOSMotion.tabAnimation(reduceMotion: reduceMotion), value: selection)
         .accessibilityLabel(label(for: tab))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -149,26 +126,18 @@ internal struct PocketZapBottomBar: View {
             PocketZapIOSMotion.lightHaptic()
             onAdd()
         } label: {
-            VStack(spacing: 3) {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 28)
-                    .background(
-                        PocketZapColors.accent,
-                        in: Capsule(style: .continuous)
-                    )
-                Text(i18n.t("common.add"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(PocketZapColors.accent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 34)
+                .background(
+                    PocketZapColors.accent,
+                    in: Capsule(style: .continuous)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(PocketZapBarItemStyle(selected: false))
+        .buttonStyle(PocketZapBarItemStyle())
         .accessibilityLabel(addAccessibilityLabel)
     }
 

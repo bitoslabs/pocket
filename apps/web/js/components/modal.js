@@ -65,12 +65,22 @@ class ModalManager {
             }
         });
 
-        // Keyboard handling
+        // Keyboard handling: Escape closes, Tab stays inside the dialog.
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && this.isOpen()) {
+            if (!this.isOpen()) return;
+            if (e.key === 'Escape') {
                 this.close();
+                return;
             }
+            if (e.key === 'Tab') this._trapFocus(e);
         });
+
+        // Keep the sheet above the on-screen keyboard (iOS Safari shrinks the
+        // visual viewport without resizing the layout viewport).
+        if (typeof window !== 'undefined' && window.visualViewport) {
+            window.visualViewport.addEventListener('resize', () => this._syncViewport());
+            window.visualViewport.addEventListener('scroll', () => this._syncViewport());
+        }
 
         // Swipe-down-to-close (mobile sheets)
         let touchStart = null;
@@ -155,15 +165,20 @@ class ModalManager {
         this._overlay.classList.add('open');
         this._overlay.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
+        this._setBackgroundInert(true);
+        this._syncViewport();
 
         // Update state
         store.set('ui.modalOpen', true);
         store.set('ui.modalContent', { title, content: typeof content === 'string' ? content : 'element' });
 
-        // Focus first focusable element
+        // Focus the first input when the dialog has one, otherwise the close
+        // button (never leave focus behind the overlay).
         requestAnimationFrame(() => {
-            const focusable = this._modal.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-            if (focusable) focusable.focus();
+            const target =
+                this._modal.querySelector('input, select, textarea') ||
+                this._modal.querySelector('.modal-close');
+            if (target) target.focus();
         });
     }
 
@@ -173,6 +188,9 @@ class ModalManager {
     close() {
         this._overlay.classList.remove('open');
         this._overlay.setAttribute('aria-hidden', 'true');
+        this._overlay.style.removeProperty('--modal-vvh');
+        this._overlay.style.removeProperty('--modal-vvo');
+        this._setBackgroundInert(false);
         document.body.style.overflow = '';
 
         // Update state
@@ -198,6 +216,49 @@ class ModalManager {
      */
     isOpen() {
         return this._overlay.classList.contains('open');
+    }
+
+    /** Visible, focusable elements inside the dialog (in DOM order). */
+    _focusable() {
+        return Array.from(
+            this._modal.querySelectorAll(
+                'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+        ).filter((el) => el.getClientRects().length > 0);
+    }
+
+    /** Keep Tab / Shift+Tab cycling within the open dialog. */
+    _trapFocus(e) {
+        const focusable = this._focusable();
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        const inside = this._modal.contains(active);
+
+        if (e.shiftKey && (!inside || active === first)) {
+            e.preventDefault();
+            last.focus();
+        } else if (!e.shiftKey && (!inside || active === last)) {
+            e.preventDefault();
+            first.focus();
+        }
+    }
+
+    /** Make the page behind the dialog unreachable by keyboard/AT. */
+    _setBackgroundInert(on) {
+        ['app', 'dock'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.inert = on;
+        });
+    }
+
+    /** Size the overlay to the visual viewport so the keyboard can't cover it. */
+    _syncViewport() {
+        if (!this.isOpen() || typeof window === 'undefined' || !window.visualViewport) return;
+        const vv = window.visualViewport;
+        this._overlay.style.setProperty('--modal-vvh', `${Math.round(vv.height)}px`);
+        this._overlay.style.setProperty('--modal-vvo', `${Math.round(vv.offsetTop)}px`);
     }
 
     /**

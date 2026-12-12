@@ -32,6 +32,10 @@ public final class AIAssistantModel {
     public private(set) var packs: [AICreditPack] = []
     public private(set) var packsLoading = false
     public private(set) var packsError: String?
+    public private(set) var gifts: [AICreditGift] = []
+    public private(set) var giftsLoading = false
+    public private(set) var claimingGiftID: String?
+    public private(set) var giftNotice: String?
     public private(set) var selectedPack: AICreditPack?
     public private(set) var topupOrderId: String?
     public private(set) var topupInvoice: String?
@@ -201,14 +205,17 @@ public final class AIAssistantModel {
         topupPhase = .idle
         checkingPayment = false
         errorMessage = nil
+        giftNotice = nil
         if packs.isEmpty {
             await fetchPacks()
         }
+        await fetchGifts()
         await refreshBalance()
     }
 
     public func retryLoadPacks() async {
         await fetchPacks()
+        await fetchGifts()
         await refreshBalance()
     }
 
@@ -222,6 +229,39 @@ public final class AIAssistantModel {
             packsLoading = false
             packsError = error.localizedDescription
         }
+    }
+
+    /// Gifts are additive; a failure must not block top-ups.
+    private func fetchGifts() async {
+        giftsLoading = true
+        do {
+            gifts = try await client.gifts()
+        } catch {
+            // Keep the pack flow usable when the gifts endpoint is unavailable.
+        }
+        giftsLoading = false
+    }
+
+    public func retryLoadGifts() async {
+        await fetchGifts()
+    }
+
+    public func claimGift(_ gift: AICreditGift) async {
+        guard claimingGiftID == nil else { return }
+        claimingGiftID = gift.id
+        giftNotice = nil
+        errorMessage = nil
+        do {
+            let result = try await client.claimGift(id: gift.id)
+            gifts.removeAll { $0.id == gift.id }
+            balanceUnits = result.balanceUnits
+            giftNotice = result.applied
+                ? "Gift claimed — \(Self.formatCredits(result.claim.amountUnits)) credits added."
+                : "Gift already claimed."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        claimingGiftID = nil
     }
 
     public func backToPacks() {
@@ -244,6 +284,7 @@ public final class AIAssistantModel {
     public func closeTopup() {
         cancelTopupPolling()
         showTopup = false
+        giftNotice = nil
     }
 
     public func createTopup(pack: AICreditPack) async {

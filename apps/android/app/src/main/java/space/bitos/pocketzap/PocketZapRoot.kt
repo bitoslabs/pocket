@@ -8,11 +8,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,7 +55,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -380,7 +385,6 @@ private fun PocketZapNavigationRail(
             BottomBarItem(
                 destination = destination,
                 selected = selectedRoute == destination.route,
-                compactBar = false,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onSelect(destination.route) },
             )
@@ -388,6 +392,12 @@ private fun PocketZapNavigationRail(
     }
 }
 
+/**
+ * Phone bottom bar: a floating, fully-rounded capsule with icon-only slots and a
+ * rounded active background behind the selected icon. Tablets and foldables in
+ * two-pane posture use [PocketZapNavigationRail], which keeps the icon + label
+ * treatment.
+ */
 @Composable
 private fun PocketZapBottomBar(
     selectedRoute: String?,
@@ -396,41 +406,54 @@ private fun PocketZapBottomBar(
     addLabel: String,
     compactBar: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(topStart = if (compactBar) 16.dp else 24.dp, topEnd = if (compactBar) 16.dp else 24.dp)
-    Row(
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(PzColors.surface, shape)
-            .border(1.dp, PzColors.borderSoft, shape)
             .navigationBarsPadding()
-            .padding(top = if (compactBar) 4.dp else 8.dp, bottom = if (compactBar) 4.dp else 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(
+                start = if (compactBar) 8.dp else 14.dp,
+                end = if (compactBar) 8.dp else 14.dp,
+                top = 4.dp,
+                bottom = if (compactBar) 6.dp else 8.dp,
+            ),
     ) {
-        destinations.take(2).forEach { destination ->
-            BottomBarItem(
-                destination = destination,
-                selected = selectedRoute == destination.route,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compactBar) 56.dp else 64.dp)
+                .background(PzColors.surface, shape)
+                .border(1.dp, PzColors.borderSoft, shape)
+                .padding(horizontal = if (compactBar) 4.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            destinations.take(2).forEach { destination ->
+                BottomBarItem(
+                    destination = destination,
+                    selected = selectedRoute == destination.route,
+                    showLabel = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(destination.route) },
+                )
+            }
+
+            BottomBarAddItem(
+                label = addLabel,
+                showLabel = false,
                 compactBar = compactBar,
                 modifier = Modifier.weight(1f),
-                onClick = { onSelect(destination.route) },
+                onClick = onAdd,
             )
-        }
 
-        BottomBarAddItem(
-            label = addLabel,
-            compactBar = compactBar,
-            modifier = Modifier.weight(1f),
-            onClick = onAdd,
-        )
-
-        destinations.drop(2).forEach { destination ->
-            BottomBarItem(
-                destination = destination,
-                selected = selectedRoute == destination.route,
-                compactBar = compactBar,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelect(destination.route) },
-            )
+            destinations.drop(2).forEach { destination ->
+                BottomBarItem(
+                    destination = destination,
+                    selected = selectedRoute == destination.route,
+                    showLabel = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(destination.route) },
+                )
+            }
         }
     }
 }
@@ -440,15 +463,12 @@ private fun BottomBarAddItem(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
     compactBar: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val fill by animateColorAsState(
-        targetValue = if (pressed) PzColors.surface2 else Color.Transparent,
-        label = "bottomBarAddPressFill",
-    )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.93f else 1f,
         animationSpec = spring(
@@ -461,28 +481,31 @@ private fun BottomBarAddItem(
 
     Column(
         modifier = modifier
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .then(if (showLabel) Modifier.padding(horizontal = 4.dp, vertical = 2.dp) else Modifier.fillMaxHeight())
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(shape)
-            .background(fill)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
+                role = Role.Button,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 },
             )
-            .padding(vertical = 5.dp),
+            .padding(vertical = if (showLabel) 6.dp else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = if (showLabel) Arrangement.spacedBy(2.dp) else Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(width = 44.dp, height = 30.dp)
+                .size(
+                    width = if (compactBar) 40.dp else 44.dp,
+                    height = if (compactBar) 32.dp else 34.dp,
+                )
                 .clip(CircleShape)
                 .background(PzColors.accent),
             contentAlignment = Alignment.Center,
@@ -491,16 +514,17 @@ private fun BottomBarAddItem(
                 imageVector = Icons.Filled.Add,
                 contentDescription = label,
                 tint = Color.White,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(if (compactBar) 21.dp else 20.dp),
             )
         }
-        if (!compactBar) {
+        if (showLabel) {
             Text(
                 text = pzString("common.add"),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = PzColors.accent,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -511,19 +535,16 @@ private fun BottomBarItem(
     destination: Destination,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    compactBar: Boolean = false,
+    showLabel: Boolean = true,
+    showActiveIndicator: Boolean = true,
     onClick: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val shape = RoundedCornerShape(16.dp)
-    val fill by animateColorAsState(
-        targetValue = if (!selected && pressed) PzColors.surface2 else Color.Transparent,
-        label = "bottomBarItemPressFill",
-    )
     val pillColor by animateColorAsState(
-        targetValue = if (selected) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent,
+        targetValue = if (selected && showActiveIndicator) PzColors.accent.copy(alpha = 0.14f) else Color.Transparent,
         animationSpec = tween(220, easing = PocketZapMotion.EmphasizedDecelerate),
         label = "bottomBarPillColor",
     )
@@ -535,7 +556,7 @@ private fun BottomBarItem(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.94f
-            selected -> 1.03f
+            selected -> if (showLabel) 1.03f else 1.05f
             else -> 1f
         },
         animationSpec = spring(
@@ -544,19 +565,21 @@ private fun BottomBarItem(
         ),
         label = "bottomBarItemScale",
     )
+    val localizedLabel = pzString(destination.label)
 
     Column(
         modifier = modifier
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .then(if (showLabel) Modifier.padding(horizontal = 4.dp, vertical = 2.dp) else Modifier.fillMaxHeight())
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(shape)
-            .background(fill)
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                indication = null,
+                role = Role.Tab,
                 onClick = {
                     if (!selected) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -564,32 +587,43 @@ private fun BottomBarItem(
                     onClick()
                 },
             )
-            .padding(vertical = 5.dp),
+            .semantics { if (!showLabel) contentDescription = localizedLabel }
+            .padding(vertical = if (showLabel) 6.dp else 0.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = if (showLabel) Arrangement.spacedBy(2.dp) else Arrangement.Center,
     ) {
-        val localizedLabel = pzString(destination.label)
         Box(
             modifier = Modifier
-                .size(width = 44.dp, height = 30.dp)
-                .clip(CircleShape)
-                .background(pillColor),
+                .size(
+                    width = if (showLabel) 44.dp else 52.dp,
+                    height = if (showLabel) 30.dp else 40.dp,
+                )
+                .then(
+                    if (showActiveIndicator) {
+                        Modifier
+                            .clip(RoundedCornerShape(if (showLabel) 12.dp else 18.dp))
+                            .background(pillColor)
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = destination.icon,
-                contentDescription = localizedLabel,
+                contentDescription = if (showLabel) localizedLabel else null,
                 tint = tint,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(if (showLabel) 20.dp else 24.dp),
             )
         }
-        if (!compactBar) {
+        if (showLabel) {
             Text(
                 text = localizedLabel,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = tint,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

@@ -116,6 +116,57 @@ const mix = (hex, target, amount) => {
 export const lighten = (hex, amount = 0.18) => mix(hex, 255, amount);
 export const darken = (hex, amount = 0.28) => mix(hex, 0, amount);
 
+const INK = '#1B1630';
+const WHITE = '#FFFFFF';
+
+const channelLuminance = (v) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+/** WCAG relative luminance for a hex colour. */
+export function luminance(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  return (
+    0.2126 * channelLuminance(r) +
+    0.7152 * channelLuminance(g) +
+    0.0722 * channelLuminance(b)
+  );
+}
+
+/** WCAG contrast ratio between two hex colours (1–21). */
+export function contrastRatio(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  const [hi, lo] = la > lb ? [la, lb] : [lb, la];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Derive a filled-surface palette for the chosen accent.
+ * `surface` is deepened/lightened just enough that `onAccent` text clears 4.5:1,
+ * so every preset (and any custom hex) stays readable.
+ */
+export function accentTokens(accent) {
+  const base = normalizeHex(accent);
+  const onAccent =
+    contrastRatio(WHITE, base) >= contrastRatio(INK, base) ? WHITE : INK;
+
+  let surface = base;
+  if (contrastRatio(onAccent, surface) < 4.5) {
+    const target = onAccent === WHITE ? 0 : 255;
+    for (let step = 1; step <= 16; step += 1) {
+      surface = mix(base, target, step * 0.02);
+      if (contrastRatio(onAccent, surface) >= 4.5) break;
+    }
+  }
+
+  // Hover moves away from the text colour so contrast never drops.
+  const hover = mix(surface, onAccent === WHITE ? 0 : 255, 0.1);
+
+  return { base, surface, hover, onAccent };
+}
+
 /** Browser chrome colour per theme (must match index.html's boot script). */
 export const THEME_COLORS = { dark: '#0B0912', light: '#F5F3FB' };
 
@@ -147,7 +198,7 @@ function flashTransition() {
 }
 
 /** Apply theme + accent + font to the document (no persistence).
- *  Only `--accent` is set inline; the derived variants (`--accent-2`,
+ *  Only the accent family is set inline; the derived variants (`--accent-2`,
  *  `--accent-deep`, `--accent-soft`, legacy aliases) come from CSS
  *  `color-mix()` so light/dark can tune them independently. */
 export function apply(theme = _theme, accent = _accent, font = _font) {
@@ -159,6 +210,10 @@ export function apply(theme = _theme, accent = _accent, font = _font) {
     const root = document.documentElement;
     root.setAttribute('data-theme', _theme);
     root.style.setProperty('--accent', _accent);
+    const tokens = accentTokens(_accent);
+    root.style.setProperty('--accent-surface', tokens.surface);
+    root.style.setProperty('--accent-surface-hover', tokens.hover);
+    root.style.setProperty('--on-accent', tokens.onAccent);
     if (_font === DEFAULT_FONT) {
       root.removeAttribute('data-font');
     } else {

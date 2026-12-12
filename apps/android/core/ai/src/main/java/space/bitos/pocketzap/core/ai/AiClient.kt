@@ -359,6 +359,18 @@ class AiClient(
         json.decodeFromString<AiPacksResponse>(authorized("GET", "/v1/billing/packs")).packs
     }
 
+    /** Claimable gifts for this user/app. */
+    suspend fun gifts(): List<AiCreditGift> = withContext(Dispatchers.IO) {
+        json.decodeFromString<AiGiftsResponse>(authorized("GET", "/v1/billing/gifts")).gifts
+    }
+
+    /** Claim one gift; the service credits the personal account exactly once. */
+    suspend fun claimGift(id: String): AiGiftClaimResult = withContext(Dispatchers.IO) {
+        json.decodeFromString(
+            authorized("POST", "/v1/billing/gifts/${java.net.URLEncoder.encode(id, "UTF-8")}/claim"),
+        )
+    }
+
     suspend fun createLightningTopup(packId: String): AiTopupResponse = withContext(Dispatchers.IO) {
         val body = buildJsonObject { put("packId", packId) }.toString()
         json.decodeFromString(authorized("POST", "/v1/billing/topup/lightning", body))

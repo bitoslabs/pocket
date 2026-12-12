@@ -32,6 +32,7 @@ import {
   toMs,
 } from '../utils/ui.js';
 import { txRow } from '../components/tx-row.js';
+import { localBanner } from '../components/local-banner.js';
 import { openComposer } from '../components/journal-composer.js';
 import { openTxModal } from '../components/tx-modal.js';
 import { balancesByCurrency } from '../utils/ledger.js';
@@ -88,8 +89,8 @@ export class HomePage extends Component {
     const name = (store.get('user')?.npub || '').slice(0, 6);
     const helloName = authenticated && name ? name : t('dashboard.friend');
 
-    const showLocalNotice =
-      !authenticated && !storageService.getLocal('app_local_notice_dismissed', false);
+    const dismissedLocal =
+      storageService.getLocal('app_local_notice_dismissed', false) === true;
 
     const dateStr = now.toLocaleDateString(locale(), {
       weekday: 'long',
@@ -102,8 +103,9 @@ export class HomePage extends Component {
       frag,
       div({ class: 'hi' }, `${greeting()}, ${helloName} 👋`),
       div({ class: 'hi-sub' }, `${dateStr} · ${t('dashboard.privateCorner')}`),
-      showLocalNotice ? this._localNotice() : null,
-      authenticated ? null : this._connectCard(),
+      !authenticated && !dismissedLocal
+        ? localBanner({ dismissible: true })
+        : null,
       this._balanceBlock(balance, totals, accounts, otherBalances),
       this._todayCard(todayEntry),
       topBudgets.length ? this._budgetsCard(topBudgets) : null,
@@ -113,88 +115,56 @@ export class HomePage extends Component {
     return frag;
   }
 
-  _localNotice() {
-    return div(
-      { class: 'card local-notice' },
-      div(
-        { class: 'card-head' },
-        h3(t('dashboard.localModeTitle')),
-        button(
-          { class: 'btn btn-ghost btn-sm', 'data-action': 'dismiss-local' },
-          t('common.dismiss')
-        )
-      ),
-      p(
-        { class: 'muted-p', style: 'text-align:left;padding:0 0 12px' },
-        t('dashboard.localModeBody')
-      )
-    );
-  }
-
-  _connectCard() {
-    return div(
-      { class: 'card' },
-      div({ class: 'card-head' }, h3(t('dashboard.connectTitle'))),
-      p(
-        { class: 'muted-p', style: 'text-align:left;padding:0 0 12px' },
-        t('dashboard.connectBody')
-      ),
-      button(
-        { class: 'btn btn-primary btn-block', 'data-action': 'connect' },
-        t('dashboard.connectButton')
-      )
-    );
-  }
-
   _balanceBlock(balance, totals, accounts = [], otherBalances = []) {
-    const { tin, tout, invested, returned, netCashFlow } = totals;
+    const { tin, tout, netCashFlow } = totals;
     const unit = accounts.length ? accounts[0].currency || 'SATS' : 'SATS';
     const isSats = unit === 'SATS';
-    const conv = isSats ? fiatLabel(balance) : '';
-    return div(
-      { class: 'balance' },
-      div({ class: 'bal-label' }, t('dashboard.cashBalance')),
-      div({ class: 'bal-num' }, fmtFull(balance), small(isSats ? t('common.sats') : unit)),
-      otherBalances.length
-        ? div(
-            { class: 'bal-note' },
-            `${t('dashboard.alsoHeld')} `,
-            otherBalances.map(([cur, v]) => `${fmtFull(v)} ${cur}`).join(' · ')
-          )
-        : null,
-      conv ? div({ class: 'bal-conv' }, `${fmtFull(balance)} ${t('common.sats')} ~ ${conv}`) : null,
-      isSats ? div({ class: 'bal-btc' }, toBTC(balance)) : null,
+    const meta = [isSats ? fiatLabel(balance) : '', isSats ? toBTC(balance) : '']
+      .filter(Boolean)
+      .join(' · ');
+    return [
       div(
-        { class: 'bal-row' },
-        this._balanceCell('in', 'downLeft', t('dashboard.incomeMonth'), fmtSats(tin), isSats ? fiatLabel(tin) : ''),
-        this._balanceCell(null, 'upRight', t('dashboard.expensesMonth'), fmtSats(tout), isSats ? fiatLabel(tout) : '')
+        { class: 'balance' },
+        div({ class: 'bal-label' }, t('dashboard.cashBalance')),
+        div(
+          { class: 'bal-num' },
+          fmtFull(balance),
+          small(isSats ? t('common.sats') : unit)
+        ),
+        meta ? div({ class: 'bal-meta' }, meta) : null,
+        otherBalances.length
+          ? div(
+              { class: 'bal-note' },
+              `${t('dashboard.alsoHeld')} `,
+              otherBalances.map(([cur, v]) => `${fmtFull(v)} ${cur}`).join(' · ')
+            )
+          : null
       ),
       div(
-        { class: 'bal-row' },
-        this._balanceCell(null, 'trending', t('dashboard.invested'), fmtSats(invested), ''),
-        this._balanceCell(
-          netCashFlow >= 0 ? 'in' : null,
+        { class: 'kpi-strip' },
+        this._kpi('in', 'downLeft', t('dashboard.incomeMonth'), fmtSats(tin), isSats ? fiatLabel(tin) : ''),
+        this._kpi('out', 'upRight', t('dashboard.expensesMonth'), fmtSats(tout), isSats ? fiatLabel(tout) : ''),
+        this._kpi(
+          netCashFlow >= 0 ? 'in' : 'out',
           'swap',
           t('dashboard.netCashFlow'),
           `${netCashFlow >= 0 ? '+' : '−'}${fmtSats(Math.abs(netCashFlow))}`,
-          ''
-        ),
-        returned
-          ? this._balanceCell('in', 'undo', t('dashboard.returnedPrincipal'), fmtSats(returned), '')
-          : null
-      )
-    );
+          '',
+          'net'
+        )
+      ),
+    ];
   }
 
-  _balanceCell(modifier, icon, label, value, fiat) {
+  _kpi(modifier, icon, label, value, fiat, extra = '') {
     return div(
-      { class: `bal-cell${modifier ? ' ' + modifier : ''}` },
+      { class: `kpi${modifier ? ' ' + modifier : ''}${extra ? ' ' + extra : ''}` },
       span({ class: 'ic', innerHTML: Icons[icon] }),
       div(
         {},
-        div({ class: 'bc-t' }, label),
-        div({ class: 'bc-v' }, value),
-        fiat ? div({ class: 'bc-f' }, fiat) : null
+        div({ class: 'kpi-t' }, label),
+        div({ class: 'kpi-v' }, value),
+        fiat ? div({ class: 'kpi-f' }, fiat) : null
       )
     );
   }
@@ -233,7 +203,13 @@ export class HomePage extends Component {
           { class: 'mood-quick' },
           MOODS.map((m) =>
             button(
-              { class: 'mq', 'data-action': 'new-mood', 'data-mood': m.id, title: moodLabel(m) },
+              {
+                class: 'mq',
+                'data-action': 'new-mood',
+                'data-mood': m.id,
+                'aria-label': moodLabel(m),
+                title: moodLabel(m),
+              },
               m.emoji
             )
           )
@@ -294,16 +270,29 @@ export class HomePage extends Component {
       div(
         { class: 'card-head' },
         h3(t('dashboard.recentActivity')),
-        button(
-          {
-            class: 'btn btn-ghost',
-            style: 'padding:6px 12px;font-size:12px',
-            'data-action': 'go-money',
-          },
-          t('dashboard.viewAll')
-        )
+        recent.length
+          ? button(
+              {
+                class: 'btn btn-ghost',
+                style: 'padding:6px 12px;font-size:12px',
+                'data-action': 'go-money',
+              },
+              t('dashboard.viewAll')
+            )
+          : null
       ),
-      recent.map((tx) => txRow(tx, linkedIds))
+      recent.length
+        ? recent.map((tx) => txRow(tx, linkedIds))
+        : [
+            p({ class: 'muted-p' }, t('rail.noActivity')),
+            button(
+              {
+                class: 'btn btn-primary btn-block',
+                'data-action': 'log-first',
+              },
+              t('money.logSomething')
+            ),
+          ]
     );
   }
 
@@ -328,7 +317,17 @@ export class HomePage extends Component {
           span(cat?.name || meta.label),
           b({ class: cls }, `${fmtSats(spent)} / ${fmtSats(budget.amount)}`)
         ),
-        div({ class: 'btrack' }, i({ class: 'bfill', style: `width:${pct}%;background:${col}` }))
+        div(
+          {
+            class: 'btrack',
+            role: 'progressbar',
+            'aria-valuemin': '0',
+            'aria-valuemax': '100',
+            'aria-valuenow': String(pct),
+            'aria-label': `${cat?.name || meta.label} ${pct}%`,
+          },
+          i({ class: 'bfill', style: `width:${pct}%;background:${col}` })
+        )
       )
     );
   }
@@ -353,6 +352,9 @@ export class HomePage extends Component {
         routeTo('journal');
       } else if (action === 'new-mood') {
         openComposer({ mood: el.dataset.mood || null });
+      } else if (action === 'log-first') {
+        const { openQuickAdd } = await import('../components/quick-add.js');
+        openQuickAdd();
       } else if (action === 'edit-tx') {
         const tx = (store.get('transactions') || []).find((x) => x.id === el.dataset.id);
         if (tx) openTxModal({ tx });

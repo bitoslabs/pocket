@@ -93,6 +93,65 @@ struct AITopupSheet: View {
                 .strokeBorder(PocketZapColors.borderSoft, lineWidth: 1)
         )
 
+        if assistant.giftsLoading && assistant.gifts.isEmpty {
+            Text("Checking for gifts…")
+                .font(.caption)
+                .foregroundStyle(PocketZapColors.muted)
+        }
+
+        ForEach(assistant.gifts) { gift in
+            let isClaiming = assistant.claimingGiftID == gift.id
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(gift.title)
+                        .font(.headline)
+                        .foregroundStyle(PocketZapColors.text)
+                    if let message = gift.message, !message.isEmpty {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(PocketZapColors.muted)
+                    }
+                    Text(
+                        "+\(AIAssistantModel.formatCredits(gift.amountUnits)) credits"
+                    )
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(PocketZapColors.zap)
+                }
+                Spacer()
+                Button {
+                    Task { await assistant.claimGift(gift) }
+                } label: {
+                    if isClaiming {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text("Claim")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(PocketZapColors.zap)
+                            .foregroundStyle(.black)
+                            .clipShape(Capsule())
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(assistant.claimingGiftID != nil)
+            }
+            .padding(12)
+            .background(PocketZapColors.zap.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(PocketZapColors.zap.opacity(0.35), lineWidth: 1)
+            )
+        }
+
+        if let notice = assistant.giftNotice {
+            Text(notice)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(PocketZapColors.zap)
+        }
+
         Text("Choose a pack. Credits are added automatically after the Lightning invoice is paid.")
             .font(.caption)
             .foregroundStyle(PocketZapColors.muted)

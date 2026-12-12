@@ -1420,6 +1420,9 @@ struct DesktopApp {
     ai_connected: bool,
     ai_balance: Option<String>,
     ai_packs: Vec<serde_json::Value>,
+    ai_gifts: Vec<serde_json::Value>,
+    ai_claiming_gift: Option<String>,
+    ai_gift_notice: Option<String>,
     ai_show_topup: bool,
     ai_topup_order_id: Option<String>,
     ai_invoice: Option<String>,
@@ -1525,6 +1528,9 @@ impl DesktopApp {
             ai_connected,
             ai_balance: None,
             ai_packs: Vec::new(),
+            ai_gifts: Vec::new(),
+            ai_claiming_gift: None,
+            ai_gift_notice: None,
             ai_show_topup: false,
             ai_topup_order_id: None,
             ai_invoice: None,
@@ -5955,13 +5961,43 @@ impl DesktopApp {
         self.ai_topup_pack = None;
         self.ai_invoice_copied_until = None;
         self.ai_error = None;
+        self.ai_gift_notice = None;
         match self.ai_client.packs(&access) {
             Ok(packs) => self.ai_packs = packs,
             Err(error) => self.ai_error = Some(error),
         }
+        // Gifts are additive; never block top-ups when the endpoint is absent.
+        self.ai_gifts = self.ai_client.gifts(&access).unwrap_or_default();
         if let Ok(balance) = self.ai_client.balance(&access) {
             self.ai_balance = Some(balance);
         }
+    }
+
+    fn claim_ai_gift(&mut self, gift_id: String) {
+        let Some(access) = self.ai_access() else {
+            return;
+        };
+        if self.ai_claiming_gift.is_some() {
+            return;
+        }
+        self.ai_claiming_gift = Some(gift_id.clone());
+        self.ai_gift_notice = None;
+        self.ai_error = None;
+        match self.ai_client.claim_gift(&access, &gift_id) {
+            Ok((balance, applied)) => {
+                self.ai_balance = Some(balance);
+                self.ai_gifts.retain(|gift| {
+                    gift.get("id").and_then(|value| value.as_str()) != Some(gift_id.as_str())
+                });
+                self.ai_gift_notice = Some(if applied {
+                    "Gift claimed — credits added.".to_string()
+                } else {
+                    "Gift already claimed.".to_string()
+                });
+            }
+            Err(error) => self.ai_error = Some(error),
+        }
+        self.ai_claiming_gift = None;
     }
 
     fn start_ai_topup(&mut self, pack_id: String, pack_meta: (String, String, String)) {
@@ -6047,6 +6083,10 @@ impl DesktopApp {
             return;
         }
         let packs = self.ai_packs.clone();
+        let gifts = self.ai_gifts.clone();
+        let claiming_gift = self.ai_claiming_gift.clone();
+        let gift_notice = self.ai_gift_notice.clone();
+        let mut claim_gift: Option<String> = None;
         let mut buy: Option<(String, (String, String, String))> = None;
         let mut retry_packs = false;
         let mut recheck_now = false;
@@ -6204,6 +6244,93 @@ impl DesktopApp {
                             );
                         }
                     } else {
+                        if !gifts.is_empty() {
+                            ui.label(
+                                RichText::new("Gifts for you")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(pz().muted),
+                            );
+                            ui.add_space(3.0);
+                            for gift in &gifts {
+                                let id = gift
+                                    .get("id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or_default()
+                                    .to_string();
+                                let title = gift
+                                    .get("title")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("Gift")
+                                    .to_string();
+                                let amount = gift
+                                    .get("amountUnits")
+                                    .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+                                    .unwrap_or_default();
+                                let claiming = claiming_gift.as_deref() == Some(id.as_str());
+                                egui::Frame::NONE
+                                    .fill(pz().zap.gamma_multiply(0.12))
+                                    .corner_radius(egui::CornerRadius::same(10))
+                                    .inner_margin(egui::Margin::symmetric(10, 8))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new(&title)
+                                                        .strong()
+                                                        .color(pz().text),
+                                                );
+                                                if let Some(message) =
+                                                    gift.get("message").and_then(|value| value.as_str())
+                                                {
+                                                    ui.label(
+                                                        RichText::new(message)
+                                                            .size(10.0)
+                                                            .color(pz().muted),
+                                                    );
+                                                }
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "+{} credits",
+                                                        format_credit_str(&amount)
+                                                    ))
+                                                    .size(10.5)
+                                                    .strong()
+                                                    .color(pz().zap),
+                                                );
+                                            });
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(
+                                                    egui::Align::Center,
+                                                ),
+                                                |ui| {
+                                                    let label = if claiming {
+                                                        "Claiming…"
+                                                    } else {
+                                                        "Claim"
+                                                    };
+                                                    if ui
+                                                        .add_enabled(
+                                                            claiming_gift.is_none(),
+                                                            egui::Button::new(label),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        claim_gift = Some(id.clone());
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
+                                ui.add_space(4.0);
+                            }
+                            if let Some(notice) = &gift_notice {
+                                ui.label(
+                                    RichText::new(notice).size(10.5).color(pz().zap),
+                                );
+                            }
+                            ui.add_space(4.0);
+                        }
                         ui.label(
                             RichText::new(
                                 "Choose a pack. Credits are added automatically after the Lightning invoice is paid.",
@@ -6285,6 +6412,9 @@ impl DesktopApp {
 
         if copied_now {
             self.ai_invoice_copied_until = Some(Instant::now() + std::time::Duration::from_secs(2));
+        }
+        if let Some(id) = claim_gift {
+            self.claim_ai_gift(id);
         }
         if retry_packs {
             self.open_ai_topup();

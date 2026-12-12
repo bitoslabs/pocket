@@ -367,6 +367,18 @@ class AiService {
         return this.request('/v1/billing/packs');
     }
 
+    /** Claimable gifts for this user/app. */
+    getGifts() {
+        return this.request('/v1/billing/gifts');
+    }
+
+    /** Claim a gift; the service credits the personal account exactly once. */
+    claimGift(giftId) {
+        return this.request(`/v1/billing/gifts/${encodeURIComponent(giftId)}/claim`, {
+            method: 'POST',
+        });
+    }
+
     /** Available models and per-token credit rates. */
     getModels() {
         return this.request('/v1/ai/models');

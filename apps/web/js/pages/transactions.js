@@ -114,12 +114,12 @@ export class MoneyPage extends Component {
         t('money.title')
       ),
       this._monthNav(label),
-      this._statGrid(totals, monthTx.length, isSats),
-      this._splitCard(tin, tout),
-      this._donutCard(catSegs, top, restV, totalOut),
-      this._budgetsCard(progress),
+      this._statGrid(totals, isSats),
       this._chips(filter, catSegs),
-      filtered.length ? this._groupedLedger(filtered) : this._empty(query)
+      filtered.length ? this._groupedLedger(filtered) : this._empty(query),
+      monthTx.length ? this._splitCard(tin, tout) : null,
+      monthTx.length ? this._donutCard(catSegs, top, restV, totalOut) : null,
+      this._budgetsCard(progress)
     );
     return frag;
   }
@@ -139,7 +139,7 @@ export class MoneyPage extends Component {
     );
   }
 
-  _statGrid(totals, count, isSats = true) {
+  _statGrid(totals, isSats = true) {
     const { tin, tout, invested, returned, netCashFlow } = totals;
     const stat = (valueNode, labelText, fiat) =>
       div(
@@ -172,8 +172,7 @@ export class MoneyPage extends Component {
         ),
         t('money.netCashFlow'),
         returned ? `${t('money.returned')} ${fmtSats(returned)}` : ''
-      ),
-      stat(b(`${count}`), t('money.transactions'), null)
+      )
     );
   }
 
@@ -276,7 +275,14 @@ export class MoneyPage extends Component {
           b({ class: cls }, `${fmtSats(spent)} / ${fmtSats(budget.amount)}`)
         ),
         div(
-          { class: 'btrack' },
+          {
+            class: 'btrack',
+            role: 'progressbar',
+            'aria-valuemin': '0',
+            'aria-valuemax': '100',
+            'aria-valuenow': String(spent ? pct : 0),
+            'aria-label': `${cat?.name || meta.label} ${pct}%`,
+          },
           i({ class: 'bfill', style: `width:${spent ? pct : 0}%;background:${col}` })
         )
       )
@@ -286,7 +292,12 @@ export class MoneyPage extends Component {
   _chips(filter, catSegs) {
     const chip = (id, text) =>
       button(
-        { class: `chip ${filter === id ? 'on' : ''}`, 'data-action': 'mfilter', 'data-filter': id },
+        {
+          class: `chip ${filter === id ? 'on' : ''}`,
+          'data-action': 'mfilter',
+          'data-filter': id,
+          'aria-pressed': String(filter === id),
+        },
         text
       );
     return div(

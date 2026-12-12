@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import space.bitos.pocketzap.core.ai.AiChatMessage
 import space.bitos.pocketzap.core.ai.AiClient
+import space.bitos.pocketzap.core.ai.AiCreditGift
 import space.bitos.pocketzap.core.ai.AiCreditPack
 import space.bitos.pocketzap.core.ai.AiException
 import space.bitos.pocketzap.core.ai.AiToolCall
@@ -51,6 +52,10 @@ data class AssistantUiState(
     val packs: List<AiCreditPack> = emptyList(),
     val packsLoading: Boolean = false,
     val packsError: String? = null,
+    val gifts: List<AiCreditGift> = emptyList(),
+    val giftsLoading: Boolean = false,
+    val claimingGiftId: String? = null,
+    val giftNotice: String? = null,
     val showTopup: Boolean = false,
     val selectedPack: AiCreditPack? = null,
     val topupOrderId: String? = null,
@@ -128,7 +133,48 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun retryLoadPacks() {
         viewModelScope.launch {
             loadPacks()
+            loadGifts()
             refreshBalance()
+        }
+    }
+
+    /** Gifts are additive; a failure must not block top-ups. */
+    private suspend fun loadGifts() {
+        state = state.copy(giftsLoading = true)
+        try {
+            val loaded = client.gifts()
+            state = state.copy(gifts = loaded, giftsLoading = false)
+        } catch (_: Throwable) {
+            state = state.copy(giftsLoading = false)
+        }
+    }
+
+    fun retryLoadGifts() {
+        viewModelScope.launch { loadGifts() }
+    }
+
+    fun claimGift(gift: AiCreditGift) {
+        if (state.claimingGiftId != null) return
+        viewModelScope.launch {
+            state = state.copy(claimingGiftId = gift.id, error = null, giftNotice = null)
+            try {
+                val result = client.claimGift(gift.id)
+                state = state.copy(
+                    gifts = state.gifts.filterNot { it.id == gift.id },
+                    balance = result.balanceUnits,
+                    claimingGiftId = null,
+                    giftNotice = if (result.applied) {
+                        "Gift claimed — ${formatCredits(result.claim.amountUnits)} credits added."
+                    } else {
+                        "Gift already claimed."
+                    },
+                )
+            } catch (t: Throwable) {
+                state = state.copy(
+                    claimingGiftId = null,
+                    error = t.message ?: "Could not claim gift",
+                )
+            }
         }
     }
 
@@ -238,9 +284,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             topupPhase = TopupPhase.IDLE,
             checkingPayment = false,
             error = null,
+            giftNotice = null,
         )
         viewModelScope.launch {
             if (state.packs.isEmpty()) loadPacks()
+            loadGifts()
             refreshBalance()
         }
     }
@@ -268,6 +316,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             topupStatus = null,
             topupPhase = TopupPhase.IDLE,
             checkingPayment = false,
+            giftNotice = null,
         )
     }
 

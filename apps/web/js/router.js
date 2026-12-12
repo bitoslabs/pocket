@@ -212,6 +212,8 @@ class Router {
             // Update current route
             this._currentRoute = to;
             store.set('ui.currentRoute', fullPath);
+            // Expose the route to CSS (context-aware rail/shell rules).
+            document.body.dataset.route = pathParts[0] || 'home';
 
             // Update page title
             const pageTitle = matchedRoute?.titleKey ? t(matchedRoute.titleKey) : matchedRoute?.title;

@@ -41,6 +41,7 @@ export async function openTopupModal({ onPaid = null } = {}) {
     let controller = null;
     let closed = false;
     let cachedPacks = null;
+    let cachedGifts = [];
     let currentBalance = null;
     let detachVisibility = null;
 
@@ -213,21 +214,81 @@ export async function openTopupModal({ onPaid = null } = {}) {
         }
     };
 
-    const renderPacks = ({ packs }) => {
-        if (!packs?.length) {
-            renderError(t('ai.noPacks'));
-            return;
+    const claimGift = async (gift, buttonEl) => {
+        if (!gift?.id || buttonEl.disabled) return;
+        buttonEl.disabled = true;
+        buttonEl.textContent = t('ai.giftClaiming');
+        try {
+            const result = await aiService.claimGift(gift.id);
+            cachedGifts = cachedGifts.filter((item) => item.id !== gift.id);
+            if (result?.balanceUnits !== undefined) currentBalance = result.balanceUnits;
+            toast(result?.applied === false ? t('ai.giftAlreadyClaimed') : t('ai.giftClaimed'));
+            if (cachedPacks) renderPacks({ packs: cachedPacks, gifts: cachedGifts });
+            else loadPacks();
+        } catch (err) {
+            toast(err.message || t('ai.giftClaimFailed'), 'error');
+            buttonEl.disabled = false;
+            buttonEl.textContent = t('ai.giftClaim');
         }
-        cachedPacks = packs;
-        body.replaceChildren(
-            ...(currentBalance !== null
+    };
+
+    const renderPacks = ({ packs, gifts = cachedGifts }) => {
+        const giftNodes = gifts?.length
+            ? [
+                  p(
+                      { class: 'muted-p', style: 'text-align:left;padding:0 0 6px' },
+                      t('ai.giftTitle')
+                  ),
+                  ...gifts.map((gift) =>
+                      div(
+                          { class: 'ai-gift' },
+                          div(
+                              { class: 'ai-gift-main' },
+                              h3(gift.title),
+                              ...(gift.message ? [span(gift.message)] : []),
+                              span(
+                                  { class: 'ai-gift-credits' },
+                                  t('ai.giftCredits', { n: fmtFull(gift.amountUnits) })
+                              )
+                          ),
+                          button(
+                              {
+                                  class: 'btn btn-primary btn-sm',
+                                  onclick: (event) => claimGift(gift, event.currentTarget),
+                              },
+                              t('ai.giftClaim')
+                          )
+                      )
+                  ),
+              ]
+            : [];
+        const balanceNodes =
+            currentBalance !== null
                 ? [
                       div(
                           { class: 'ai-topup-balance' },
                           span(t('ai.balanceUpdated', { n: fmtFull(currentBalance) }))
                       ),
                   ]
-                : []),
+                : [];
+
+        if (!packs?.length) {
+            cachedPacks = null;
+            body.replaceChildren(
+                ...balanceNodes,
+                ...giftNodes,
+                p({ class: 'muted-p' }, t('ai.noPacks')),
+                button(
+                    { class: 'btn btn-primary btn-block', onclick: () => loadPacks() },
+                    t('common.retry')
+                )
+            );
+            return;
+        }
+        cachedPacks = packs;
+        body.replaceChildren(
+            ...balanceNodes,
+            ...giftNodes,
             p({ class: 'muted-p', style: 'text-align:left;padding:0 0 6px' }, t('ai.topupBody')),
             ...packs.map((pack) =>
                 button(
@@ -247,14 +308,16 @@ export async function openTopupModal({ onPaid = null } = {}) {
     const loadPacks = async () => {
         renderLoading();
         try {
-            const [data, balance] = await Promise.all([
+            const [data, balance, giftData] = await Promise.all([
                 aiService.getPacks(),
                 aiService.getBalance().catch(() => null),
+                aiService.getGifts().catch(() => null),
             ]);
             if (balance?.balanceUnits !== undefined) {
                 currentBalance = balance.balanceUnits;
             }
-            renderPacks(data);
+            cachedGifts = Array.isArray(giftData?.gifts) ? giftData.gifts : [];
+            renderPacks({ ...data, gifts: cachedGifts });
         } catch (err) {
             if (err.isPaymentRequired) {
                 renderError(t('ai.topupRequired'));

@@ -139,7 +139,17 @@ export class Rail extends Component {
           span(cat?.name || meta.label),
           b({ class: cls }, `${Math.round(percentage)}%`)
         ),
-        div({ class: 'btrack' }, i({ class: 'bfill', style: `width:${pct}%;background:${col}` }))
+        div(
+          {
+            class: 'btrack',
+            role: 'progressbar',
+            'aria-valuemin': '0',
+            'aria-valuemax': '100',
+            'aria-valuenow': String(pct),
+            'aria-label': `${cat?.name || meta.label} ${pct}%`,
+          },
+          i({ class: 'bfill', style: `width:${pct}%;background:${col}` })
+        )
       )
     );
   }

@@ -370,6 +370,26 @@ public final class AIClient {
         return response.packs
     }
 
+    /// Claimable gifts for this user/app.
+    public func gifts() async throws -> [AICreditGift] {
+        let response: AIGiftsResponse = try await request(
+            path: "/v1/billing/gifts",
+            method: "GET",
+            body: nil
+        )
+        return response.gifts
+    }
+
+    /// Claim one gift; the service credits the personal account exactly once.
+    public func claimGift(id: String) async throws -> AIGiftClaimResult {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        return try await request(
+            path: "/v1/billing/gifts/\(encoded)/claim",
+            method: "POST",
+            body: nil
+        )
+    }
+
     public func createLightningTopup(packId: String) async throws -> AITopupResponse {
         let body = try JSONEncoder().encode(AITopupRequest(packId: packId))
         return try await request(path: "/v1/billing/topup/lightning", method: "POST", body: body)

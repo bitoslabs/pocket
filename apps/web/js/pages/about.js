@@ -125,7 +125,7 @@ export class AboutPage extends Component {
           : span(
               {
                 class: 'avatar avatar-sm',
-                style: 'background:var(--accent)',
+                style: 'background:var(--accent-surface)',
               },
               initial
             ),

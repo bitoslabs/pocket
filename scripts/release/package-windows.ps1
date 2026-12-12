@@ -29,6 +29,7 @@ if (-not $env:LIBCLANG_PATH) {
 
 Write-Host "==> Building PocketZap Windows desktop binary (release)..."
 $env:CARGO_TARGET_DIR = Join-Path $RootDir ".desktop-target"
+$env:POCKETZAP_VERSION = $Version
 & cargo build --release --manifest-path (Join-Path $RootDir "apps\windows\Cargo.toml")
 if ($LASTEXITCODE -ne 0) {
     throw "cargo build failed with exit code $LASTEXITCODE"

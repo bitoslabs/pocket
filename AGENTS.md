@@ -22,7 +22,9 @@ Follow `docs/design-system.md`, `docs/clean-code.md`, and `docs/i18n-contract.md
 
 ## Verification Commands
 ```sh
-make test-all       # Web tests + deploy check + Rust tests + Rust clippy + i18n check
+make test-all       # Web tests + deploy check + Rust tests + Rust clippy + i18n/version check
+make sync-version   # Update app versions after editing the root VERSION file
+make check-version  # Verify app versions match the root VERSION file
 make check-macos    # Verify macOS/iOS SwiftUI package compiles
 make check-desktop  # Verify Windows & Linux desktop shells compile
 cd apps/android && ./gradlew :app:compileDebugKotlin --no-daemon  # Verify Android Kotlin build (JDK 21)

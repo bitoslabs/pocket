@@ -4,6 +4,20 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val pocketZapVersionName = rootProject.file("../../VERSION")
+    .takeIf { it.isFile }
+    ?.readText()
+    ?.trim()
+    ?.takeIf { it.matches(Regex("""\d+\.\d+\.\d+""")) }
+    ?: "1.0.0"
+
+val pocketZapVersionParts = pocketZapVersionName.split('.').map(String::toInt)
+val pocketZapVersionCode = (
+    pocketZapVersionParts[0] * 10000 +
+        pocketZapVersionParts[1] * 100 +
+        pocketZapVersionParts[2]
+    ).coerceAtLeast(1)
+
 android {
     namespace = "space.bitos.pocketzap"
     compileSdk = 36
@@ -12,8 +26,8 @@ android {
         applicationId = "space.bitos.pocketzap"
         minSdk = 26
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: pocketZapVersionCode
+        versionName = (project.findProperty("versionName") as String?) ?: pocketZapVersionName
     }
 
     val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

@@ -1,4 +1,4 @@
-.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n icons build-apple build-android build-desktop check-macos check-desktop devices install-android release-version package-macos package-linux
+.PHONY: help dev run-macos run-windows run-linux run-desktop run-ios install-ios ios-project build-ios-simulator boot-ios-simulator ios-devices android-devices run-android test-all test-web check-web check-rust test-rust clippy-rust check-layers sync-tokens sync-i18n sync-version check-version icons build-apple build-android build-desktop check-macos check-desktop devices install-android release-version package-macos package-linux
 
 # Homebrew installs rustup keg-only; put its cargo/rustc proxies on PATH when no
 # system Rust is present so the CARGO_BIN fallback can resolve rustc.
@@ -39,6 +39,8 @@ help:
 	@echo "  make check-macos    Build macOS SwiftUI package (apps/macos)"
 	@echo "  make check-desktop  Compile-check Windows & Linux desktop shells"
 	@echo "  make sync-i18n      Validate en/th/lo key parity in shared-resources/i18n"
+	@echo "  make sync-version   Update app versions from the root VERSION file"
+	@echo "  make check-version  Verify app versions match the root VERSION file"
 	@echo "  make icons          Regenerate PWA, Android, iOS, macOS, desktop, and splash icons"
 	@echo "  make run-ios        Build, install, and launch the iOS app (prompts if multiple simulators) [IOS_SIMULATOR=...]"
 	@echo "  make install-ios    Build and install the iOS app on a simulator without launching [IOS_SIMULATOR=...]"
@@ -54,7 +56,7 @@ help:
 	@echo "  make package-macos  Build & package macOS .dmg and .zip into dist/macos/"
 	@echo "  make package-linux  Build & package Linux .tar.gz and .deb into dist/linux/"
 
-test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n
+test-all: test-web check-web test-rust clippy-rust check-layers sync-i18n check-version
 
 check-layers:
 	cd rust-core && $(CARGO_BIN) run --quiet -p xtask -- layers
@@ -87,6 +89,12 @@ check-desktop:
 
 sync-i18n:
 	node scripts/sync-i18n.mjs --check
+
+sync-version:
+	node scripts/sync-version.mjs
+
+check-version:
+	node scripts/sync-version.mjs --check
 
 icons:
 	node scripts/generate-icons.mjs

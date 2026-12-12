@@ -8,7 +8,8 @@ OUT_DIR="${2:-$ROOT_DIR/dist/linux}"
 ARCH="$(uname -m)"
 
 echo "==> Building PocketZap Linux desktop binary (release)..."
-CARGO_TARGET_DIR="$ROOT_DIR/.desktop-target" \
+POCKETZAP_VERSION="$VERSION" \
+  CARGO_TARGET_DIR="$ROOT_DIR/.desktop-target" \
   cargo build --release --manifest-path "$ROOT_DIR/apps/linux/Cargo.toml"
 
 BIN_PATH="$ROOT_DIR/.desktop-target/release/pocketzap-linux"

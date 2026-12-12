@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,8 +51,16 @@ private val SplashQuaternary = Color(0xFF6B7280)
 fun PzSplashScreen(
     modifier: Modifier = Modifier,
     subtitle: String = "Sovereign ledger & private journal",
-    version: String = "1.0.0",
+    version: String = "",
 ) {
+    val context = LocalContext.current
+    val appVersion = remember(context, version) {
+        version.ifBlank {
+            runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty().ifBlank { "1.0.0" }
+        }
+    }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
@@ -160,7 +169,7 @@ fun PzSplashScreen(
                 }
                 Spacer(Modifier.height(PocketZapSpacing.sm.dp))
                 Text(
-                    text = "v$version",
+                    text = "v$appVersion",
                     fontSize = 12.sp,
                     color = SplashQuaternary,
                 )

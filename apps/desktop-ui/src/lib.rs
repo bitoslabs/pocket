@@ -7379,7 +7379,11 @@ impl DesktopApp {
                             );
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new("v1.0.0").size(12.0).color(quaternary_color));
+                        ui.label(
+                            RichText::new(format!("v{}", env!("POCKETZAP_VERSION")))
+                                .size(12.0)
+                                .color(quaternary_color),
+                        );
                     });
                 });
             });

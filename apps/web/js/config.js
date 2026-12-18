@@ -126,9 +126,9 @@ export const config = {
         lookaheadDays: 30
     },
 
-    // AI assistant (bdgo-ai-service)
+    // AI assistant (Bitdigo Platform gateway)
     ai: {
-        baseUrl: 'https://ai.bitdigo.com',
+        baseUrl: 'https://api.bitdigo.com',
         appId: 'pocketzap',
         // Required at sign-in only when the service sets REQUIRE_APP_KEYS=true.
         appKey: '',

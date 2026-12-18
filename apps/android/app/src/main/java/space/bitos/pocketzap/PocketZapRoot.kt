@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +69,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
+import space.bitos.pocketzap.core.ui.LocalPzBottomBarOverlay
 import space.bitos.pocketzap.core.ui.LocalPzLocalization
 import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzColors
@@ -159,6 +161,13 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     val windowPosture = LocalPzWindowPosture.current
     val showBottomBar = currentRoute != "assistant" && currentRoute != "settings" && !journalEditorOpen && !showOnboarding
     val useRail = windowPosture.isTwoPane && showBottomBar
+    val bottomBarVisible = showBottomBar && !useRail
+    val bottomBarOverlayInset = if (bottomBarVisible) {
+        (if (windowPosture.isCoverCompact) 56.dp else 64.dp) +
+            (if (windowPosture.isCoverCompact) 6.dp else 8.dp)
+    } else {
+        0.dp
+    }
     val triggerAdd: () -> Unit = {
         val target = when (selectedTab) {
             "budgets" -> "budgets"
@@ -211,22 +220,8 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
     Scaffold(
         modifier = Modifier.weight(1f),
         containerColor = PzColors.bg,
-        bottomBar = {
-            AnimatedVisibility(
-                visible = showBottomBar && !useRail,
-                enter = PocketZapMotion.bottomBarEnter,
-                exit = PocketZapMotion.bottomBarExit,
-            ) {
-                PocketZapBottomBar(
-                    selectedRoute = selectedTab,
-                    onSelect = selectDestination,
-                    onAdd = triggerAdd,
-                    addLabel = addLabel,
-                    compactBar = windowPosture.isCoverCompact,
-                )
-            }
-        },
     ) { padding ->
+        CompositionLocalProvider(LocalPzBottomBarOverlay provides bottomBarOverlayInset) {
         NavHost(
             navController = navController,
             startDestination = "dashboard",
@@ -337,7 +332,23 @@ fun PocketZapRoot(onLoggedOut: () -> Unit = {}) {
                 )
             }
         }
+        }
     }
+    }
+
+    AnimatedVisibility(
+        visible = bottomBarVisible,
+        enter = PocketZapMotion.bottomBarEnter,
+        exit = PocketZapMotion.bottomBarExit,
+        modifier = Modifier.align(Alignment.BottomCenter),
+    ) {
+        PocketZapBottomBar(
+            selectedRoute = selectedTab,
+            onSelect = selectDestination,
+            onAdd = triggerAdd,
+            addLabel = addLabel,
+            compactBar = windowPosture.isCoverCompact,
+        )
     }
 
     AnimatedVisibility(
@@ -393,10 +404,11 @@ private fun PocketZapNavigationRail(
 }
 
 /**
- * Phone bottom bar: a floating, fully-rounded capsule with icon-only slots and a
- * rounded active background behind the selected icon. Tablets and foldables in
- * two-pane posture use [PocketZapNavigationRail], which keeps the icon + label
- * treatment.
+ * Phone bottom bar: a floating, fully-rounded surface capsule overlaid on top of
+ * full-bleed content, with icon-only slots and a rounded active background behind
+ * the selected icon. Scrollable screens reserve [LocalPzBottomBarOverlay] so
+ * content can clear the capsule. Tablets and foldables in two-pane posture use
+ * [PocketZapNavigationRail], which keeps the icon + label treatment.
  */
 @Composable
 private fun PocketZapBottomBar(
@@ -414,7 +426,6 @@ private fun PocketZapBottomBar(
             .padding(
                 start = if (compactBar) 8.dp else 14.dp,
                 end = if (compactBar) 8.dp else 14.dp,
-                top = 4.dp,
                 bottom = if (compactBar) 6.dp else 8.dp,
             ),
     ) {

@@ -1,12 +1,14 @@
 /**
- * AI Authentication Service — bdgo-ai-service Nostr auth.
+ * AI Authentication Service — Bitdigo Platform Nostr auth.
  *
- * Two auth modes are supported by the service:
+ * Two auth modes are supported by the gateway:
  *   - challenge + signed kind:22242 event -> JWT pair (default for chat/SSE)
  *   - NIP-98 kind:27235 header for stateless calls
  *
- * The access token stays in memory. Only the refresh token and its expiry are
- * persisted; refresh happens shortly before the access token expires.
+ * Gateway responses use the `{ status, data }` envelope; this module unwraps it
+ * so the rest of the app only sees the payload. The access token stays in
+ * memory. Only the refresh token and its expiry are persisted; refresh happens
+ * shortly before the access token expires.
  *
  * @module services/ai-auth-service
  */
@@ -61,6 +63,19 @@ export function buildNip98Event({ url, method, payloadHash = '', createdAt = nul
 /** Base64 the signed NIP-98 event for the Authorization header. */
 export function nip98Authorization(signedEvent) {
     return `Nostr ${btoa(JSON.stringify(signedEvent))}`;
+}
+
+/**
+ * Unwrap the platform `{ status: "success", data: ... }` envelope.
+ * Returns the input unchanged for legacy/flat payloads and error bodies.
+ * @param {*} payload
+ * @returns {*}
+ */
+export function unwrapPlatformEnvelope(payload) {
+    if (payload && typeof payload === 'object' && payload.status === 'success' && 'data' in payload) {
+        return payload.data;
+    }
+    return payload;
 }
 
 /**
@@ -188,6 +203,7 @@ class AiAuthService {
         storageService.removeLocal(config.storage.keys.AI_ACCESS_TOKEN);
         storageService.removeLocal(config.storage.keys.AI_REFRESH_TOKEN);
         storageService.removeLocal(config.storage.keys.AI_TOKEN_EXPIRY);
+        storageService.removeLocal(config.storage.keys.AI_WORKSPACE_ID);
     }
 
     async _refreshOrLogin({ force = false } = {}) {
@@ -221,20 +237,24 @@ class AiAuthService {
             body: JSON.stringify({ refreshToken: this._refreshToken }),
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data?.tokens) {
+        const payload = unwrapPlatformEnvelope(data);
+        const tokens = payload?.tokens ?? payload;
+        if (!response.ok || !tokens?.accessToken) {
             throw new Error(data?.error?.message || 'AI session refresh failed');
         }
-        return this._acceptTokens(data.tokens);
+        return this._acceptTokens(tokens);
     }
 
     async _login() {
         const challengeRes = await fetch(`${config.ai.baseUrl}/v1/auth/challenge`, {
             method: 'POST',
             headers: aiAuthHeaders({ hasBody: true }),
+            body: JSON.stringify({ appId: config.ai.appId }),
         });
-        const challenge = await challengeRes.json().catch(() => ({}));
+        const challengeBody = await challengeRes.json().catch(() => ({}));
+        const challenge = unwrapPlatformEnvelope(challengeBody);
         if (!challengeRes.ok || !challenge?.challenge) {
-            throw new Error(challenge?.error?.message || 'Could not start AI sign-in');
+            throw new Error(challengeBody?.error?.message || 'Could not start AI sign-in');
         }
 
         const event = await authService.signEvent({
@@ -244,7 +264,7 @@ class AiAuthService {
                 ['challenge', challenge.challenge],
                 ['domain', new URL(config.ai.baseUrl).host],
             ],
-            content: 'Sign in to bdgo-ai-service',
+            content: 'Sign in to Bitdigo AI',
         });
 
         const verifyRes = await fetch(`${config.ai.baseUrl}/v1/auth/verify`, {
@@ -252,15 +272,16 @@ class AiAuthService {
             headers: aiAuthHeaders({ hasBody: true }),
             body: JSON.stringify({
                 event,
-                challenge: challenge.challenge,
                 appId: config.ai.appId,
             }),
         });
-        const verified = await verifyRes.json().catch(() => ({}));
-        if (!verifyRes.ok || !verified?.tokens) {
-            throw new Error(verified?.error?.message || 'AI sign-in failed');
+        const verifyBody = await verifyRes.json().catch(() => ({}));
+        const verified = unwrapPlatformEnvelope(verifyBody);
+        const tokens = verified?.tokens ?? verified;
+        if (!verifyRes.ok || !tokens?.accessToken) {
+            throw new Error(verifyBody?.error?.message || 'AI sign-in failed');
         }
-        return this._acceptTokens(verified.tokens);
+        return this._acceptTokens(tokens);
     }
 
     _acceptTokens(tokens) {

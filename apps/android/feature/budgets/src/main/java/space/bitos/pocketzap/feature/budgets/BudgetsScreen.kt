@@ -72,6 +72,7 @@ import space.bitos.pocketzap.core.rustbridge.RecurringRule
 import space.bitos.pocketzap.core.rustbridge.SavingsGoal
 import space.bitos.pocketzap.core.rustbridge.TxTypes
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.LocalPzBottomBarOverlay
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzHeaderIconButton
 import space.bitos.pocketzap.core.ui.PzPageHeader
@@ -156,7 +157,7 @@ fun BudgetsScreen(
                 start = PocketZapSpacing.lg.dp,
                 end = PocketZapSpacing.lg.dp,
                 top = PocketZapSpacing.lg.dp,
-                bottom = PocketZapSpacing.xxl.dp,
+                bottom = PocketZapSpacing.xxl.dp + LocalPzBottomBarOverlay.current,
             ),
             verticalArrangement = Arrangement.spacedBy(PocketZapSpacing.md.dp),
         ) {

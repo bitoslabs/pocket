@@ -1,21 +1,25 @@
-//! Nostr-authenticated client for `bdgo-ai-service`.
+//! Nostr-authenticated client for the Bitdigo Platform gateway
+//! (`https://api.bitdigo.com`).
 //!
 //! The desktop UI owns the signer/core. Login happens on the UI thread, then
 //! chat streaming runs on a worker thread so the egui loop stays responsive.
-//! Only the refresh token is persisted, in a `0600` file next to the database.
+//! Only the refresh token and workspace id are persisted, in a `0600` file next
+//! to the database. Gateway `{ status, data }` envelopes are unwrapped and
+//! normalized to the flat shapes used by the desktop UI.
 
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use pocketzap_ffi::PocketZapCore;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-pub const BASE_URL: &str = "https://ai.bitdigo.com";
+pub const BASE_URL: &str = "https://api.bitdigo.com";
 pub const APP_ID: &str = "pocketzap";
-/// Set when the service enables `REQUIRE_APP_KEYS`; inject at build time.
+/// Set when the platform enables `REQUIRE_APP_KEYS`; inject at build time.
 pub const APP_KEY: &str = "";
 pub const TOOL_NAMES: [&str; 5] = [
     "get_monthly_budget_status",
@@ -31,6 +35,7 @@ struct Tokens {
     access_expires_at: i64,
     refresh: String,
     refresh_expires_at: i64,
+    workspace: String,
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +83,29 @@ pub struct CreatedApiKey {
     pub app_name: String,
 }
 
+fn app_display_name(app_id: &str) -> String {
+    match app_id {
+        "pocketzap" => "PocketZap".to_string(),
+        "cli" => "Bitdigo CLI".to_string(),
+        "" => "Bitdigo".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn value_string(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn unwrap_data(value: &Value) -> &Value {
+    value
+        .get("data")
+        .filter(|_| value.get("status").and_then(Value::as_str) == Some("success"))
+        .unwrap_or(value)
+}
+
 impl ApiKeyInfo {
     fn from_json(value: &Value) -> Self {
         let text = |key: &str| {
@@ -87,11 +115,18 @@ impl ApiKeyInfo {
                 .unwrap_or_default()
                 .to_string()
         };
+        let app_id = text("appId");
+        let app_name = value
+            .get("appName")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| app_display_name(&app_id));
         Self {
             id: text("id"),
             name: text("name"),
-            app_id: text("appId"),
-            app_name: text("appName"),
+            app_id,
+            app_name,
             prefix: text("prefix"),
             created_at: text("createdAt"),
             last_used_at: value
@@ -127,6 +162,11 @@ impl AiClient {
                         .get("refreshExpiresAt")
                         .and_then(Value::as_i64)
                         .unwrap_or(0);
+                    tokens.workspace = value
+                        .get("workspaceId")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
                 }
             }
         }
@@ -167,10 +207,18 @@ impl AiClient {
         if !refresh.is_empty() {
             std::thread::spawn(move || {
                 let body = json!({ "refreshToken": refresh });
-                let _ = call("POST", "/v1/auth/logout", Some(body), None);
+                let _ = call("POST", "/v1/auth/logout", Some(body), None, None);
             });
         }
         self.clear();
+    }
+
+    fn current_workspace(&self) -> Option<String> {
+        self.tokens
+            .lock()
+            .ok()
+            .map(|tokens| tokens.workspace.clone())
+            .filter(|workspace| !workspace.is_empty())
     }
 
     /// Return a valid access token, refreshing or signing in when needed.
@@ -202,42 +250,101 @@ impl AiClient {
         }
     }
 
+    /// Resolve (or create) the workspace that owns PocketZap API keys.
+    fn ensure_workspace(&self, access: &str) -> Result<String, String> {
+        if let Some(existing) = self.current_workspace() {
+            return Ok(existing);
+        }
+        let (status, text) = call("GET", "/v1/workspaces", None, Some(access), None)?;
+        if !(200..300).contains(&status) {
+            return Err(error_message(&text, status));
+        }
+        let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
+        let data = unwrap_data(&value);
+        let list = data
+            .as_array()
+            .cloned()
+            .or_else(|| data.get("workspaces").and_then(Value::as_array).cloned())
+            .unwrap_or_default();
+        let owned: Vec<&Value> = list
+            .iter()
+            .filter(|workspace| {
+                workspace
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .map(|role| role == "owner")
+                    .unwrap_or(true)
+            })
+            .collect();
+        let chosen = if let Some(found) = owned
+            .iter()
+            .find(|workspace| {
+                workspace
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .map(|slug| slug.starts_with("personal-"))
+                    .unwrap_or(false)
+            })
+            .copied()
+            .or_else(|| owned.first().copied())
+        {
+            found.clone()
+        } else {
+            let (status, text) = call(
+                "POST",
+                "/v1/workspaces",
+                Some(json!({ "name": "Personal" })),
+                Some(access),
+                None,
+            )?;
+            if !(200..300).contains(&status) {
+                return Err(error_message(&text, status));
+            }
+            let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
+            unwrap_data(&value).clone()
+        };
+        let id = chosen
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if id.is_empty() {
+            return Err("AI service returned no workspace".to_string());
+        }
+        if let Ok(mut tokens) = self.tokens.lock() {
+            tokens.workspace = id.clone();
+        }
+        self.persist();
+        Ok(id)
+    }
+
     pub fn list_api_keys(&self, core: &PocketZapCore) -> Result<ApiKeyList, String> {
         let access = self.ensure_access(core)?;
-        let (status, body) = call("GET", "/v1/api-keys", None, Some(&access))?;
+        let workspace = self.ensure_workspace(&access)?;
+        let (status, body) = call(
+            "GET",
+            "/v1/keys",
+            None,
+            Some(&access),
+            Some(&workspace),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&body, status));
         }
         let value = serde_json::from_str::<Value>(&body).map_err(|e| e.to_string())?;
-        let keys = value
-            .get("keys")
-            .and_then(Value::as_array)
-            .map(|items| items.iter().map(ApiKeyInfo::from_json).collect())
+        let data = unwrap_data(&value);
+        let items = data
+            .as_array()
+            .cloned()
+            .or_else(|| data.get("keys").and_then(Value::as_array).cloned())
             .unwrap_or_default();
-        let available_apps = value
-            .get("availableApps")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .map(|item| ApiKeyApp {
-                        id: item
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string(),
-                        name: item
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_string(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let keys = items.iter().map(ApiKeyInfo::from_json).collect();
         Ok(ApiKeyList {
             keys,
-            available_apps,
+            available_apps: vec![ApiKeyApp {
+                id: APP_ID.to_string(),
+                name: "PocketZap".to_string(),
+            }],
         })
     }
 
@@ -245,46 +352,59 @@ impl AiClient {
         &self,
         core: &PocketZapCore,
         name: &str,
-        app_id: &str,
+        _app_id: &str,
         expires_in_days: Option<u32>,
     ) -> Result<CreatedApiKey, String> {
         let access = self.ensure_access(core)?;
-        let mut payload = json!({ "name": name, "appId": app_id });
+        let workspace = self.ensure_workspace(&access)?;
+        let mut payload = json!({
+            "name": name.trim(),
+            "scopes": ["ai:read", "ai:agents"],
+            "env": "live",
+        });
         if let Some(days) = expires_in_days {
-            payload["expiresInDays"] = json!(days);
+            if days > 0 {
+                let expires_at = iso8601_utc(now_secs() + i64::from(days) * 86_400);
+                payload["expiresAt"] = json!(expires_at);
+            }
         }
-        let (status, body) = call("POST", "/v1/api-keys", Some(payload), Some(&access))?;
+        let (status, body) = call(
+            "POST",
+            "/v1/keys",
+            Some(payload),
+            Some(&access),
+            Some(&workspace),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&body, status));
         }
         let value = serde_json::from_str::<Value>(&body).map_err(|e| e.to_string())?;
-        let key = value.get("key").cloned().unwrap_or(Value::Null);
+        let data = unwrap_data(&value);
+        let info = ApiKeyInfo::from_json(data);
         Ok(CreatedApiKey {
-            api_key: value
-                .get("apiKey")
+            api_key: data
+                .get("key")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            name: key
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or(name)
-                .to_string(),
-            app_name: key
-                .get("appName")
-                .and_then(Value::as_str)
-                .unwrap_or(app_id)
-                .to_string(),
+            name: if info.name.is_empty() {
+                name.trim().to_string()
+            } else {
+                info.name
+            },
+            app_name: info.app_name,
         })
     }
 
     pub fn revoke_api_key(&self, core: &PocketZapCore, id: &str) -> Result<(), String> {
         let access = self.ensure_access(core)?;
+        let workspace = self.ensure_workspace(&access)?;
         let (status, body) = call(
             "DELETE",
-            &format!("/v1/api-keys/{id}"),
+            &format!("/v1/keys/{id}"),
             None,
             Some(&access),
+            Some(&workspace),
         )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&body, status));
@@ -293,13 +413,21 @@ impl AiClient {
     }
 
     fn login(&self, core: &PocketZapCore) -> Result<String, String> {
-        let (status, body) = call("POST", "/v1/auth/challenge", None, None)?;
+        let (status, body) = call(
+            "POST",
+            "/v1/auth/challenge",
+            Some(json!({ "appId": APP_ID })),
+            None,
+            None,
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&body, status));
         }
-        let challenge = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v.get("challenge").and_then(Value::as_str).map(str::to_string))
+        let value = serde_json::from_str::<Value>(&body).map_err(|e| e.to_string())?;
+        let challenge = unwrap_data(&value)
+            .get("challenge")
+            .and_then(Value::as_str)
+            .map(str::to_string)
             .ok_or_else(|| "AI service returned no challenge".to_string())?;
 
         let template = json!({
@@ -307,19 +435,18 @@ impl AiClient {
             "created_at": now_secs(),
             "tags": [
                 ["challenge", challenge],
-                ["domain", "ai.bitdigo.com"],
+                ["domain", "api.bitdigo.com"],
             ],
-            "content": "Sign in to bdgo-ai-service",
+            "content": "Sign in to Bitdigo AI",
         });
         let signed = core
             .sign_event(&template)
             .map_err(|e| format!("Could not sign AI login: {e}"))?;
         let body = json!({
             "event": signed,
-            "challenge": challenge,
             "appId": APP_ID,
         });
-        let (status, text) = call("POST", "/v1/auth/verify", Some(body), None)?;
+        let (status, text) = call("POST", "/v1/auth/verify", Some(body), None, None)?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
@@ -341,6 +468,7 @@ impl AiClient {
             "/v1/auth/refresh",
             Some(json!({ "refreshToken": refresh })),
             None,
+            None,
         )?;
         if !(200..300).contains(&status) {
             return Ok(None);
@@ -349,10 +477,9 @@ impl AiClient {
     }
 
     fn accept_tokens(&self, text: &str) -> Result<String, String> {
-        let tokens = serde_json::from_str::<Value>(text)
-            .ok()
-            .and_then(|v| v.get("tokens").cloned())
-            .ok_or_else(|| "AI service returned no tokens".to_string())?;
+        let root = serde_json::from_str::<Value>(text).map_err(|e| e.to_string())?;
+        let data = unwrap_data(&root);
+        let tokens = data.get("tokens").cloned().unwrap_or_else(|| data.clone());
         let access = tokens
             .get("accessToken")
             .and_then(Value::as_str)
@@ -401,10 +528,13 @@ impl AiClient {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let payload = json!({
+        let mut payload = json!({
             "refreshToken": tokens.refresh,
             "refreshExpiresAt": tokens.refresh_expires_at,
         });
+        if !tokens.workspace.is_empty() {
+            payload["workspaceId"] = json!(tokens.workspace);
+        }
         if fs::write(path, payload.to_string()).is_ok() {
             #[cfg(unix)]
             {
@@ -415,58 +545,113 @@ impl AiClient {
     }
 
     pub fn balance(&self, access: &str) -> Result<String, String> {
-        let (status, text) = call("GET", "/v1/billing/balance", None, Some(access))?;
+        let workspace = self.current_workspace();
+        let (status, text) = call(
+            "GET",
+            "/v1/credits/balance",
+            None,
+            Some(access),
+            workspace.as_deref(),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
         let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        Ok(value
+        let data = unwrap_data(&value);
+        Ok(data
             .get("balanceUnits")
-            .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+            .or_else(|| data.get("available"))
+            .map(value_string)
             .unwrap_or_else(|| "0".to_string()))
     }
 
     pub fn packs(&self, access: &str) -> Result<Vec<Value>, String> {
-        let (status, text) = call("GET", "/v1/billing/packs", None, Some(access))?;
+        let workspace = self.current_workspace();
+        let (status, text) = call(
+            "GET",
+            "/v1/billing/packs",
+            None,
+            Some(access),
+            workspace.as_deref(),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
         let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        Ok(value
-            .get("packs")
-            .and_then(Value::as_array)
+        let data = unwrap_data(&value);
+        let list = data
+            .as_array()
             .cloned()
-            .unwrap_or_default())
+            .or_else(|| data.get("packs").and_then(Value::as_array).cloned())
+            .unwrap_or_default();
+        Ok(list
+            .iter()
+            .map(|pack| {
+                let mut prices = Map::new();
+                if let Some(source) = pack.get("prices").and_then(Value::as_object) {
+                    for (currency, price) in source {
+                        prices.insert(currency.clone(), Value::String(value_string(price)));
+                    }
+                }
+                json!({
+                    "id": pack.get("id").cloned().unwrap_or(Value::Null),
+                    "label": pack.get("label").cloned().unwrap_or(Value::Null),
+                    "credits": pack
+                        .get("credits")
+                        .map(value_string)
+                        .unwrap_or_else(|| "0".to_string()),
+                    "prices": Value::Object(prices),
+                })
+            })
+            .collect())
     }
 
     /// Claimable gifts for this user/app.
     pub fn gifts(&self, access: &str) -> Result<Vec<Value>, String> {
-        let (status, text) = call("GET", "/v1/billing/gifts", None, Some(access))?;
+        let workspace = self.current_workspace();
+        let (status, text) = call(
+            "GET",
+            "/v1/billing/gifts",
+            None,
+            Some(access),
+            workspace.as_deref(),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
         let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        Ok(value
-            .get("gifts")
-            .and_then(Value::as_array)
+        let data = unwrap_data(&value);
+        let list = data
+            .as_array()
             .cloned()
-            .unwrap_or_default())
+            .or_else(|| data.get("gifts").and_then(Value::as_array).cloned())
+            .unwrap_or_default();
+        Ok(list.iter().map(normalize_gift).collect())
     }
 
     /// Claim one gift. Returns the new personal balance and whether credits
     /// were actually granted (`false` means this was an idempotent retry).
     pub fn claim_gift(&self, access: &str, gift_id: &str) -> Result<(String, bool), String> {
+        let workspace = self.current_workspace();
         let path = format!("/v1/billing/gifts/{gift_id}/claim");
-        let (status, text) = call("POST", &path, None, Some(access))?;
+        let (status, text) = call(
+            "POST",
+            &path,
+            None,
+            Some(access),
+            workspace.as_deref(),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
         let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        let balance = value
+        let data = unwrap_data(&value);
+        let balance = data
             .get("balanceUnits")
-            .map(|v| v.as_str().unwrap_or(&v.to_string()).to_string())
+            .map(value_string)
+            .or_else(|| self.balance(access).ok())
             .unwrap_or_else(|| "0".to_string());
-        let applied = value
+        let applied = data
             .get("applied")
             .and_then(Value::as_bool)
             .unwrap_or(false);
@@ -474,43 +659,67 @@ impl AiClient {
     }
 
     pub fn create_topup(&self, access: &str, pack_id: &str) -> Result<(String, String), String> {
+        let workspace = self.current_workspace();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let idempotency_key = format!("pocketzap-{}-{nanos}", now_secs());
         let (status, text) = call(
             "POST",
-            "/v1/billing/topup/lightning",
-            Some(json!({ "packId": pack_id })),
+            "/v1/billing/checkout",
+            Some(json!({
+                "rail": "bitos_pay",
+                "currency": "SAT",
+                "packId": pack_id,
+                "idempotencyKey": idempotency_key,
+            })),
             Some(access),
+            workspace.as_deref(),
         )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
         let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        let invoice = value
-            .get("invoice")
+        let data = unwrap_data(&value);
+        let invoice = data.get("invoice");
+        let session = data.get("session");
+        let invoice_text = session
+            .and_then(|s| s.get("qrString"))
+            .or_else(|| invoice.and_then(|i| i.get("qrString")))
+            .or_else(|| invoice.and_then(|i| i.get("paymentUrl")))
+            .or_else(|| session.and_then(|s| s.get("paymentUrl")))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let order = value
-            .get("order")
-            .and_then(|o| o.get("id"))
+        let order = invoice
+            .and_then(|i| i.get("id"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        Ok((order, invoice))
+        Ok((order, invoice_text))
     }
 
     pub fn order_status(&self, access: &str, order_id: &str) -> Result<String, String> {
-        let path = format!("/v1/billing/orders/{order_id}");
-        let (status, text) = call("GET", &path, None, Some(access))?;
+        let workspace = self.current_workspace();
+        let path = format!("/v1/billing/invoices/{order_id}");
+        let (status, text) = call(
+            "GET",
+            &path,
+            None,
+            Some(access),
+            workspace.as_deref(),
+        )?;
         if !(200..300).contains(&status) {
             return Err(error_message(&text, status));
         }
         let value = serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?;
-        Ok(value
-            .get("order")
-            .and_then(|o| o.get("status"))
+        let data = unwrap_data(&value);
+        let status = data
+            .get("status")
             .and_then(Value::as_str)
-            .unwrap_or("pending")
-            .to_string())
+            .unwrap_or("pending");
+        Ok(normalize_status(status).to_string())
     }
 
     pub fn wait_for_payment(&self, access: &str, order_id: &str, cancel: &AtomicBool) -> Result<String, String> {
@@ -555,6 +764,9 @@ impl AiClient {
         if !APP_KEY.is_empty() {
             request = request.set("X-App-Key", APP_KEY);
         }
+        if let Some(workspace) = self.current_workspace() {
+            request = request.set("X-Workspace-Id", &workspace);
+        }
         let result = request.send_string(&payload.to_string());
 
         let response = match result {
@@ -587,6 +799,91 @@ impl AiClient {
         consume_event(&mut event, &mut data, &mut reply, &mut on_delta)?;
         Ok(reply)
     }
+}
+
+fn normalize_gift(raw: &Value) -> Value {
+    let credits = raw
+        .get("amountUnits")
+        .or_else(|| raw.get("credits"))
+        .map(value_string)
+        .unwrap_or_else(|| "0".to_string());
+    let claimed = raw
+        .get("claimedCount")
+        .or_else(|| raw.get("claimsCount"))
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let max_claims = raw.get("maxClaims").and_then(Value::as_i64);
+    let remaining = raw
+        .get("remainingClaims")
+        .and_then(Value::as_i64)
+        .or_else(|| max_claims.map(|max| (max - claimed).max(0)));
+    let message = raw
+        .get("message")
+        .cloned()
+        .or_else(|| raw.get("description").cloned())
+        .unwrap_or(Value::Null);
+    let app_id = raw
+        .get("appId")
+        .cloned()
+        .or_else(|| raw.get("targetAppId").cloned())
+        .unwrap_or(Value::Null);
+    let status = raw
+        .get("status")
+        .cloned()
+        .or_else(|| {
+            raw.get("revokedAt")
+                .filter(|value| !value.is_null())
+                .map(|_| json!("revoked"))
+        })
+        .unwrap_or(json!("active"));
+    json!({
+        "id": raw.get("id").cloned().unwrap_or(Value::Null),
+        "title": raw.get("title").cloned().unwrap_or(Value::Null),
+        "message": message,
+        "amountUnits": credits,
+        "audience": raw
+            .get("audience")
+            .cloned()
+            .or_else(|| raw.get("targetType").cloned())
+            .unwrap_or(json!("all")),
+        "appId": app_id,
+        "maxClaims": max_claims,
+        "claimedCount": claimed,
+        "remainingClaims": remaining,
+        "startsAt": raw.get("startsAt").cloned().unwrap_or(Value::Null),
+        "expiresAt": raw.get("expiresAt").cloned().unwrap_or(Value::Null),
+        "status": status,
+        "claimable": raw.get("claimable").cloned().unwrap_or(json!(true)),
+    })
+}
+
+fn normalize_status(status: &str) -> &'static str {
+    match status.to_ascii_lowercase().as_str() {
+        "paid" => "paid",
+        "failed" => "failed",
+        "expired" => "expired",
+        "pending" | "manual_review" => "pending",
+        _ => "pending",
+    }
+}
+
+fn iso8601_utc(epoch_secs: i64) -> String {
+    let days = epoch_secs.div_euclid(86_400);
+    let secs = epoch_secs.rem_euclid(86_400);
+    let hour = secs / 3_600;
+    let minute = (secs % 3_600) / 60;
+    let second = secs % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 fn consume_event(
@@ -642,6 +939,7 @@ fn call(
     path: &str,
     body: Option<Value>,
     access: Option<&str>,
+    workspace: Option<&str>,
 ) -> Result<(u16, String), String> {
     let url = format!("{BASE_URL}{path}");
     let mut request = ureq::request(method, &url).set("X-App-Id", APP_ID);
@@ -650,6 +948,9 @@ fn call(
     }
     if let Some(token) = access {
         request = request.set("Authorization", &format!("Bearer {token}"));
+    }
+    if let Some(workspace) = workspace.filter(|value| !value.is_empty()) {
+        request = request.set("X-Workspace-Id", workspace);
     }
     let result = match body {
         Some(value) => {

@@ -528,7 +528,7 @@ export default {
     s6Title: '6. Contact & Open Source',
     s6Body: 'PocketZap is open source at github.com/bitoslabs/pocket. For privacy questions, please open an issue on GitHub or contact BitOS Labs via bitos.space.',
     s7Title: '7. Optional AI Assistant',
-    s7Body: 'When you use the AI assistant, your message, any image you attach, and the minimum tool results needed to answer (for example a budget total or a short journal snippet) are sent over HTTPS to ai.bitdigo.com and authenticated with your Nostr public key. Requests are zero-retention by default: they are not stored, not used to train models, and not shared with advertisers. We store your public key and prepaid credit balance to meter usage. Voice input is transcribed on your device; raw audio is never uploaded. To delete your AI account data, contact us using the details in section 6.',
+    s7Body: 'When you use the AI assistant, your message, any image you attach, and the minimum tool results needed to answer (for example a budget total or a short journal snippet) are sent over HTTPS to api.bitdigo.com and authenticated with your Nostr public key. Requests are zero-retention by default: they are not stored, not used to train models, and not shared with advertisers. We store your public key and prepaid credit balance to meter usage. Voice input is transcribed on your device; raw audio is never uploaded. To delete your AI account data, contact us using the details in section 6.',
   },
 
   downloads: {

@@ -33,9 +33,10 @@ Use these answers in App Store Connect → App Privacy. They match
 - Ledger and journal data live in local SQLite. Journal sync publishes only
   NIP-44/NIP-04 ciphertext to relays the user chooses.
 
-If request logging, session history, or image storage is ever enabled in
-`bdgo-ai-service`, change **User Content**, **Photos**, and possibly
-**Audio Data** to **Yes → App Functionality** and update the privacy manifest.
+If request logging, session history, or image storage is ever enabled in the
+Bitdigo Platform gateway (`api.bitdigo.com`), change **User Content**,
+**Photos**, and possibly **Audio Data** to **Yes → App Functionality** and
+update the privacy manifest.
 
 ## Data deletion
 

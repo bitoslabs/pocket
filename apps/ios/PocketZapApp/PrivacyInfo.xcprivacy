@@ -7,11 +7,12 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<!--
-	  The AI service stores the Nostr public key (npub) to meter free tier
-	  usage and prepaid credits. Journal text and attachments are processed
-	  with zero retention (see docs/integrations/bdgo-ai-service.md) and are
-	  therefore not declared as collected. Keep this list aligned with the
-	  App Store Connect App Privacy answers in store/appstore/app-privacy.md.
+	  The Bitdigo Platform AI gateway (api.bitdigo.com) stores the Nostr
+	  public key (npub) to meter plan usage and prepaid credits. Journal text
+	  and attachments are processed with zero retention (see
+	  docs/integrations/bdgo-ai-service.md) and are therefore not declared as
+	  collected. Keep this list aligned with the App Store Connect App Privacy
+	  answers in store/appstore/app-privacy.md.
 	-->
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>

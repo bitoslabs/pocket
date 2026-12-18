@@ -7,6 +7,7 @@ import {
   bytesToHex,
   nip98Authorization,
   sha256Hex,
+  unwrapPlatformEnvelope,
 } from '../js/services/ai-auth-service.js';
 
 test('aiAuthHeaders includes the app key only when configured', () => {
@@ -38,7 +39,7 @@ test('bytesToHex pads every byte', () => {
 
 test('buildNip98Event produces the signed-request tags in order', () => {
   const event = buildNip98Event({
-    url: 'https://ai.bitdigo.com/v1/ai/extract',
+    url: 'https://api.bitdigo.com/v1/ai/extract',
     method: 'post',
     payloadHash: 'deadbeef',
     createdAt: 1700000000,
@@ -48,10 +49,21 @@ test('buildNip98Event produces the signed-request tags in order', () => {
   assert.equal(event.created_at, 1700000000);
   assert.equal(event.content, '');
   assert.deepEqual(event.tags, [
-    ['u', 'https://ai.bitdigo.com/v1/ai/extract'],
+    ['u', 'https://api.bitdigo.com/v1/ai/extract'],
     ['method', 'POST'],
     ['payload', 'deadbeef'],
   ]);
+});
+
+test('unwrapPlatformEnvelope unwraps success envelopes and leaves errors alone', () => {
+  assert.deepEqual(unwrapPlatformEnvelope({ status: 'success', data: { challenge: 'c' } }), {
+    challenge: 'c',
+  });
+  assert.deepEqual(unwrapPlatformEnvelope({ status: 'error', error: { code: 'x' } }), {
+    status: 'error',
+    error: { code: 'x' },
+  });
+  assert.deepEqual(unwrapPlatformEnvelope({ challenge: 'c' }), { challenge: 'c' });
 });
 
 test('buildNip98Event omits payload for bodyless requests', () => {

@@ -1,28 +1,36 @@
-# bdgo-ai-service Integration
+# Bitdigo Platform AI Integration (`api.bitdigo.com`)
 
 > **Status**: Implementation guide
-> **Service**: `bdgo-ai-service` (`https://ai.bitdigo.com`)
+> **Service**: Bitdigo Platform gateway (`https://api.bitdigo.com`)
 > **App ID**: `pocketzap`
-> **Repository**: `~/Desktop/workspace/bitos/bitos-pocketzap`
 
 PocketZap is local-first: transactions, budgets, zaps, and decrypted journal
-entries live on-device (IndexedDB on web, SQLite in Rust). The AI service only
+entries live on-device (IndexedDB on web, SQLite in Rust). The AI gateway only
 orchestrates; PocketZap executes tools locally and sends aggregates.
 
-## 0. Config already added
+PocketZap previously targeted the legacy `bdgo-ai-service` at
+`ai.bitdigo.com`. All clients now use the Bitdigo commercial gateway at
+`api.bitdigo.com` and normalize its `{ status, data }` envelopes and response
+shapes to the flat models consumed by the UI.
 
-`apps/web/js/config.js` now contains:
+## 0. Config
+
+`apps/web/js/config.js` contains:
 
 ```js
 ai: {
-    baseUrl: 'https://ai.bitdigo.com',
+    baseUrl: 'https://api.bitdigo.com',
     appId: 'pocketzap',
+    appKey: '',
     tokenRefreshSkewMs: 30000,
     requestTimeoutMs: 60000
 },
 ```
 
-and storage keys:
+Native clients keep the same values in `AIConfig` (iOS/macOS),
+`AiServiceConfig` (Android), and `BASE_URL` (desktop `ai.rs`).
+
+Storage keys on web:
 
 ```js
 AI_ACCESS_TOKEN: 'ai_access_token',
@@ -31,133 +39,143 @@ AI_TOKEN_EXPIRY: 'ai_token_expiry',
 AI_WORKSPACE_ID: 'ai_workspace_id',
 ```
 
-For local-network testing, temporarily set `config.ai.baseUrl` to the AI
-service LAN URL, e.g. `http://192.168.x.x:8787`, and run the AI service with
-`pnpm dev:lan`. Do not commit a LAN IP.
+`AI_WORKSPACE_ID` is resolved and persisted when API keys are managed (see
+§4). Native clients persist the same workspace id alongside the refresh token
+(iOS `UserDefaults` key `pocketzap.aiWorkspaceId`, Android session JSON,
+desktop `ai_session.json`).
 
-## 1. Where things live
+For local-network testing, point `baseUrl` at the gateway LAN URL (default
+gateway port `4100`, e.g. `http://192.168.x.x:4100`), and set
+`NOSTR_AUTH_DOMAIN` / `GATEWAY_PUBLIC_BASE_URL` on the gateway to match. Do not
+commit a LAN IP.
 
-| Concern | Current location |
-| :--- | :--- |
-| Web boot + service wiring | `apps/web/js/app.js` |
-| Central config + storage keys | `apps/web/js/config.js` |
-| Unified signer (NIP-07 / NIP-46 / local nsec) | `apps/web/js/services/auth-service.js` |
-| NIP-46 client | `apps/web/js/services/nip46-service.js` |
-| Local persistence | `apps/web/js/services/storage-service.js` |
-| Transactions / zaps | `apps/web/js/services/zap-service.js`, `apps/web/js/utils/ledger.js` |
-| Budgets | `apps/web/js/services/budget-service.js` |
-| Journal | `apps/web/js/services/journal-service.js` |
-| Settings UI | `apps/web/js/pages/settings.js` |
-| Native Rust FFI | `rust-core/crates/pocketzap-ffi/src/lib.rs` |
+## 1. Gateway endpoints used by PocketZap
 
-There is **no existing NIP-98, JWT, HTTP auth, AI client, chat UI, or top-up
-code**. All of it is new.
+| Concern | Gateway endpoint | Response shape (inside `data`) |
+| :--- | :--- | :--- |
+| Challenge | `POST /v1/auth/challenge` `{ appId }` | `{ challenge, expiresAt }` |
+| Verify | `POST /v1/auth/verify` `{ event, appId?, workspaceId? }` | `{ tokens, auth }` |
+| Refresh | `POST /v1/auth/refresh` `{ refreshToken }` | `{ accessToken, refreshToken, accessExpiresIn, refreshExpiresIn }` |
+| Logout | `POST /v1/auth/logout` `{ refreshToken }` | `{ loggedOut: true }` |
+| Chat SSE | `POST /v1/ai/chat` | SSE events `delta`, `tool_call`, `usage`, `session`, `error` |
+| Models | `GET /v1/models` | OpenAI-style list |
+| Balance | `GET /v1/credits/balance` | `{ available, reserved }` |
+| Packs | `GET /v1/billing/packs` | `[{ id, label, credits, prices: { SAT: n, … } }]` |
+| Gifts | `GET /v1/billing/gifts` | `{ gifts: [...], claimed: [{ claim, gift }] }` |
+| Claim gift | `POST /v1/billing/gifts/:giftId/claim` | `{ gift, claim, applied, scope }` |
+| Checkout | `POST /v1/billing/checkout` `{ rail: "bitos_pay", currency: "SAT", packId, idempotencyKey }` | `{ invoice, session }` |
+| Invoice status | `GET /v1/billing/invoices/:invoiceId` | `{ id, status, creditsToGrant, … }` |
+| Workspaces | `GET/POST /v1/workspaces` | workspace list / created workspace |
+| API keys | `GET/POST /v1/keys`, `DELETE /v1/keys/:keyId` | key records (`X-Workspace-Id` required) |
+
+All successful responses use the platform envelope:
+
+```json
+{ "status": "success", "data": { ... } }
+```
+
+Errors use `{ "status": "error", "error": { "code": "...", "message": "..." } }`.
+Clients unwrap `data` and normalize numeric/string fields; they do not expose
+the envelope to UI code.
+
+All authenticated requests send `Authorization: Bearer <accessToken>` and
+`X-App-Id: pocketzap`; requests scoped to a workspace also send
+`X-Workspace-Id: <uuid>`. `X-App-Key` is included when `appKey` is configured
+(required by the gateway when `REQUIRE_APP_KEYS=true`).
 
 ## 2. Auth
 
-Use `authService.signEvent(event)` for all three signer modes.
+Use `authService.signEvent(event)` for all three signer modes (and the Rust
+signer on native).
 
-### Challenge + JWT (recommended for chat/SSE)
+### Challenge + JWT
 
-New file: `apps/web/js/services/ai-auth-service.js`
-
-```js
-const challengeRes = await fetchJson(`${config.ai.baseUrl}/v1/auth/challenge`, {
-  method: "POST",
-});
-const { challenge } = challengeRes;
-
-const event = await authService.signEvent({
-  kind: 22242,
-  created_at: Math.floor(Date.now() / 1000),
-  tags: [
-    ["challenge", challenge],
-    ["domain", new URL(config.ai.baseUrl).host],
-  ],
-  content: "Sign in to bdgo-ai-service",
-});
-
-const verifyRes = await fetchJson(`${config.ai.baseUrl}/v1/auth/verify`, {
-  method: "POST",
-  headers: config.ai.appKey ? { "X-App-Key": config.ai.appKey } : {},
-  body: JSON.stringify({ event, challenge, appId: "pocketzap" }),
-});
-// verifyRes.tokens.accessToken / refreshToken
-// verifyRes.user.freeTier = { limit, used, remaining, resetsAt }
-// verifyRes.user.balanceUnits = "0"
-```
-
-Show the free-credit card immediately from `verifyRes.user.freeTier`; refresh it
-from `GET /v1/auth/me` or `/v1/billing/balance` after each AI response.
-
-Token lifecycle:
-- Keep the access token in memory; persist the refresh token with
-  `storageService.setLocal(config.storage.keys.AI_REFRESH_TOKEN, token)`.
-- Refresh ~30s before `accessExpiresIn` using `POST /v1/auth/refresh`. Tokens
-  are **single-use**: always persist the returned `refreshToken`; a 401 means
-  sign in again.
-- `config.ai.appKey` is optional and sent as `X-App-Key`; set it when the
-  service enables `REQUIRE_APP_KEYS`.
-- On `Events.AUTH_LOGOUT` in `apps/web/js/app.js`, call
-  `aiAuthService.logout()` to revoke the session server-side before clearing.
-- Do not persist the access token in a long-lived localStorage slot if
-  `sessionStorage` is acceptable.
+1. `POST /v1/auth/challenge` with `{ "appId": "pocketzap" }`.
+   Read `data.challenge`.
+2. Sign a `kind: 22242` event with tags:
+   - `["challenge", challenge]`
+   - `["domain", "api.bitdigo.com"]` (the gateway validates its configured
+     auth domain; use the gateway host for local testing)
+   - content `"Sign in to Bitdigo AI"`
+3. `POST /v1/auth/verify` with `{ "event": signedEvent, "appId": "pocketzap" }`.
+   The gateway reads the challenge/domain from the event tags. The response
+   envelope contains `{ tokens, auth }`. Optionally pass `workspaceId` in the
+   verify body to bind the session to a workspace.
+4. Store `data.tokens`: keep `accessToken` in memory and persist
+   `refreshToken` + expiry. Tokens are single-use rotating; refresh ~30s before
+   `accessExpiresIn` via `POST /v1/auth/refresh` (`data` is the token pair) and
+   always persist the returned `refreshToken`.
+5. On sign-out call `POST /v1/auth/logout` with the refresh token, then clear
+   the session (and workspace id) locally.
 
 ### NIP-98
 
-Build the exact body string, hash it, sign, and send that exact string:
+For stateless calls, build the exact body string, hash it with SHA-256, sign a
+`kind: 27235` event with `u`, `method`, and `payload` tags (the `u` URL must
+match the gateway request URL), then send
+`Authorization: Nostr <base64(JSON event)>`.
 
-```js
-const body = JSON.stringify(payload);
-const hash = await sha256Hex(body); // crypto.subtle.digest("SHA-256", ...)
-const event = await authService.signEvent({
-  kind: 27235,
-  created_at: Math.floor(Date.now() / 1000),
-  tags: [
-    ["u", `${config.ai.baseUrl}/v1/ai/extract`],
-    ["method", "POST"],
-    ["payload", hash],
-  ],
-  content: "",
-});
-headers.Authorization = `Nostr ${btoa(JSON.stringify(event))}`;
-```
+## 3. Billing, gifts, and top-ups
 
-## 3. HTTP + SSE client
+- **Balance**: `GET /v1/credits/balance` returns `{ available, reserved }`.
+  Clients expose `balanceUnits` (string of `available`) plus `available` /
+  `reserved` where the UI expects flat fields.
+- **Packs**: `GET /v1/billing/packs` returns numeric `credits` and `prices`.
+  Clients convert them to strings; SAT prices are shown as sats.
+- **Gifts**: gift campaigns use `{ id, title, description, credits, targetType,
+  targetAppId, claimsCount, maxClaims, … }`. Clients map them to
+  `{ amountUnits, message, audience, claimedCount, remainingClaims,
+  claimable, … }`. Claims require `X-Workspace-Id` when a workspace is active;
+  personal sessions auto-resolve a personal workspace server-side. `claim`
+  returns `{ gift, claim, applied, scope }`; clients refresh the balance after
+  claiming.
+- **Top-up**: `POST /v1/billing/checkout` with
+  `{ rail: "bitos_pay", currency: "SAT", packId, idempotencyKey }` returns
+  `{ invoice, session }`. Use `session.qrString` (BOLT11) or `paymentUrl` for
+  the QR/wallet link. Poll `GET /v1/billing/invoices/:invoiceId` (3s interval)
+  until `status` is `paid`, `expired`, or `failed` (`manual_review` is treated
+  as pending). Top-up metadata comes from `invoice.creditsToGrant`.
+- **Store builds** (`STORE_BUILD` / `PZ_STORE_BUILD`) still hide the Lightning
+  top-up card; Play Billing / StoreKit are required for in-app digital goods.
 
-New file: `apps/web/js/services/ai-service.js` (singleton, like other services).
+## 4. API keys (workspace-scoped)
 
-```js
-async chat({ messages, lang, toolNames, zeroRetention = true, onDelta, onToolCall, signal }) {
-  const response = await fetch(`${config.ai.baseUrl}/v1/ai/chat`, {
-    method: "POST",
-    headers: {
-      ...(await this.authHeaders()),
-      "Content-Type": "application/json",
-      "X-App-Id": "pocketzap",
-    },
-    body: JSON.stringify({ messages, lang, toolNames, zeroRetention, saveSession: false }),
-    signal,
-  });
-  if (!response.ok) throw await toAiError(response);
-  // Read response.body.getReader(), decode, split on "\n\n", parse `data:` lines.
-}
-```
+The gateway manages keys at `/v1/keys` (not `/v1/api-keys`) and requires a
+workspace-scoped session (owner role to create/revoke, owner/manager to list).
 
-Do **not** use `EventSource`: it cannot POST or send `Authorization`.
+1. Resolve a workspace: `GET /v1/workspaces` and pick an owned workspace
+   (prefer the `personal-*` slug), or `POST /v1/workspaces` with
+   `{ "name": "Personal" }`.
+2. Persist the workspace id and send `X-Workspace-Id` on `/v1/keys` requests.
+   The gateway re-resolves the session role for the header.
+3. Create with `POST /v1/keys`:
+   `{ "name": "...", "scopes": ["ai:read", "ai:agents"], "env": "live",
+   "expiresAt": "<ISO-8601>" }` (omit `expiresAt` for no expiry). The response
+   `data` is the key record plus raw `key` (`bdg_live_…`), shown once.
+4. List `GET /v1/keys` (`data` is an array of records) and revoke
+   `DELETE /v1/keys/:keyId`.
 
-Handle events: `delta`, `tool_call`, `usage`, `done`, `error`.
-On `402`, open the top-up modal.
+Clients normalize records to PocketZap's API key view (`appName`, `id`,
+`name`, `prefix`, `createdAt`, `lastUsedAt`, `expiresAt`) and use
+`apiKeyBaseUrl()` = `https://api.bitdigo.com/v1` for CLI setup instructions.
 
-For requests that need a workspace, send `X-Workspace-Id` from
-`config.storage.keys.AI_WORKSPACE_ID`; PocketZap normally uses the personal
-credit account and can omit it.
+## 5. Where things live
 
-## 4. Tool executor
+| Concern | Location |
+| :--- | :--- |
+| Web config + storage keys | `apps/web/js/config.js` |
+| Web auth (envelope unwrap, JWT/NIP-98) | `apps/web/js/services/ai-auth-service.js` |
+| Web transport + normalizers | `apps/web/js/services/ai-service.js` |
+| Web assistant / top-up UI | `apps/web/js/pages/assistant.js`, `apps/web/js/components/topup-modal.js` |
+| Web settings (balance, API keys) | `apps/web/js/pages/settings.js` |
+| iOS/macOS client | `apps/ios/Packages/PocketZapKit/Sources/AICore/AIClient.swift`, `AITypes.swift` |
+| Android client | `apps/android/core/ai/.../AiClient.kt`, `AiModels.kt`, `AiServiceConfig.kt` |
+| Desktop client | `apps/desktop-ui/src/ai.rs` |
+| Local tools (web) | `apps/web/js/services/ai-tools.js` |
 
-New file: `apps/web/js/services/ai-tools.js`.
+## 6. Tool executor
 
-Send only `toolNames`; the server attaches the canonical schemas.
+Send only `toolNames`; the gateway/core attaches canonical schemas.
 
 | Tool | Implementation |
 | :--- | :--- |
@@ -173,20 +191,16 @@ Tool loop:
 3. Append `{ role: "tool", toolCallId, name, content: JSON.stringify(result) }`.
 4. Re-POST the full history and repeat until no tool call.
 
-## 5. UI insertion points
+## 7. UI insertion points
 
-- New page: `apps/web/js/pages/assistant.js`
-  - Register in `apps/web/js/app.js` `_setupRouter()`.
-  - Add nav entries in `components/sidebar.js` (and `tabbar.js`/`rail.js`).
-- New top-up modal: `apps/web/js/components/topup-modal.js`
-  - Use existing `components/modal.js`, `components/toast.js`, vendored
-    `vendor/qrcode.js`.
-  - Flow: packs → topup → show BOLT11 QR → order stream → refresh balance.
-- Settings card: `apps/web/js/pages/settings.js` `template()` near `_syncCard`.
-  Include balance, top-up, zero-retention note, and assistant link.
-- After sign-in, show “Free AI requests today: {remaining}/{limit}” from
-  `user.freeTier`; update it from `usage.freeTier` or `/v1/billing/balance`.
-- On `402`, open top-up directly from the assistant page.
+- Assistant page: `apps/web/js/pages/assistant.js` (route registered in
+  `apps/web/js/app.js`; nav entries in `components/sidebar.js`, `tabbar.js`,
+  `rail.js`).
+- Top-up modal: `apps/web/js/components/topup-modal.js` (packs → checkout →
+  BOLT11 QR → invoice polling → balance refresh).
+- Settings AI card + developer API key card: `apps/web/js/pages/settings.js`.
+- `402` responses (`payment_required` / `insufficient_credits`) open the top-up
+  modal; store builds show the out-of-credits message instead.
 
 ### Composer attachments and voice
 
@@ -206,7 +220,7 @@ shell with image attach, optional voice dictation, and a circular send action.
 - **Limits**: images are capped at 8 MB before compression, then scaled to a
   maximum side of 1536 px and JPEG quality 0.84.
 
-## 6. Privacy
+## 8. Privacy
 
 - `zeroRetention: true` by default for Personal data.
 - Send only tool aggregates; never raw journal text, full transaction lists,
@@ -214,23 +228,12 @@ shell with image attach, optional voice dictation, and a circular send action.
 - Journal entries are stored decrypted locally but encrypted on relay publish;
   treat tool results as plaintext and minimize snippets.
 - Keep `config.ai.appId` fixed to `pocketzap`; never send an admin token.
-- Mobile store builds disable the Lightning top-up (`STORE_BUILD` /
+- Store builds disable the Lightning top-up (`STORE_BUILD` /
   `PZ_STORE_BUILD`): the App Store and Google Play require their own billing
   for in-app digital goods. Direct and web builds keep the Lightning flow.
   See [`../store-release.md`](../store-release.md).
 
-## 7. Native apps (if implementing beyond web)
-
-| Platform | Auth | Insertion |
-| :--- | :--- | :--- |
-| iOS/macOS | Rust `auth.signEvent` via `PocketZapCoreClient` | Add a typed signer helper; token storage in `AppSecurity/SecretKeyVault.swift`; UI under `FeatureSettings` / new Assistant feature. |
-| Android | `PocketZapRepository.signEvent` (Rust/JNA) | Add `core/ai` transport; token storage in `core/security/SecretVault.kt`; `feature/assistant`. |
-| Desktop | `pocketzap-ffi` directly | Add AI module in `apps/desktop-ui/src/lib.rs` using `ureq`; platform secret store for tokens. |
-
-Native local reads already exist via FFI: `transactions.list|stats|spendingByCategory`,
-`budgets.progress|allProgress`, `journal.list|tags`, `sync.pullZaps`.
-
-## 8. Conventions
+## 9. Conventions
 
 - Zero-build ES modules, `van.tags`, `Component` lifecycle.
 - Services are singletons: `export const aiService = new AiService()`.
@@ -238,22 +241,34 @@ Native local reads already exist via FFI: `transactions.list|stats|spendingByCat
   Run `make sync-i18n`.
 - Errors: throw `Error` with a user-facing message; pages use `toast(...)`.
 - Money: keep AI credit strings as strings/`BigInt`; no floating-point credits.
+- Gateway envelope: always unwrap `data` in the client layer and normalize
+  numbers to strings before handing payloads to UI code.
 
-## 9. Checklist
+## 10. Checklist
 
-1. Add `config.ai` + token storage keys. (done)
-2. Add `ai-auth-service.js` (challenge/JWT + refresh + optional NIP-98). (done)
-3. Add `ai-service.js` JSON/SSE transport and error mapping. (done)
-4. Add `ai-tools.js` for the five PocketZap tools. (done)
-5. Add assistant page, nav entry, and top-up modal. (done)
-6. Revoke the session on logout (`aiAuthService.logout()`); persist rotated refresh tokens per pubkey. (done)
-7. Add tests for NIP-98 hashing, SSE parsing, and ledger aggregation. (done)
-8. Add multimodal composer (image attachment + local voice dictation). (done)
+1. Point all clients at `https://api.bitdigo.com`. (done)
+2. Unwrap `{ status, data }` auth envelopes; verify body `{ event, appId }`. (done)
+3. Chat SSE via `/v1/ai/chat`; models via `/v1/models`. (done)
+4. Balance via `/v1/credits/balance`; packs/gifts normalized. (done)
+5. Top-ups via `/v1/billing/checkout` + invoice polling. (done)
+6. Workspace-scoped API keys via `/v1/keys` with `X-Workspace-Id`. (done)
+7. Revoke session on logout and clear workspace id; persist rotated refresh tokens. (done)
+8. Tests for NIP-98 hashing, SSE parsing, and gateway normalization. (done)
 
-### Native apps (done)
+### Native apps
 
-- **iOS/macOS**: `AICore` (challenge/JWT, refresh, SSE, NIP-98, tools) + `FeatureAssistant` screen; Keychain-backed AI session in `SecretKeyVault`; Assistant tab/section and settings card. `AIConfig.appKey` and `AIClient.logout()` cover app-key enforcement and sign-out revocation.
-- **Android**: `AiClient` sends `X-App-Key` when configured and revokes via `logout()`.
-- **Desktop**: `AiClient` sends `X-App-Key` and revokes off-thread via `logout()`.
-- **Android**: `core:ai` (HttpURLConnection JSON/SSE, auth, tools) + `feature:assistant` Compose screen; EncryptedSharedPreferences AI session; Assistant destination and settings card.
-- **Windows/Linux desktop**: `apps/desktop-ui/src/ai.rs` (ureq JSON/SSE, auth, tools) + Assistant tab and settings card; refresh token stored with `0600` permissions. Shared desktop UI is used by both shells. `apps/desktop-ui/src/dictation.rs` records with `cpal` and transcribes locally with whisper.cpp; `ggml-tiny.en.bin` (~77 MB) downloads once on first use. Building the desktop UI now requires CMake, and Linux builds need ALSA development headers.
+- **iOS/macOS**: `AICore` (envelope-unwrapping challenge/JWT, refresh, SSE,
+  NIP-98, tools, checkout/invoice polling, workspace-scoped keys) +
+  `FeatureAssistant` screen; Keychain-backed AI session in `SecretKeyVault`;
+  Assistant tab/section and settings card.
+- **Android**: `core:ai` (`HttpURLConnection` JSON/SSE, envelope parsing,
+  auth, tools, workspace-scoped keys) + `feature:assistant` Compose screen;
+  EncryptedSharedPreferences AI session; Assistant destination and settings
+  card.
+- **Windows/Linux desktop**: `apps/desktop-ui/src/ai.rs` (`ureq` JSON/SSE,
+  auth, tools, checkout/invoice polling, workspace-scoped keys) + Assistant
+  tab and settings card; refresh token + workspace id stored with `0600`
+  permissions. `apps/desktop-ui/src/dictation.rs` records with `cpal` and
+  transcribes locally with whisper.cpp; `ggml-tiny.en.bin` (~77 MB) downloads
+  once on first use. Building the desktop UI requires CMake, and Linux builds
+  need ALSA development headers.

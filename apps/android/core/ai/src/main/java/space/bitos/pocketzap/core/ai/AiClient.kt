@@ -3,9 +3,11 @@ package space.bitos.pocketzap.core.ai
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.Base64
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,6 +15,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -26,6 +30,9 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import space.bitos.pocketzap.core.rustbridge.PocketZapRepository
 import space.bitos.pocketzap.core.security.SecretVault
+
+private fun JsonObject.text(key: String): String? =
+    this[key]?.let { element -> runCatching { element.jsonPrimitive.contentOrNull }.getOrNull() }
 
 private const val BASE_URL = AiServiceConfig.BASE_URL
 private const val APP_ID = AiServiceConfig.APP_ID
@@ -57,12 +64,14 @@ class AiClient(
     private var accessExpiresAt: Long = 0L
     private var refreshToken: String? = null
     private var refreshExpiresAt: Long = 0L
+    private var workspaceId: String? = null
 
     init {
         vault.readAiSession()?.let { raw ->
             runCatching { json.decodeFromString<StoredAiSession>(raw) }.getOrNull()?.let { stored ->
                 refreshToken = stored.refreshToken
                 refreshExpiresAt = stored.refreshExpiresAt
+                workspaceId = stored.workspaceId
             }
         }
     }
@@ -76,6 +85,7 @@ class AiClient(
         accessExpiresAt = 0
         refreshToken = null
         refreshExpiresAt = 0
+        workspaceId = null
         vault.clearAiSession()
     }
 
@@ -102,25 +112,114 @@ class AiClient(
     val apiKeyBaseUrl: String
         get() = if (BASE_URL.endsWith("/v1")) BASE_URL else "$BASE_URL/v1"
 
-    suspend fun listApiKeys(): AiApiKeyList = withContext(Dispatchers.IO) {
-        json.decodeFromString(authorized("GET", "/v1/api-keys"))
+    private fun persistSession() {
+        val token = refreshToken ?: return
+        val stored = StoredAiSession(token, refreshExpiresAt, workspaceId)
+        runCatching {
+            vault.saveAiSession(json.encodeToString(StoredAiSession.serializer(), stored))
+        }
     }
 
+    private suspend fun ensureWorkspaceId(): String {
+        workspaceId?.takeIf { it.isNotBlank() }?.let { return it }
+        val listed = dataElement(authorized("GET", "/v1/workspaces"))
+        val array = when (listed) {
+            is JsonArray -> listed
+            else -> runCatching { listed.jsonObject["workspaces"] as? JsonArray }.getOrNull()
+                ?: JsonArray(emptyList())
+        }
+        val workspaces = array.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+        val owned = workspaces.filter {
+            val role = it.text("role")
+            role == null || role == "owner"
+        }
+        var chosen = owned.firstOrNull { it.text("slug")?.startsWith("personal-") == true }
+            ?: owned.firstOrNull()
+        if (chosen == null) {
+            val body = buildJsonObject { put("name", "Personal") }.toString()
+            chosen = dataObject(authorized("POST", "/v1/workspaces", body))
+        }
+        val id = chosen?.text("id").orEmpty()
+        if (id.isEmpty()) throw AiException(0, "ai_error", "AI service returned no workspace")
+        workspaceId = id
+        persistSession()
+        return id
+    }
+
+    private fun appDisplayName(appId: String): String = when (appId) {
+        "pocketzap" -> "PocketZap"
+        "cli" -> "Bitdigo CLI"
+        "" -> "Bitdigo"
+        else -> appId
+    }
+
+    private fun parseApiKey(obj: JsonObject?): AiApiKey? {
+        obj ?: return null
+        val appId = obj.text("appId") ?: APP_ID
+        return AiApiKey(
+            id = obj.text("id").orEmpty(),
+            name = obj.text("name").orEmpty(),
+            appId = appId,
+            appName = obj.text("appName") ?: appDisplayName(appId),
+            prefix = obj.text("prefix").orEmpty(),
+            createdAt = obj.text("createdAt").orEmpty(),
+            lastUsedAt = obj.text("lastUsedAt"),
+            expiresAt = obj.text("expiresAt"),
+        )
+    }
+
+    suspend fun listApiKeys(): AiApiKeyList = withContext(Dispatchers.IO) {
+        ensureWorkspaceId()
+        val element = dataElement(authorized("GET", "/v1/keys"))
+        val array = when (element) {
+            is JsonArray -> element
+            else -> runCatching { element.jsonObject["keys"] as? JsonArray }.getOrNull()
+                ?: JsonArray(emptyList())
+        }
+        val keys = array.mapNotNull { entry ->
+            parseApiKey(runCatching { entry.jsonObject }.getOrNull())
+        }
+        AiApiKeyList(
+            keys = keys,
+            availableApps = listOf(AiApiKeyApp(id = APP_ID, name = appDisplayName(APP_ID))),
+        )
+    }
+
+    @Suppress("UNUSED_PARAMETER")
     suspend fun createApiKey(
         name: String,
         appId: String,
         expiresInDays: Int? = null,
     ): AiCreatedApiKey = withContext(Dispatchers.IO) {
+        ensureWorkspaceId()
         val body = buildJsonObject {
-            put("name", name)
-            put("appId", appId)
-            if (expiresInDays != null) put("expiresInDays", expiresInDays)
+            put("name", name.trim())
+            putJsonArray("scopes") {
+                add("ai:read")
+                add("ai:agents")
+            }
+            put("env", "live")
+            if (expiresInDays != null && expiresInDays > 0) {
+                put("expiresAt", Instant.now().plusSeconds(expiresInDays * 86_400L).toString())
+            }
         }
-        json.decodeFromString(authorized("POST", "/v1/api-keys", body.toString()))
+        val obj = dataObject(authorized("POST", "/v1/keys", body.toString()))
+        val key = parseApiKey(obj) ?: AiApiKey(
+            id = obj.text("id").orEmpty(),
+            name = obj.text("name").orEmpty(),
+            appId = APP_ID,
+            appName = appDisplayName(APP_ID),
+            prefix = obj.text("prefix").orEmpty(),
+            createdAt = obj.text("createdAt").orEmpty(),
+            lastUsedAt = null,
+            expiresAt = obj.text("expiresAt"),
+        )
+        AiCreatedApiKey(key = key, apiKey = obj.text("key").orEmpty())
     }
 
     suspend fun revokeApiKey(id: String): Unit = withContext(Dispatchers.IO) {
-        authorized("DELETE", "/v1/api-keys/$id")
+        ensureWorkspaceId()
+        authorized("DELETE", "/v1/keys/${URLEncoder.encode(id, "UTF-8")}")
     }
 
     // ---- Auth ---------------------------------------------------------------
@@ -141,14 +240,40 @@ class AiClient(
         login()
     }
 
+    private fun dataElement(body: String): JsonElement {
+        val root = json.parseToJsonElement(body).jsonObject
+        return root["data"] ?: root
+    }
+
+    private fun dataObject(body: String): JsonObject {
+        val element = dataElement(body)
+        return runCatching { element.jsonObject }.getOrNull() ?: JsonObject(emptyMap())
+    }
+
+    private fun parseChallenge(body: String): String = dataObject(body).text("challenge").orEmpty()
+
+    private fun parseTokens(body: String): AiTokens {
+        val data = dataObject(body)
+        val tokens = data["tokens"]?.let { element ->
+            runCatching { element.jsonObject }.getOrNull()
+        } ?: data
+        return AiTokens(
+            accessToken = tokens.text("accessToken").orEmpty(),
+            refreshToken = tokens.text("refreshToken").orEmpty(),
+            accessExpiresIn = tokens.text("accessExpiresIn")?.toIntOrNull() ?: 0,
+            refreshExpiresIn = tokens.text("refreshExpiresIn")?.toIntOrNull() ?: 0,
+        )
+    }
+
     private suspend fun login(): String = withContext(Dispatchers.IO) {
+        val challengeBody = buildJsonObject { put("appId", APP_ID) }.toString()
         val challengeText = http(
             method = "POST",
             path = "/v1/auth/challenge",
-            body = null,
+            body = challengeBody,
             authenticated = false,
         ).body
-        val challenge = json.decodeFromString<AiChallenge>(challengeText).challenge
+        val challenge = parseChallenge(challengeText)
 
         val signed = repository.signEvent(
             kind = 22242,
@@ -157,12 +282,11 @@ class AiClient(
                 listOf("challenge", challenge),
                 listOf("domain", URL(BASE_URL).host),
             ),
-            content = "Sign in to bdgo-ai-service",
+            content = "Sign in to Bitdigo AI",
         )
 
         val verify = buildJsonObject {
             put("event", signed)
-            put("challenge", challenge)
             put("appId", APP_ID)
         }
         val verified = http(
@@ -171,7 +295,7 @@ class AiClient(
             body = verify.toString(),
             authenticated = false,
         ).body
-        accept(json.decodeFromString<AiTokenEnvelope>(verified).tokens)
+        accept(parseTokens(verified))
     }
 
     private suspend fun refresh(token: String): String = withContext(Dispatchers.IO) {
@@ -182,7 +306,7 @@ class AiClient(
             body = body,
             authenticated = false,
         ).body
-        accept(json.decodeFromString<AiTokenEnvelope>(refreshed).tokens)
+        accept(parseTokens(refreshed))
     }
 
     private fun accept(tokens: AiTokens): String {
@@ -191,8 +315,7 @@ class AiClient(
             maxOf(0L, tokens.accessExpiresIn * 1000L - REFRESH_SKEW_MS)
         refreshToken = tokens.refreshToken
         refreshExpiresAt = System.currentTimeMillis() + tokens.refreshExpiresIn * 1000L
-        val stored = StoredAiSession(tokens.refreshToken, refreshExpiresAt)
-        vault.saveAiSession(json.encodeToString(StoredAiSession.serializer(), stored))
+        persistSession()
         return tokens.accessToken
     }
 
@@ -233,7 +356,12 @@ class AiClient(
             setRequestProperty("X-App-Id", APP_ID)
             if (APP_KEY.isNotBlank()) setRequestProperty("X-App-Key", APP_KEY)
             if (body != null) setRequestProperty("Content-Type", "application/json")
-            if (authenticated && bearer != null) setRequestProperty("Authorization", "Bearer $bearer")
+            if (authenticated) {
+                if (bearer != null) setRequestProperty("Authorization", "Bearer $bearer")
+                workspaceId?.takeIf { it.isNotBlank() }?.let {
+                    setRequestProperty("X-Workspace-Id", it)
+                }
+            }
         }
         if (body != null) {
             connection.doOutput = true
@@ -310,6 +438,10 @@ class AiClient(
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "text/event-stream")
             setRequestProperty("X-App-Id", APP_ID)
+            if (APP_KEY.isNotBlank()) setRequestProperty("X-App-Key", APP_KEY)
+            workspaceId?.takeIf { it.isNotBlank() }?.let {
+                setRequestProperty("X-Workspace-Id", it)
+            }
             setRequestProperty("Authorization", "Bearer $token")
         }
         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -379,32 +511,160 @@ class AiClient(
     // ---- Billing ------------------------------------------------------------
 
     suspend fun balance(): AiBalance = withContext(Dispatchers.IO) {
-        json.decodeFromString(authorized("GET", "/v1/billing/balance"))
+        val root = dataObject(authorized("GET", "/v1/credits/balance"))
+        val units = root.text("balanceUnits") ?: root.text("available") ?: "0"
+        AiBalance(
+            balanceUnits = units,
+            accountId = root.text("accountId") ?: root.text("walletId"),
+            scope = root.text("scope"),
+        )
+    }
+
+    private fun parseGift(element: JsonElement?): AiCreditGift? {
+        val obj = element?.let { runCatching { it.jsonObject }.getOrNull() } ?: return null
+        val claimedCount = obj.text("claimedCount")?.toIntOrNull()
+            ?: obj.text("claimsCount")?.toIntOrNull()
+            ?: 0
+        val maxClaims = obj.text("maxClaims")?.toIntOrNull()
+        return AiCreditGift(
+            id = obj.text("id").orEmpty(),
+            audience = obj.text("audience") ?: obj.text("targetType") ?: "all",
+            appId = obj.text("appId") ?: obj.text("targetAppId"),
+            title = obj.text("title").orEmpty(),
+            message = obj.text("message") ?: obj.text("description"),
+            amountUnits = obj.text("amountUnits") ?: obj.text("credits") ?: "0",
+            maxClaims = maxClaims,
+            claimedCount = claimedCount,
+            remainingClaims = obj.text("remainingClaims")?.toIntOrNull()
+                ?: maxClaims?.let { maxOf(0, it - claimedCount) },
+            startsAt = obj.text("startsAt"),
+            expiresAt = obj.text("expiresAt"),
+            status = obj.text("status")
+                ?: if (obj.text("revokedAt") != null) "revoked" else "active",
+            claimable = obj.text("claimable")?.toBooleanStrictOrNull() ?: true,
+        )
+    }
+
+    private fun parseGiftClaim(element: JsonElement?): AiGiftClaim {
+        val obj = element?.let { runCatching { it.jsonObject }.getOrNull() }
+            ?: return AiGiftClaim(id = "", giftId = "")
+        return AiGiftClaim(
+            id = obj.text("id").orEmpty(),
+            giftId = obj.text("giftId").orEmpty(),
+            amountUnits = obj.text("amountUnits") ?: obj.text("credits") ?: "0",
+            ledgerId = obj.text("ledgerId") ?: obj.text("creditGrantId"),
+            claimedAt = obj.text("claimedAt"),
+        )
     }
 
     suspend fun packs(): List<AiCreditPack> = withContext(Dispatchers.IO) {
-        json.decodeFromString<AiPacksResponse>(authorized("GET", "/v1/billing/packs")).packs
+        val element = dataElement(authorized("GET", "/v1/billing/packs"))
+        val array = when (element) {
+            is JsonArray -> element
+            else -> runCatching { element.jsonObject["packs"] as? JsonArray }.getOrNull()
+                ?: JsonArray(emptyList())
+        }
+        array.mapNotNull { entry ->
+            val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val prices = obj["prices"]?.let { raw ->
+                runCatching { raw.jsonObject }.getOrNull()
+            }?.mapValues { (_, value) ->
+                runCatching { value.jsonPrimitive.contentOrNull }.getOrNull() ?: value.toString()
+            } ?: emptyMap()
+            AiCreditPack(
+                id = obj.text("id").orEmpty(),
+                label = obj.text("label").orEmpty(),
+                credits = obj.text("credits") ?: "0",
+                prices = prices,
+            )
+        }
     }
 
     /** Claimable gifts for this user/app. */
     suspend fun gifts(): List<AiCreditGift> = withContext(Dispatchers.IO) {
-        json.decodeFromString<AiGiftsResponse>(authorized("GET", "/v1/billing/gifts")).gifts
+        val element = dataElement(authorized("GET", "/v1/billing/gifts"))
+        val array = when (element) {
+            is JsonArray -> element
+            else -> runCatching { element.jsonObject["gifts"] as? JsonArray }.getOrNull()
+                ?: JsonArray(emptyList())
+        }
+        array.mapNotNull { parseGift(it) }
     }
 
     /** Claim one gift; the service credits the personal account exactly once. */
     suspend fun claimGift(id: String): AiGiftClaimResult = withContext(Dispatchers.IO) {
-        json.decodeFromString(
-            authorized("POST", "/v1/billing/gifts/${java.net.URLEncoder.encode(id, "UTF-8")}/claim"),
+        val root = dataObject(
+            authorized(
+                "POST",
+                "/v1/billing/gifts/${URLEncoder.encode(id, "UTF-8")}/claim",
+            ),
+        )
+        val gift = parseGift(root["gift"]) ?: AiCreditGift(id = "")
+        val claim = parseGiftClaim(root["claim"])
+        val applied = root.text("applied")?.toBooleanStrictOrNull() ?: false
+        val balanceUnits = root.text("balanceUnits")
+            ?: runCatching { balance().balanceUnits }.getOrNull()
+            ?: "0"
+        AiGiftClaimResult(
+            gift = gift,
+            claim = claim,
+            applied = applied,
+            balanceUnits = balanceUnits,
+            scope = root.text("scope"),
+        )
+    }
+
+    private fun normalizeStatus(status: String?): String {
+        val value = (status ?: "pending").lowercase()
+        if (value == "manual_review") return "pending"
+        return if (value in setOf("pending", "paid", "failed", "expired")) value else "pending"
+    }
+
+    private fun mapOrder(invoice: JsonObject?, session: JsonObject? = null): AiOrder {
+        val inv = invoice ?: JsonObject(emptyMap())
+        return AiOrder(
+            id = inv.text("id").orEmpty(),
+            rail = inv.text("paymentRail") ?: session?.text("rail") ?: "bitos_pay",
+            provider = inv.text("provider") ?: session?.text("provider").orEmpty(),
+            currency = inv.text("currency") ?: "SAT",
+            amountMinor = inv.text("amountMinor") ?: "0",
+            creditsToGrant = inv.text("creditsToGrant") ?: "0",
+            externalRef = inv.text("externalRef") ?: session?.text("sessionId").orEmpty(),
+            qrOrInvoice = session?.text("qrString")
+                ?: inv.text("qrString")
+                ?: session?.text("paymentUrl")
+                ?: inv.text("paymentUrl"),
+            status = normalizeStatus(inv.text("status") ?: session?.text("status")),
+            paidAt = inv.text("paidAt"),
+            expiresAt = inv.text("expiresAt") ?: session?.text("expiresAt").orEmpty(),
+            createdAt = inv.text("createdAt").orEmpty(),
         )
     }
 
     suspend fun createLightningTopup(packId: String): AiTopupResponse = withContext(Dispatchers.IO) {
-        val body = buildJsonObject { put("packId", packId) }.toString()
-        json.decodeFromString(authorized("POST", "/v1/billing/topup/lightning", body))
+        val body = buildJsonObject {
+            put("rail", "bitos_pay")
+            put("currency", "SAT")
+            put("packId", packId)
+            put("idempotencyKey", UUID.randomUUID().toString())
+        }.toString()
+        val root = dataObject(authorized("POST", "/v1/billing/checkout", body))
+        val invoice = root["invoice"]?.let { runCatching { it.jsonObject }.getOrNull() }
+        val session = root["session"]?.let { runCatching { it.jsonObject }.getOrNull() }
+        val order = mapOrder(invoice, session)
+        val invoiceText = session?.text("qrString")
+            ?: invoice?.text("qrString")
+            ?: invoice?.text("paymentUrl")
+            ?: session?.text("paymentUrl")
+            ?: ""
+        AiTopupResponse(order = order, invoice = invoiceText, provider = order.provider)
     }
 
     suspend fun order(id: String): AiOrder = withContext(Dispatchers.IO) {
-        json.decodeFromString<AiOrderResponse>(authorized("GET", "/v1/billing/orders/$id")).order
+        val invoice = dataObject(
+            authorized("GET", "/v1/billing/invoices/${URLEncoder.encode(id, "UTF-8")}"),
+        )
+        mapOrder(invoice)
     }
 
     suspend fun waitForPayment(orderId: String, timeoutMs: Long = 900_000L): AiOrder {

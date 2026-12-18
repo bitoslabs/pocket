@@ -111,6 +111,7 @@ import space.bitos.pocketzap.core.rustbridge.JournalEntry
 import space.bitos.pocketzap.core.rustbridge.JournalMoods
 import space.bitos.pocketzap.core.rustbridge.Transaction
 import space.bitos.pocketzap.core.rustbridge.newRecordId
+import space.bitos.pocketzap.core.ui.LocalPzBottomBarOverlay
 import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzAssistantButton
 import space.bitos.pocketzap.core.ui.PzBanner
@@ -250,7 +251,7 @@ fun JournalScreen(
             start = horizontalPad,
             end = horizontalPad,
             top = PocketZapSpacing.md.dp,
-            bottom = PocketZapSpacing.xxl.dp,
+            bottom = PocketZapSpacing.xxl.dp + LocalPzBottomBarOverlay.current,
         )
         val renderOverviewItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
             item {

@@ -10,7 +10,9 @@ class AiException(
     override val message: String,
 ) : Exception(message) {
     val isPaymentRequired: Boolean
-        get() = status == 402 || code == "payment_required"
+        get() = status == 402 ||
+            code.equals("payment_required", ignoreCase = true) ||
+            code.equals("insufficient_credits", ignoreCase = true)
 }
 
 @Serializable
@@ -159,6 +161,7 @@ data class AiToolOutcome(
 internal data class StoredAiSession(
     val refreshToken: String,
     val refreshExpiresAt: Long,
+    val workspaceId: String? = null,
 )
 
 @Serializable

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +63,12 @@ data class PzWindowPosture(
 }
 
 val LocalPzWindowPosture = staticCompositionLocalOf { PzWindowPosture() }
+
+/**
+ * Extra bottom spacing scrollable screens should reserve so their last item can
+ * scroll clear of the transparent floating bottom bar that overlays content.
+ */
+val LocalPzBottomBarOverlay = compositionLocalOf { 0.dp }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

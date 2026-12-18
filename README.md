@@ -214,7 +214,7 @@ Run `make help` for the full list.
 - Signing and encryption use a locally stored key, or the NIP-07 extension on web.
 - Journal entries are encrypted before they leave the device.
 - Guest-mode data is stored unencrypted until an account is connected; the app surfaces this with a dismissible notice.
-- The optional AI assistant sends only the minimum tool aggregates and attachments to `ai.bitdigo.com`, with zero retention by default. See the [privacy policy](https://pocket.bitos.space/privacy.html).
+- The optional AI assistant sends only the minimum tool aggregates and attachments to `api.bitdigo.com`, with zero retention by default. See the [privacy policy](https://pocket.bitos.space/privacy.html).
 - Sync merge is last-write-wins; see [known limitations](docs/architecture.md#known-limitations).
 
 ## Documentation
@@ -229,7 +229,7 @@ All docs are indexed in [`docs/README.md`](docs/README.md).
 | [`docs/clean-code.md`](docs/clean-code.md) | Code quality conventions for the monorepo |
 | [`docs/ops-release.md`](docs/ops-release.md) | CI, GitHub releases, and desktop packaging |
 | [`docs/store-release.md`](docs/store-release.md) | Play Store and App Store submission runbook |
-| [`docs/integrations/bdgo-ai-service.md`](docs/integrations/bdgo-ai-service.md) | AI assistant implementation guide: NIP-98/JWT auth, SSE chat, local tools, top-ups |
+| [`docs/integrations/bdgo-ai-service.md`](docs/integrations/bdgo-ai-service.md) | AI assistant implementation guide: Bitdigo Platform gateway at `api.bitdigo.com`, NIP-98/JWT auth, SSE chat, local tools, top-ups |
 | [`store/README.md`](store/README.md) | Store listing copy, data safety, and graphics checklist |
 | [`deploy/site.md`](deploy/site.md) | Production deployment and caching notes |
 

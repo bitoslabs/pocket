@@ -10,7 +10,7 @@
 | [`i18n-contract.md`](i18n-contract.md) | `en` / `th` / `lo` key and placeholder parity rules |
 | [`ops-release.md`](ops-release.md) | CI, GitHub releases, and desktop packaging |
 | [`store-release.md`](store-release.md) | Google Play and App Store submission runbook |
-| [`integrations/bdgo-ai-service.md`](integrations/bdgo-ai-service.md) | AI assistant auth, SSE chat, local tools, top-ups, privacy |
+| [`integrations/bdgo-ai-service.md`](integrations/bdgo-ai-service.md) | Bitdigo Platform gateway (`api.bitdigo.com`): auth, SSE chat, local tools, top-ups, API keys, privacy |
 | [`roadmap-improvements.md`](roadmap-improvements.md) | Cross-platform data, sync, and feature roadmap |
 | [`budget-watch.md`](budget-watch.md) | Budget monitoring notes |
 | [`investment-transactions-implementation-plan.md`](investment-transactions-implementation-plan.md) | Investment transaction design |

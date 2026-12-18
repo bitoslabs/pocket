@@ -116,6 +116,7 @@ import space.bitos.pocketzap.core.ui.PzKeyValueRow
 import space.bitos.pocketzap.core.ui.PzPageHeader
 import space.bitos.pocketzap.core.ui.LocalPocketZapCompact
 import space.bitos.pocketzap.core.ui.LocalPocketZapThemeController
+import space.bitos.pocketzap.core.ui.LocalPzBottomBarOverlay
 import space.bitos.pocketzap.core.ui.LocalPzWindowPosture
 import space.bitos.pocketzap.core.ui.PzThemeMode
 import space.bitos.pocketzap.core.ui.PzTwoPaneLayout
@@ -186,7 +187,7 @@ fun DashboardScreen(
             start = horizontalPad,
             end = horizontalPad,
             top = if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.lg.dp,
-            bottom = if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xxl.dp,
+            bottom = (if (compact) PocketZapSpacing.lg.dp else PocketZapSpacing.xxl.dp) + LocalPzBottomBarOverlay.current,
         )
         val verticalSpacing = if (compact) PocketZapSpacing.md.dp else PocketZapSpacing.xl.dp
 

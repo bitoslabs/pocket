@@ -3,20 +3,32 @@ import CryptoKit
 import AppSecurity
 import RustBridge
 
-private struct AIChallenge: Decodable { var challenge: String; var expiresAt: String }
-private struct AITokenEnvelope: Decodable { var tokens: AITokens }
-private struct AIVerifyResponse: Decodable { var tokens: AITokens }
-private struct AIErrorBody: Decodable { var code: String; var message: String }
-private struct AIErrorEnvelope: Decodable { var error: AIErrorBody; var requestId: String? }
-private struct AIUsage: Decodable {
-    var model: String?
-    var provider: String?
-    var promptTokens: Int?
-    var completionTokens: Int?
-    var costUnits: String?
-    var balanceUnits: String?
+private struct AIEnvelope<T: Decodable>: Decodable {
+    var data: T
 }
-private struct AIOrderResponse: Decodable { var order: AIOrder }
+
+private struct AIChallenge: Decodable {
+    var challenge: String
+    var expiresAt: String?
+}
+
+private struct AIChallengeRequest: Encodable {
+    var appId: String
+}
+
+private struct AIVerifyResponse: Decodable {
+    var tokens: AITokens
+}
+
+private struct AIErrorBody: Decodable {
+    var code: String
+    var message: String
+}
+
+private struct AIErrorEnvelope: Decodable {
+    var error: AIErrorBody
+    var requestId: String?
+}
 
 private struct AIChatRequest: Encodable {
     var messages: [AIChatMessage]
@@ -29,23 +41,176 @@ private struct AIChatRequest: Encodable {
 
 private struct AIVerifyRequest: Encodable {
     var event: SignedNostrEventDTO
-    var challenge: String
     var appId: String
 }
 
 private struct AIRefreshRequest: Encodable { var refreshToken: String }
-private struct AITopupRequest: Encodable { var packId: String }
 
 private struct StoredAISession: Codable, Sendable {
     var refreshToken: String
     var refreshExpiresAt: TimeInterval
 }
 
-/// Nostr-authenticated client for `bdgo-ai-service`.
+/// Decodes values that may arrive as strings, integers or floats
+/// (the gateway catalog uses numbers, older payloads used strings).
+private struct FlexibleString: Decodable {
+    let value: String
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let string = try? container.decode(String.self) {
+            value = string
+            return
+        }
+        if let int = try? container.decode(Int64.self) {
+            value = String(int)
+            return
+        }
+        if let double = try? container.decode(Double.self) {
+            value = double.rounded() == double ? String(Int64(double)) : String(double)
+            return
+        }
+        if let bool = try? container.decode(Bool.self) {
+            value = bool ? "true" : "false"
+            return
+        }
+        throw DecodingError.typeMismatch(
+            String.self,
+            .init(codingPath: decoder.codingPath, debugDescription: "Expected string or number")
+        )
+    }
+}
+
+private struct AIBalanceRaw: Decodable {
+    var balanceUnits: FlexibleString?
+    var available: FlexibleString?
+    var reserved: FlexibleString?
+    var accountId: String?
+    var walletId: String?
+    var scope: String?
+}
+
+private struct AICreditPackRaw: Decodable {
+    var id: String
+    var label: String?
+    var credits: FlexibleString?
+    var prices: [String: FlexibleString]?
+}
+
+private struct AIGiftRaw: Decodable {
+    var id: String?
+    var title: String?
+    var description: String?
+    var message: String?
+    var credits: FlexibleString?
+    var amountUnits: FlexibleString?
+    var audience: String?
+    var targetType: String?
+    var appId: String?
+    var targetAppId: String?
+    var maxClaims: Int?
+    var claimedCount: Int?
+    var claimsCount: Int?
+    var remainingClaims: Int?
+    var startsAt: String?
+    var expiresAt: String?
+    var status: String?
+    var claimable: Bool?
+    var revokedAt: String?
+}
+
+private struct AIGiftClaimRaw: Decodable {
+    var id: String?
+    var giftId: String?
+    var credits: FlexibleString?
+    var amountUnits: FlexibleString?
+    var creditGrantId: String?
+    var ledgerId: String?
+    var claimedAt: String?
+}
+
+private struct AIGiftsRaw: Decodable {
+    var gifts: [AIGiftRaw]?
+    var claimed: [AIGiftRaw]?
+}
+
+private struct AIGiftClaimResultRaw: Decodable {
+    var gift: AIGiftRaw?
+    var claim: AIGiftClaimRaw?
+    var applied: Bool?
+    var scope: String?
+    var balanceUnits: FlexibleString?
+}
+
+private struct AIInvoiceRaw: Decodable {
+    var id: String
+    var paymentRail: String?
+    var provider: String?
+    var currency: String?
+    var amountMinor: FlexibleString?
+    var creditsToGrant: FlexibleString?
+    var externalRef: String?
+    var paymentUrl: String?
+    var qrString: String?
+    var status: String?
+    var paidAt: String?
+    var expiresAt: String?
+    var createdAt: String?
+}
+
+private struct AICheckoutSessionRaw: Decodable {
+    var sessionId: String?
+    var provider: String?
+    var rail: String?
+    var status: String?
+    var paymentUrl: String?
+    var qrString: String?
+    var expiresAt: String?
+}
+
+private struct AICheckoutRaw: Decodable {
+    var invoice: AIInvoiceRaw
+    var session: AICheckoutSessionRaw?
+}
+
+private struct AIWorkspaceRaw: Decodable {
+    var id: String
+    var slug: String?
+    var name: String?
+    var role: String?
+}
+
+private struct AIApiKeyRecordRaw: Decodable {
+    var id: String
+    var name: String
+    var appId: String?
+    var appName: String?
+    var prefix: String?
+    var createdAt: String?
+    var lastUsedAt: String?
+    var expiresAt: String?
+}
+
+private struct AIApiKeyCreatedRaw: Decodable {
+    var id: String
+    var name: String
+    var appId: String?
+    var appName: String?
+    var prefix: String?
+    var createdAt: String?
+    var lastUsedAt: String?
+    var expiresAt: String?
+    var key: String
+}
+
+/// Nostr-authenticated client for the Bitdigo Platform gateway
+/// (`https://api.bitdigo.com`).
 ///
 /// The access token lives only in memory. The refresh token is stored as a
 /// generic password in the platform vault supplied by the app (Keychain on
 /// Apple platforms). All requests are scoped to `X-App-Id: pocketzap`.
+/// Gateway envelopes (`{ status, data }`) are unwrapped and normalized to the
+/// flat response types used by PocketZap's UI.
 @MainActor
 public final class AIClient {
     public static let toolNames = [
@@ -55,6 +220,8 @@ public final class AIClient {
         "search_journal_notes",
         "propose_transaction",
     ]
+
+    private static let workspaceDefaultsKey = "pocketzap.aiWorkspaceId"
 
     private let model: AppModel
     private let vault: any SecretKeyVault
@@ -89,6 +256,7 @@ public final class AIClient {
         refreshExpiresAt = 0
         pendingLogin?.cancel()
         pendingLogin = nil
+        UserDefaults.standard.removeObject(forKey: Self.workspaceDefaultsKey)
         try? vault.wipeAISession()
     }
 
@@ -139,46 +307,49 @@ public final class AIClient {
     }
 
     private func login() async throws -> String {
-        let challenge: AIChallenge = try await request(
+        let challengeBody = try JSONEncoder().encode(
+            AIChallengeRequest(appId: AIConfig.appId)
+        )
+        let challengeEnvelope: AIEnvelope<AIChallenge> = try await request(
             path: "/v1/auth/challenge",
             method: "POST",
-            body: nil,
+            body: challengeBody,
             authenticated: false
         )
+        let challenge = challengeEnvelope.data
 
         let signed = try await model.signEvent(
             kind: 22242,
             createdAt: Int64(Date().timeIntervalSince1970),
             tags: [
                 ["challenge", challenge.challenge],
-                ["domain", AIConfig.baseURL.host ?? "ai.bitdigo.com"],
+                ["domain", AIConfig.baseURL.host ?? "api.bitdigo.com"],
             ],
-            content: "Sign in to bdgo-ai-service"
+            content: "Sign in to Bitdigo AI"
         )
 
         let verify = AIVerifyRequest(
             event: signed,
-            challenge: challenge.challenge,
             appId: AIConfig.appId
         )
-        let verified: AIVerifyResponse = try await request(
+        let verified: AIEnvelope<AIVerifyResponse> = try await request(
             path: "/v1/auth/verify",
             method: "POST",
             body: try JSONEncoder().encode(verify),
             authenticated: false
         )
-        return accept(verified.tokens)
+        return accept(verified.data.tokens)
     }
 
     private func refresh(_ token: String) async throws -> String {
         let body = try JSONEncoder().encode(AIRefreshRequest(refreshToken: token))
-        let refreshed: AITokenEnvelope = try await request(
+        let refreshed: AIEnvelope<AITokens> = try await request(
             path: "/v1/auth/refresh",
             method: "POST",
             body: body,
             authenticated: false
         )
-        return accept(refreshed.tokens)
+        return accept(refreshed.data)
     }
 
     @discardableResult
@@ -204,43 +375,118 @@ public final class AIClient {
         return base.hasSuffix("/v1") ? base : "\(base)/v1"
     }
 
-    public func listApiKeys() async throws -> AIApiKeyList {
-        try await request(
-            path: "v1/api-keys",
+    /// Resolve (or create) the workspace that owns PocketZap API keys.
+    private func ensureWorkspaceId() async throws -> String {
+        if let existing = UserDefaults.standard.string(forKey: Self.workspaceDefaultsKey),
+           !existing.isEmpty {
+            return existing
+        }
+        let listEnvelope: AIEnvelope<[AIWorkspaceRaw]> = try await request(
+            path: "/v1/workspaces",
             body: nil,
             includeWorkspace: false
+        )
+        let owned = listEnvelope.data.filter { $0.role == nil || $0.role == "owner" }
+        var chosen = owned.first(where: { ($0.slug ?? "").hasPrefix("personal-") }) ?? owned.first
+        if chosen == nil {
+            let body = try JSONSerialization.data(withJSONObject: ["name": "Personal"])
+            let created: AIEnvelope<AIWorkspaceRaw> = try await request(
+                path: "/v1/workspaces",
+                method: "POST",
+                body: body,
+                includeWorkspace: false
+            )
+            chosen = created.data
+        }
+        guard let id = chosen?.id, !id.isEmpty else {
+            throw AIError.invalidResponse("AI service returned no workspace")
+        }
+        UserDefaults.standard.set(id, forKey: Self.workspaceDefaultsKey)
+        return id
+    }
+
+    public func listApiKeys() async throws -> AIApiKeyList {
+        _ = try await ensureWorkspaceId()
+        let envelope: AIEnvelope<[AIApiKeyRecordRaw]> = try await request(
+            path: "/v1/keys",
+            body: nil
+        )
+        return AIApiKeyList(
+            keys: envelope.data.map { self.mapApiKey($0) },
+            availableApps: [AIApiKeyApp(id: AIConfig.appId, name: "PocketZap")]
         )
     }
 
     public func createApiKey(
         name: String,
-        appId: String,
+        appId _: String,
         expiresInDays: Int? = nil
     ) async throws -> AICreatedApiKey {
-        struct Body: Encodable {
-            let name: String
-            let appId: String
-            let expiresInDays: Int?
+        _ = try await ensureWorkspaceId()
+        var payload: [String: Any] = [
+            "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+            "scopes": ["ai:read", "ai:agents"],
+            "env": "live",
+        ]
+        if let days = expiresInDays, days > 0 {
+            let expiresAt = Date().addingTimeInterval(TimeInterval(days) * 86_400)
+            payload["expiresAt"] = ISO8601DateFormatter().string(from: expiresAt)
         }
-        let data = try JSONEncoder().encode(
-            Body(name: name, appId: appId, expiresInDays: expiresInDays)
-        )
-        return try await request(
-            path: "v1/api-keys",
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let envelope: AIEnvelope<AIApiKeyCreatedRaw> = try await request(
+            path: "/v1/keys",
             method: "POST",
-            body: data,
-            includeWorkspace: false
+            body: data
         )
+        return AICreatedApiKey(key: mapApiKey(envelope.data), apiKey: envelope.data.key)
     }
 
     public func revokeApiKey(id: String) async throws {
+        _ = try await ensureWorkspaceId()
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try await send(
-            path: "v1/api-keys/\(id)",
+            path: "/v1/keys/\(encoded)",
             method: "DELETE",
             body: nil,
             authenticated: true,
-            includeWorkspace: false
+            includeWorkspace: true
         )
+    }
+
+    private func mapApiKey(_ raw: AIApiKeyRecordRaw) -> AIApiKey {
+        let appId = raw.appId ?? AIConfig.appId
+        return AIApiKey(
+            id: raw.id,
+            name: raw.name,
+            appId: appId,
+            appName: raw.appName ?? Self.appDisplayName(appId),
+            prefix: raw.prefix ?? "",
+            createdAt: raw.createdAt ?? "",
+            lastUsedAt: raw.lastUsedAt,
+            expiresAt: raw.expiresAt
+        )
+    }
+
+    private func mapApiKey(_ raw: AIApiKeyCreatedRaw) -> AIApiKey {
+        let appId = raw.appId ?? AIConfig.appId
+        return AIApiKey(
+            id: raw.id,
+            name: raw.name,
+            appId: appId,
+            appName: raw.appName ?? Self.appDisplayName(appId),
+            prefix: raw.prefix ?? "",
+            createdAt: raw.createdAt ?? "",
+            lastUsedAt: raw.lastUsedAt,
+            expiresAt: raw.expiresAt
+        )
+    }
+
+    private static func appDisplayName(_ appId: String) -> String {
+        switch appId {
+        case "pocketzap": return "PocketZap"
+        case "cli": return "Bitdigo CLI"
+        default: return appId.isEmpty ? "Bitdigo" : appId
+        }
     }
 
     // MARK: - HTTP
@@ -286,7 +532,7 @@ public final class AIClient {
             let token = try await ensureAccessToken()
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             if includeWorkspace,
-               let workspace = UserDefaults.standard.string(forKey: "pocketzap.aiWorkspaceId"),
+               let workspace = UserDefaults.standard.string(forKey: Self.workspaceDefaultsKey),
                !workspace.isEmpty {
                 request.setValue(workspace, forHTTPHeaderField: "X-Workspace-Id")
             }
@@ -426,46 +672,155 @@ public final class AIClient {
     // MARK: - Billing
 
     public func balance() async throws -> AIBalance {
-        try await request(path: "/v1/billing/balance", method: "GET", body: nil)
+        let envelope: AIEnvelope<AIBalanceRaw> = try await request(
+            path: "/v1/credits/balance",
+            method: "GET",
+            body: nil
+        )
+        let raw = envelope.data
+        let units = raw.balanceUnits?.value ?? raw.available?.value ?? "0"
+        return AIBalance(
+            balanceUnits: units,
+            accountId: raw.accountId ?? raw.walletId,
+            scope: raw.scope
+        )
     }
 
     public func packs() async throws -> [AICreditPack] {
-        let response: AIPacksResponse = try await request(path: "/v1/billing/packs", method: "GET", body: nil)
-        return response.packs
+        let envelope: AIEnvelope<[AICreditPackRaw]> = try await request(
+            path: "/v1/billing/packs",
+            method: "GET",
+            body: nil
+        )
+        return envelope.data.map { raw in
+            AICreditPack(
+                id: raw.id,
+                label: raw.label ?? raw.id,
+                credits: raw.credits?.value ?? "0",
+                prices: (raw.prices ?? [:]).mapValues(\.value)
+            )
+        }
     }
 
     /// Claimable gifts for this user/app.
     public func gifts() async throws -> [AICreditGift] {
-        let response: AIGiftsResponse = try await request(
+        let envelope: AIEnvelope<AIGiftsRaw> = try await request(
             path: "/v1/billing/gifts",
             method: "GET",
             body: nil
         )
-        return response.gifts
+        return (envelope.data.gifts ?? []).map { self.mapGift($0) }
     }
 
     /// Claim one gift; the service credits the personal account exactly once.
     public func claimGift(id: String) async throws -> AIGiftClaimResult {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        return try await request(
+        let envelope: AIEnvelope<AIGiftClaimResultRaw> = try await request(
             path: "/v1/billing/gifts/\(encoded)/claim",
             method: "POST",
             body: nil
         )
+        let raw = envelope.data
+        let refreshed = try? await balance()
+        return AIGiftClaimResult(
+            gift: mapGift(raw.gift),
+            claim: mapGiftClaim(raw.claim),
+            applied: raw.applied ?? false,
+            balanceUnits: raw.balanceUnits?.value ?? refreshed?.balanceUnits ?? "0",
+            scope: raw.scope
+        )
     }
 
     public func createLightningTopup(packId: String) async throws -> AITopupResponse {
-        let body = try JSONEncoder().encode(AITopupRequest(packId: packId))
-        return try await request(path: "/v1/billing/topup/lightning", method: "POST", body: body)
+        let payload: [String: Any] = [
+            "rail": "bitos_pay",
+            "currency": "SAT",
+            "packId": packId,
+            "idempotencyKey": UUID().uuidString.lowercased(),
+        ]
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let envelope: AIEnvelope<AICheckoutRaw> = try await request(
+            path: "/v1/billing/checkout",
+            method: "POST",
+            body: body
+        )
+        let order = mapOrder(invoice: envelope.data.invoice, session: envelope.data.session)
+        let invoiceText =
+            envelope.data.session?.qrString
+            ?? envelope.data.invoice.qrString
+            ?? envelope.data.invoice.paymentUrl
+            ?? envelope.data.session?.paymentUrl
+            ?? ""
+        return AITopupResponse(order: order, invoice: invoiceText, provider: order.provider)
     }
 
     public func order(id: String) async throws -> AIOrder {
-        let response: AIOrderResponse = try await request(
-            path: "/v1/billing/orders/\(id)",
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let envelope: AIEnvelope<AIInvoiceRaw> = try await request(
+            path: "/v1/billing/invoices/\(encoded)",
             method: "GET",
             body: nil
         )
-        return response.order
+        return mapOrder(invoice: envelope.data)
+    }
+
+    private func mapOrder(invoice: AIInvoiceRaw, session: AICheckoutSessionRaw? = nil) -> AIOrder {
+        let payment =
+            session?.qrString
+            ?? invoice.qrString
+            ?? session?.paymentUrl
+            ?? invoice.paymentUrl
+        return AIOrder(
+            id: invoice.id,
+            rail: invoice.paymentRail ?? session?.rail ?? "bitos_pay",
+            provider: invoice.provider ?? session?.provider ?? "",
+            currency: invoice.currency ?? "SAT",
+            amountMinor: invoice.amountMinor?.value ?? "0",
+            creditsToGrant: invoice.creditsToGrant?.value ?? "0",
+            externalRef: invoice.externalRef ?? session?.sessionId ?? "",
+            qrOrInvoice: payment,
+            status: Self.normalizeInvoiceStatus(invoice.status ?? session?.status),
+            paidAt: invoice.paidAt,
+            expiresAt: invoice.expiresAt ?? session?.expiresAt ?? "",
+            createdAt: invoice.createdAt ?? ""
+        )
+    }
+
+    private static func normalizeInvoiceStatus(_ status: String?) -> String {
+        let value = (status ?? "pending").lowercased()
+        if value == "manual_review" { return "pending" }
+        return ["pending", "paid", "failed", "expired"].contains(value) ? value : "pending"
+    }
+
+    private func mapGift(_ raw: AIGiftRaw?) -> AICreditGift {
+        let claimedCount = raw?.claimedCount ?? raw?.claimsCount ?? 0
+        let maxClaims = raw?.maxClaims
+        return AICreditGift(
+            id: raw?.id ?? "",
+            audience: raw?.audience ?? raw?.targetType ?? "all",
+            appId: raw?.appId ?? raw?.targetAppId,
+            title: raw?.title ?? "",
+            message: raw?.message ?? raw?.description,
+            amountUnits: raw?.amountUnits?.value ?? raw?.credits?.value ?? "0",
+            maxClaims: maxClaims,
+            claimedCount: claimedCount,
+            remainingClaims: raw?.remainingClaims
+                ?? maxClaims.map { max(0, $0 - claimedCount) },
+            startsAt: raw?.startsAt,
+            expiresAt: raw?.expiresAt,
+            status: raw?.status ?? (raw?.revokedAt != nil ? "revoked" : "active"),
+            claimable: raw?.claimable ?? true
+        )
+    }
+
+    private func mapGiftClaim(_ raw: AIGiftClaimRaw?) -> AIGiftClaim {
+        AIGiftClaim(
+            id: raw?.id ?? "",
+            giftId: raw?.giftId ?? "",
+            amountUnits: raw?.amountUnits?.value ?? raw?.credits?.value ?? "0",
+            ledgerId: raw?.ledgerId ?? raw?.creditGrantId,
+            claimedAt: raw?.claimedAt
+        )
     }
 
     /// Poll the order until it reaches a terminal state. Transient network errors
